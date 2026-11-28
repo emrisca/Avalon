@@ -28,8 +28,11 @@ import {
 import {
   ChromeToolbar,
   cloneChartSettings,
+  CLASSIC_CANDLE_COLORS,
   DEFAULT_CHART_SETTINGS,
   DEFAULT_CHART_TEMPLATES,
+  MONOCHROME_CANDLE_COLORS,
+  inferCandleStyle,
   StatusBar,
   WorkspaceHost,
   type CandleVisualStyle,
@@ -179,10 +182,20 @@ function loadStoredChartSettings(): ChartSettings {
     const raw = window.localStorage.getItem(CHART_SETTINGS_STORAGE_KEY);
     const bidAskReviewed = window.localStorage.getItem("allegedly.bidAskOptIn.v1") === "1";
     window.localStorage.setItem("allegedly.bidAskOptIn.v1", "1");
+    const classicDefaultApplied = window.localStorage.getItem("allegedly.chartDefaultsClassic.v1") === "1";
+    window.localStorage.setItem("allegedly.chartDefaultsClassic.v1", "1");
     if (!raw) return cloneChartSettings(DEFAULT_CHART_SETTINGS);
     const parsed = JSON.parse(raw) as Partial<ChartSettings>;
+    const mergedSymbol = { ...DEFAULT_CHART_SETTINGS.symbol, ...(parsed.symbol ?? {}) };
+    if (
+      !classicDefaultApplied &&
+      mergedSymbol.bodyUpColor.toLowerCase() === MONOCHROME_CANDLE_COLORS.bodyUpColor.toLowerCase() &&
+      mergedSymbol.bodyDownColor.toLowerCase() === MONOCHROME_CANDLE_COLORS.bodyDownColor.toLowerCase()
+    ) {
+      Object.assign(mergedSymbol, CLASSIC_CANDLE_COLORS);
+    }
     return {
-      symbol: { ...DEFAULT_CHART_SETTINGS.symbol, ...(parsed.symbol ?? {}) },
+      symbol: mergedSymbol,
       statusLine: { ...DEFAULT_CHART_SETTINGS.statusLine, ...(parsed.statusLine ?? {}) },
       scales: { ...DEFAULT_CHART_SETTINGS.scales, ...(parsed.scales ?? {}), bidAndAsk: bidAskReviewed ? parsed.scales?.bidAndAsk ?? "hidden" : "hidden" },
       canvas: { ...DEFAULT_CHART_SETTINGS.canvas, ...(parsed.canvas ?? {}) },
@@ -211,25 +224,38 @@ function loadStoredChartTemplates(): ChartSettingsTemplate[] {
       }));
     }
     const parsed = JSON.parse(raw) as ChartSettingsTemplate[];
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       return DEFAULT_CHART_TEMPLATES.map((t) => ({
         ...t,
         settings: cloneChartSettings(t.settings),
       }));
     }
-    return parsed.map((t) => ({
-      id: String(t.id),
-      name: String(t.name),
-      settings: {
-        symbol: { ...DEFAULT_CHART_SETTINGS.symbol, ...(t.settings?.symbol ?? {}) },
-        statusLine: { ...DEFAULT_CHART_SETTINGS.statusLine, ...(t.settings?.statusLine ?? {}) },
-        scales: { ...DEFAULT_CHART_SETTINGS.scales, ...(t.settings?.scales ?? {}) },
-        canvas: { ...DEFAULT_CHART_SETTINGS.canvas, ...(t.settings?.canvas ?? {}) },
-        trading: { ...DEFAULT_CHART_SETTINGS.trading, ...(t.settings?.trading ?? {}) },
-        alerts: { ...DEFAULT_CHART_SETTINGS.alerts, ...(t.settings?.alerts ?? {}) },
-        events: { ...DEFAULT_CHART_SETTINGS.events, ...(t.settings?.events ?? {}) },
-      },
-    }));
+    const classicTplApplied = window.localStorage.getItem("allegedly.chartTemplatesClassic.v1") === "1";
+    window.localStorage.setItem("allegedly.chartTemplatesClassic.v1", "1");
+    return parsed.map((t) => {
+      const symbol = { ...DEFAULT_CHART_SETTINGS.symbol, ...(t.settings?.symbol ?? {}) };
+      if (
+        !classicTplApplied &&
+        String(t.id) === "01" &&
+        symbol.bodyUpColor.toLowerCase() === MONOCHROME_CANDLE_COLORS.bodyUpColor.toLowerCase() &&
+        symbol.bodyDownColor.toLowerCase() === MONOCHROME_CANDLE_COLORS.bodyDownColor.toLowerCase()
+      ) {
+        Object.assign(symbol, CLASSIC_CANDLE_COLORS);
+      }
+      return {
+        id: String(t.id),
+        name: String(t.name),
+        settings: {
+          symbol,
+          statusLine: { ...DEFAULT_CHART_SETTINGS.statusLine, ...(t.settings?.statusLine ?? {}) },
+          scales: { ...DEFAULT_CHART_SETTINGS.scales, ...(t.settings?.scales ?? {}) },
+          canvas: { ...DEFAULT_CHART_SETTINGS.canvas, ...(t.settings?.canvas ?? {}) },
+          trading: { ...DEFAULT_CHART_SETTINGS.trading, ...(t.settings?.trading ?? {}) },
+          alerts: { ...DEFAULT_CHART_SETTINGS.alerts, ...(t.settings?.alerts ?? {}) },
+          events: { ...DEFAULT_CHART_SETTINGS.events, ...(t.settings?.events ?? {}) },
+        },
+      };
+    });
   } catch {
     return DEFAULT_CHART_TEMPLATES.map((t) => ({
       ...t,
@@ -496,7 +522,7 @@ export function App({ transport: providedTransport }: AppProps) {
     tradingSessions: false,
   });
   const [showVolume, setShowVolume] = useState<boolean>(() => chartSettings.statusLine.volume);
-  const [candleStyle, setCandleStyle] = useState<CandleVisualStyle>("monochrome");
+  const [candleStyle, setCandleStyle] = useState<CandleVisualStyle>(() => inferCandleStyle(chartSettings));
   const [barType, setBarType] = useState<ChartBarType>("candles");
 
   const handleBarTypeChange = useCallback((next: ChartBarType) => {
@@ -854,40 +880,25 @@ export function App({ transport: providedTransport }: AppProps) {
         next === "monochrome"
           ? {
               ...prev.symbol,
-              bodyUpColor: DEFAULT_CHART_SETTINGS.symbol.bodyUpColor,
-              bodyDownColor: DEFAULT_CHART_SETTINGS.symbol.bodyDownColor,
-              borderUpColor: DEFAULT_CHART_SETTINGS.symbol.borderUpColor,
-              borderDownColor: DEFAULT_CHART_SETTINGS.symbol.borderDownColor,
-              wickUpColor: DEFAULT_CHART_SETTINGS.symbol.wickUpColor,
-              wickDownColor: DEFAULT_CHART_SETTINGS.symbol.wickDownColor,
+              ...MONOCHROME_CANDLE_COLORS,
             }
           : {
               ...prev.symbol,
-              bodyUpColor: "#089981",
-              bodyDownColor: "#f23645",
-              borderUpColor: "#089981",
-              borderDownColor: "#f23645",
-              wickUpColor: "#089981",
-              wickDownColor: "#f23645",
+              ...CLASSIC_CANDLE_COLORS,
             },
     }));
   }, []);
 
   const handleApplyChartTemplate = useCallback((tpl: ChartSettingsTemplate) => {
     setChartSettings(cloneChartSettings(tpl.settings));
-    setCandleStyle(
-      tpl.settings.symbol.bodyUpColor.toLowerCase() ===
-        DEFAULT_CHART_SETTINGS.symbol.bodyUpColor.toLowerCase()
-        ? "monochrome"
-        : "classic",
-    );
+    setCandleStyle(inferCandleStyle(tpl.settings));
   }, []);
 
   const handleSaveChartTemplate = useCallback((name: string, nextSettings: ChartSettings) => {
     const trimmed = name.trim();
     if (!trimmed) return;
     setChartTemplates((prev) => {
-      const existingIdx = prev.findIndex((t) => t.name.toLowerCase() === trimmed.toLowerCase());
+      const existingIdx = prev.findIndex((t) => t.name.trim().toLowerCase() === trimmed.toLowerCase());
       const nextEntry: ChartSettingsTemplate = {
         id: existingIdx >= 0 ? prev[existingIdx].id : `tpl-${Date.now()}`,
         name: trimmed,
@@ -902,9 +913,13 @@ export function App({ transport: providedTransport }: AppProps) {
     });
   }, []);
 
+  const handleDeleteChartTemplate = useCallback((templateId: string) => {
+    setChartTemplates((prev) => prev.filter((t) => t.id !== templateId));
+  }, []);
+
   const handleApplyChartDefaults = useCallback(() => {
     setChartSettings(cloneChartSettings(DEFAULT_CHART_SETTINGS));
-    setCandleStyle("monochrome");
+    setCandleStyle("classic");
   }, []);
 
   const handleSubmitOrder = useCallback(
@@ -1628,6 +1643,7 @@ export function App({ transport: providedTransport }: AppProps) {
         chartTemplates={chartTemplates}
         onApplyChartTemplate={handleApplyChartTemplate}
         onSaveChartTemplate={handleSaveChartTemplate}
+        onDeleteChartTemplate={handleDeleteChartTemplate}
         onApplyChartDefaults={handleApplyChartDefaults}
         settingsOpen={settingsOpen}
         onSettingsOpenChange={(open) => {
@@ -1748,6 +1764,7 @@ export function App({ transport: providedTransport }: AppProps) {
                 replayOpen={replayOpen}
                 chartTemplates={chartTemplates}
                 onApplyChartTemplate={handleApplyChartTemplate}
+                onDeleteChartTemplate={handleDeleteChartTemplate}
                 onApplyChartDefaults={handleApplyChartDefaults}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onSubmitOrderAtPrice={handleSubmitOrder}
@@ -2073,6 +2090,7 @@ export function App({ transport: providedTransport }: AppProps) {
                   replayOpen={replayOpen}
                   chartTemplates={chartTemplates}
                   onApplyChartTemplate={handleApplyChartTemplate}
+                  onDeleteChartTemplate={handleDeleteChartTemplate}
                   onApplyChartDefaults={handleApplyChartDefaults}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onSubmitOrderAtPrice={handleSubmitOrder}

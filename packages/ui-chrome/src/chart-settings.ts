@@ -119,18 +119,40 @@ export interface ChartSettingsTemplate {
   settings: ChartSettings;
 }
 
+export const CLASSIC_CANDLE_COLORS = {
+  bodyUpColor: "#089981",
+  bodyDownColor: "#f23645",
+  borderUpColor: "#089981",
+  borderDownColor: "#f23645",
+  wickUpColor: "#089981",
+  wickDownColor: "#f23645",
+} as const;
+
+export const MONOCHROME_CANDLE_COLORS = {
+  bodyUpColor: "#8e93a2",
+  bodyDownColor: "#383b47",
+  borderUpColor: "#5f6473",
+  borderDownColor: "#5f6473",
+  wickUpColor: "#5f6473",
+  wickDownColor: "#5f6473",
+} as const;
+
+export function inferCandleStyle(settings: ChartSettings): "classic" | "monochrome" {
+  const up = settings.symbol.bodyUpColor.toLowerCase();
+  const down = settings.symbol.bodyDownColor.toLowerCase();
+  return up === MONOCHROME_CANDLE_COLORS.bodyUpColor.toLowerCase() &&
+    down === MONOCHROME_CANDLE_COLORS.bodyDownColor.toLowerCase()
+    ? "monochrome"
+    : "classic";
+}
+
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   symbol: {
     colorBarsOnPrevClose: false,
     bodyEnabled: true,
-    bodyUpColor: "#8e93a2",
-    bodyDownColor: "#383b47",
     borderEnabled: true,
-    borderUpColor: "#5f6473",
-    borderDownColor: "#5f6473",
     wickEnabled: true,
-    wickUpColor: "#5f6473",
-    wickDownColor: "#5f6473",
+    ...CLASSIC_CANDLE_COLORS,
     useSettlementAsCloseOnDaily: true,
     adjustForContractChanges: false,
     precision: "Default",
@@ -248,12 +270,7 @@ export const DEFAULT_CHART_TEMPLATES: readonly ChartSettingsTemplate[] = [
       ...cloneChartSettings(DEFAULT_CHART_SETTINGS),
       symbol: {
         ...DEFAULT_CHART_SETTINGS.symbol,
-        bodyUpColor: "#089981",
-        bodyDownColor: "#f23645",
-        borderUpColor: "#089981",
-        borderDownColor: "#f23645",
-        wickUpColor: "#089981",
-        wickDownColor: "#f23645",
+        ...CLASSIC_CANDLE_COLORS,
       },
       canvas: {
         ...DEFAULT_CHART_SETTINGS.canvas,

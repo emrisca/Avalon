@@ -30,6 +30,7 @@ export interface ChartContextMenuProps {
   onToggleTableView: () => void;
   onOpenObjectTree: () => void;
   onApplyTemplate: (tpl: ChartSettingsTemplate) => void;
+  onDeleteTemplate?: (tplId: string) => void;
   onApplyDefaults: () => void;
   onRemoveIndicators: () => void;
   onRemoveDrawings: () => void;
@@ -61,6 +62,7 @@ export function ChartContextMenu({
   onToggleTableView,
   onOpenObjectTree,
   onApplyTemplate,
+  onDeleteTemplate,
   onApplyDefaults,
   onRemoveIndicators,
   onRemoveDrawings,
@@ -313,20 +315,57 @@ export function ChartContextMenu({
                 <span>Apply defaults</span>
               </button>
               <div className={SEP_CLS} />
-              {templates.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onApplyTemplate(tpl);
-                    onClose();
-                  }}
-                  className={ITEM_CLS}
-                >
-                  <span>{tpl.name}</span>
-                </button>
-              ))}
+              {templates.length === 0 ? (
+                <div className="px-3 py-1.5 text-[11px] text-[#787e8d]">
+                  No saved templates
+                </div>
+              ) : (
+                templates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="flex items-center justify-between gap-1 px-1.5 py-0.5 hover:bg-[#232734]"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onApplyTemplate(tpl);
+                        onClose();
+                      }}
+                      className="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[12px] text-[#d6dae6] hover:text-white"
+                    >
+                      {tpl.name}
+                    </button>
+                    {onDeleteTemplate && (
+                      <button
+                        type="button"
+                        aria-label={`Delete template ${tpl.name}`}
+                        title={`Delete template ${tpl.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteTemplate(tpl.id);
+                        }}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#787e8d] hover:bg-white/[0.08] hover:text-[#f27983]"
+                      >
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 16 16"
+                          className="h-3.5 w-3.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                        >
+                          <path
+                            d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M12 4.5l-.6 8.1a1 1 0 0 1-1 .9H5.6a1 1 0 0 1-1-.9L4 4.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>

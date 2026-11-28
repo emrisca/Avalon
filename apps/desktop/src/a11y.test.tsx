@@ -10,7 +10,14 @@ afterEach(() => {
 });
 import axe from "axe-core";
 import { BookState, OfflineSimTransportAdapter, ProvenanceTier } from "@allegedly/ipc-client";
-import { ChromeToolbar, StatusBar } from "@allegedly/ui-chrome";
+import {
+  ChartSettingsDialog,
+  ChromeToolbar,
+  DEFAULT_CHART_SETTINGS,
+  DEFAULT_CHART_TEMPLATES,
+  StatusBar,
+  cloneChartSettings,
+} from "@allegedly/ui-chrome";
 import { ReplayBar } from "./components/replay-bar";
 import { DEFAULT_FAVORITE_TOOLS } from "./drawings/drawing-engine";
 import { LeftDrawingRail } from "./components/left-drawing-rail";
@@ -900,6 +907,73 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     expect(screen.getByText("27,032.25")).toBeTruthy();
     expect(screen.getByText("VWAP (Session)")).toBeTruthy();
     await expectZeroCriticalOrSeriousAxe(container);
+    unmount();
+  });
+
+
+  it("defaults to classic red/green candles on a dark background, deletes templates, and pops up Save Template with overwrite Confirm", async () => {
+    expect(DEFAULT_CHART_SETTINGS.symbol.bodyUpColor.toLowerCase()).toBe("#089981");
+    expect(DEFAULT_CHART_SETTINGS.symbol.bodyDownColor.toLowerCase()).toBe("#f23645");
+    expect(DEFAULT_CHART_SETTINGS.canvas.backgroundColor.toLowerCase()).toBe("#131722");
+
+    const onApplyTemplate = vi.fn();
+    const onSaveTemplate = vi.fn();
+    const onDeleteTemplate = vi.fn();
+    const onSettingsChange = vi.fn();
+    const templates = DEFAULT_CHART_TEMPLATES.map((t) => ({
+      ...t,
+      settings: cloneChartSettings(t.settings),
+    }));
+
+    const { container, unmount } = render(
+      <ChartSettingsDialog
+        open={true}
+        onOpenChange={() => {}}
+        settings={cloneChartSettings(DEFAULT_CHART_SETTINGS)}
+        onSettingsChange={onSettingsChange}
+        templates={templates}
+        onApplyTemplate={onApplyTemplate}
+        onSaveTemplate={onSaveTemplate}
+        onDeleteTemplate={onDeleteTemplate}
+        bootConfig={BOOT_CONFIG}
+        compactDensity={false}
+        onCompactDensityChange={() => {}}
+        showProvenanceOverlay={true}
+        onShowProvenanceOverlayChange={() => {}}
+      />,
+    );
+
+    // Open Template menu and delete template "01" without applying it
+    fireEvent.click(screen.getByRole("button", { name: /Template/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete template 01" }));
+    expect(onDeleteTemplate).toHaveBeenCalledWith("01");
+    expect(onApplyTemplate).not.toHaveBeenCalled();
+
+    // Open Save Template popup modal
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save template..." }));
+    const nameInput = screen.getByLabelText("Template name") as HTMLInputElement;
+    expect(nameInput).toBeTruthy();
+    await expectZeroCriticalOrSeriousAxe(container);
+
+    // Existing name prompts Confirm override
+    fireEvent.change(nameInput, { target: { value: "01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSaveTemplate).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("already exists");
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onSaveTemplate).toHaveBeenCalledTimes(1);
+    expect(onSaveTemplate.mock.calls[0]?.[0]).toBe("01");
+
+    // Re-open Save Template modal with a fresh unique name saves directly
+    fireEvent.click(screen.getByRole("button", { name: /Template/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save template..." }));
+    const nameInput2 = screen.getByLabelText("Template name") as HTMLInputElement;
+    fireEvent.change(nameInput2, { target: { value: "Custom Dark" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSaveTemplate).toHaveBeenCalledTimes(2);
+    expect(onSaveTemplate.mock.calls[1]?.[0]).toBe("Custom Dark");
+
     unmount();
   });
 

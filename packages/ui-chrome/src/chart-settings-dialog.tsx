@@ -10,7 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
-import { SettingsCogIcon, UiSettingRow, UiSwitch, UiSelect } from "./primitives";
+import { SettingsCogIcon, UiButton, UiInput, UiSettingRow, UiSwitch, UiSelect } from "./primitives";
 import { ColorPickerButton } from "./color-picker";
 import {
   APP_THEME_PRESETS,
@@ -54,6 +54,7 @@ export interface ChartSettingsDialogProps {
   templates?: readonly ChartSettingsTemplate[];
   onApplyTemplate?: (template: ChartSettingsTemplate) => void;
   onSaveTemplate?: (name: string, settings: ChartSettings) => void;
+  onDeleteTemplate?: (templateId: string) => void;
   onApplyDefaults?: () => void;
   bootConfig: BootConfig;
   compactDensity: boolean;
@@ -130,6 +131,7 @@ export function ChartSettingsDialog({
   templates = DEFAULT_CHART_TEMPLATES,
   onApplyTemplate,
   onSaveTemplate,
+  onDeleteTemplate,
   onApplyDefaults,
   bootConfig,
   compactDensity,
@@ -154,8 +156,9 @@ export function ChartSettingsDialog({
   >({});
   const [savedNoticeId, setSavedNoticeId] = useState<MarketProviderId | null>(null);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
-  const [saveAsOpen, setSaveAsOpen] = useState(false);
-  const [saveAsName, setSaveAsName] = useState("");
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveTemplateName, setSaveTemplateName] = useState("");
+  const [overwriteTarget, setOverwriteTarget] = useState<ChartSettingsTemplate | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -166,8 +169,9 @@ export function ChartSettingsDialog({
         setExpandedProvider(highlightProviderId);
       }
       setTemplateMenuOpen(false);
-      setSaveAsOpen(false);
-      setSaveAsName("");
+      setSaveModalOpen(false);
+      setSaveTemplateName("");
+      setOverwriteTarget(null);
       setSavedNoticeId(null);
     }
   }, [open, initialTab, highlightProviderId]);
@@ -255,13 +259,29 @@ export function ChartSettingsDialog({
     });
   };
 
-  const handleSaveTemplateSubmit = () => {
-    const trimmed = saveAsName.trim();
+  const handleSaveTemplateAttempt = () => {
+    const trimmed = saveTemplateName.trim();
+    if (!trimmed) return;
+    const existing = templates.find(
+      (t) => t.name.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existing) {
+      setOverwriteTarget(existing);
+      return;
+    }
+    onSaveTemplate?.(trimmed, cloneChartSettings(settings));
+    setSaveModalOpen(false);
+    setSaveTemplateName("");
+    setOverwriteTarget(null);
+  };
+
+  const handleConfirmOverwriteTemplate = () => {
+    const trimmed = saveTemplateName.trim();
     if (!trimmed) return;
     onSaveTemplate?.(trimmed, cloneChartSettings(settings));
-    setSaveAsOpen(false);
-    setSaveAsName("");
-    setTemplateMenuOpen(false);
+    setSaveModalOpen(false);
+    setSaveTemplateName("");
+    setOverwriteTarget(null);
   };
 
   const tabCls =
@@ -1732,14 +1752,13 @@ export function ChartSettingsDialog({
           </div>
         </Tabs>
 
-        {/* Footer: Template ▾ on left, Cancel + Ok on right (matches screenshot!) */}
+        {/* Footer: Template ▾ on left, Cancel + Ok on right */}
         <div className="relative flex h-14 shrink-0 items-center justify-between border-t border-[#23262f] px-5">
           <div className="relative">
             <Button
               type="button"
               onClick={() => {
                 setTemplateMenuOpen((v) => !v);
-                setSaveAsOpen(false);
               }}
               aria-expanded={templateMenuOpen}
               className="flex h-8 items-center gap-2 rounded-lg border border-[#323642] bg-[#181a20] px-3 text-xs font-medium text-[#e6e8ee] hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-white/50"
@@ -1752,7 +1771,7 @@ export function ChartSettingsDialog({
               <div
                 role="menu"
                 aria-label="Chart settings templates"
-                className="absolute bottom-10 left-0 z-50 w-44 rounded-lg border border-[#2b2f3b] bg-[#181a20] py-1.5 text-xs text-[#d4d8e2] shadow-2xl"
+                className="absolute bottom-10 left-0 z-50 w-52 rounded-lg border border-[#2b2f3b] bg-[#181a20] py-1.5 text-xs text-[#d4d8e2] shadow-2xl"
               >
                 <button
                   type="button"
@@ -1772,56 +1791,74 @@ export function ChartSettingsDialog({
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => setSaveAsOpen(true)}
+                  onClick={() => {
+                    setTemplateMenuOpen(false);
+                    setSaveTemplateName("");
+                    setOverwriteTarget(null);
+                    setSaveModalOpen(true);
+                  }}
                   className="flex w-full items-center px-3 py-1.5 text-left hover:bg-[#252936]"
                 >
-                  Save as...
+                  Save template...
                 </button>
-
-                {saveAsOpen && (
-                  <div className="border-t border-[#272b36] px-2.5 py-2">
-                    <div className="flex items-center gap-1">
-                      <input
-                        aria-label="New template name"
-                        placeholder="Template name"
-                        value={saveAsName}
-                        onChange={(e) => setSaveAsName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") handleSaveTemplateSubmit();
-                        }}
-                        className="h-7 min-w-0 flex-1 rounded border border-[#343846] bg-[#111318] px-2 text-xs text-white outline-none focus:border-sky-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSaveTemplateSubmit}
-                        className="h-7 rounded bg-[#ededed] px-2 text-[11px] font-semibold text-[#0d0f12] hover:bg-white"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 <div className="my-1 h-px bg-[#272b36]" aria-hidden="true" />
 
-                {templates.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      if (onApplyTemplate) {
-                        onApplyTemplate(tpl);
-                      } else {
-                        onSettingsChange(cloneChartSettings(tpl.settings));
-                      }
-                      setTemplateMenuOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between px-3 py-1.5 text-left hover:bg-[#252936]"
-                  >
-                    <span>{tpl.name}</span>
-                  </button>
-                ))}
+                {templates.length === 0 ? (
+                  <div className="px-3 py-1.5 text-[11px] text-[#787e8d]">
+                    No saved templates
+                  </div>
+                ) : (
+                  templates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="flex items-center justify-between gap-1 px-1.5 py-0.5 hover:bg-[#252936]"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          if (onApplyTemplate) {
+                            onApplyTemplate(tpl);
+                          } else {
+                            onSettingsChange(cloneChartSettings(tpl.settings));
+                          }
+                          setTemplateMenuOpen(false);
+                        }}
+                        className="min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[#d4d8e2] hover:text-white"
+                      >
+                        {tpl.name}
+                      </button>
+                      {onDeleteTemplate && (
+                        <button
+                          type="button"
+                          aria-label={`Delete template ${tpl.name}`}
+                          title={`Delete template ${tpl.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteTemplate(tpl.id);
+                          }}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#787e8d] transition-colors hover:bg-white/[0.08] hover:text-[#f27983] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/50"
+                        >
+                          <svg
+                            aria-hidden="true"
+                            viewBox="0 0 16 16"
+                            className="h-3.5 w-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                          >
+                            <path
+                              d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M12 4.5l-.6 8.1a1 1 0 0 1-1 .9H5.6a1 1 0 0 1-1-.9L4 4.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>
@@ -1839,6 +1876,126 @@ export function ChartSettingsDialog({
             </DialogClose>
           </div>
         </div>
+
+        {/* Save Template Modal (names template & confirms override if name exists) */}
+        <Dialog
+          open={saveModalOpen}
+          onOpenChange={(nextOpen) => {
+            setSaveModalOpen(nextOpen);
+            if (!nextOpen) {
+              setSaveTemplateName("");
+              setOverwriteTarget(null);
+            }
+          }}
+        >
+          <DialogBackdrop className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[2px]" />
+          <DialogContent
+            aria-label="Save chart template"
+            className="fixed left-1/2 top-1/2 z-[60] flex w-[380px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <div>
+                <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#f1f3f8]">
+                  Save Template
+                </DialogTitle>
+                <DialogDescription className="mt-0.5 text-[11px] text-[#868c9b]">
+                  Save your current chart settings locally.
+                </DialogDescription>
+              </div>
+              <DialogClose
+                aria-label="Close save template dialog"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-[#9aa1b2] hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/50"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
+                  <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" strokeLinecap="round" />
+                </svg>
+              </DialogClose>
+            </div>
+
+            <div className="space-y-3 px-5 py-4">
+              <div>
+                <label
+                  htmlFor="save-chart-template-name"
+                  className="mb-1.5 block text-[12px] font-medium text-[#c8cdd9]"
+                >
+                  Template name
+                </label>
+                <UiInput
+                  id="save-chart-template-name"
+                  placeholder="Enter template name"
+                  value={saveTemplateName}
+                  autoFocus
+                  onChange={(e) => {
+                    setSaveTemplateName(e.target.value);
+                    if (overwriteTarget) setOverwriteTarget(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (overwriteTarget) {
+                        handleConfirmOverwriteTemplate();
+                      } else {
+                        handleSaveTemplateAttempt();
+                      }
+                    }
+                  }}
+                />
+              </div>
+
+              {overwriteTarget && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 py-2 text-[12px]"
+                >
+                  A template named{" "}
+                  <span className="font-semibold">"{overwriteTarget.name}"</span> already
+                  exists. Override the existing template?
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-white/[0.06] px-5 py-3">
+              <UiButton
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (overwriteTarget) {
+                    setOverwriteTarget(null);
+                  } else {
+                    setSaveModalOpen(false);
+                  }
+                }}
+              >
+                Cancel
+              </UiButton>
+              {overwriteTarget ? (
+                <UiButton
+                  variant="default"
+                  size="sm"
+                  onClick={handleConfirmOverwriteTemplate}
+                >
+                  Confirm
+                </UiButton>
+              ) : (
+                <UiButton
+                  variant="default"
+                  size="sm"
+                  disabled={!saveTemplateName.trim()}
+                  onClick={handleSaveTemplateAttempt}
+                >
+                  Save
+                </UiButton>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

@@ -262,6 +262,7 @@ export interface ChartPanelProps {
   replayOpen?: boolean;
   chartTemplates?: readonly ChartSettingsTemplate[];
   onApplyChartTemplate?: (template: ChartSettingsTemplate) => void;
+  onDeleteChartTemplate?: (templateId: string) => void;
   onApplyChartDefaults?: () => void;
   onOpenSettings?: () => void;
   onSubmitOrderAtPrice?: (
@@ -1786,7 +1787,7 @@ export function ChartPanel({
   drawingsHidden = false,
   favoriteTools,
   activeIconStamp = "★",
-  candleStyle = "monochrome",
+  candleStyle = "classic",
   barType = "candles",
   autoScale: controlledAutoScale,
   onAutoScaleChange,
@@ -1802,6 +1803,7 @@ export function ChartPanel({
   replayOpen = false,
   chartTemplates = DEFAULT_CHART_TEMPLATES,
   onApplyChartTemplate,
+  onDeleteChartTemplate,
   onApplyChartDefaults,
   onOpenSettings,
   onSubmitOrderAtPrice,
@@ -5838,6 +5840,9 @@ export function ChartPanel({
             onApplyTemplate={(tpl) => {
               onApplyChartTemplate?.(tpl);
               showToast(`Applied chart template "${tpl.name}"`);
+            }}
+            onDeleteTemplate={(tplId) => {
+              onDeleteChartTemplate?.(tplId);
             }}
             onApplyDefaults={() => {
               onApplyChartDefaults?.();

@@ -103,6 +103,7 @@ export interface ChromeToolbarProps {
   chartTemplates?: readonly ChartSettingsTemplate[];
   onApplyChartTemplate?: (template: ChartSettingsTemplate) => void;
   onSaveChartTemplate?: (name: string, settings: ChartSettings) => void;
+  onDeleteChartTemplate?: (templateId: string) => void;
   onApplyChartDefaults?: () => void;
   settingsOpen?: boolean;
   onSettingsOpenChange?: (open: boolean) => void;
@@ -307,6 +308,7 @@ export function ChromeToolbar({
   chartTemplates = DEFAULT_CHART_TEMPLATES,
   onApplyChartTemplate,
   onSaveChartTemplate,
+  onDeleteChartTemplate,
   onApplyChartDefaults,
   settingsOpen: controlledSettingsOpen,
   onSettingsOpenChange,
@@ -1243,6 +1245,7 @@ export function ChromeToolbar({
             templates={chartTemplates}
             onApplyTemplate={onApplyChartTemplate}
             onSaveTemplate={onSaveChartTemplate}
+            onDeleteTemplate={onDeleteChartTemplate}
             onApplyDefaults={onApplyChartDefaults}
             bootConfig={bootConfig}
             compactDensity={compactDensity}
