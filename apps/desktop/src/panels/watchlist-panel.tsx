@@ -31,6 +31,7 @@ export interface WatchlistPanelProps {
   onCycleFlag: (symbol: string) => void;
   onConfigureProvider: (providerId: MarketProviderId) => void;
   onCollapse: () => void;
+  variant?: "compact" | "slim";
 }
 
 const FLAG_COLORS: Record<NonNullable<WatchlistItemEntry["flag"]>, string> = {
@@ -68,6 +69,7 @@ export function WatchlistPanel({
   onCycleFlag,
   onConfigureProvider,
   onCollapse,
+  variant,
 }: WatchlistPanelProps) {
   const [sortMode, setSortMode] = useState<"default" | "pct_desc" | "pct_asc" | "flagged">("default");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -105,10 +107,11 @@ export function WatchlistPanel({
   return (
     <section
       aria-label="Watchlist"
+      data-watchlist-variant={variant}
       className="flex h-full flex-col bg-[var(--app-panel-bg,#12141a)] text-[#d1d4dc]"
     >
       {/* TradingView-style Watchlist Header */}
-      <div className="relative flex h-11 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
+      <div data-watchlist-header className="relative flex h-11 shrink-0 items-center justify-between border-b border-white/[0.06] px-3">
         <div className="flex items-center gap-1.5">
           <span className="text-[13px] font-semibold tracking-[-0.01em] text-[#f0f3fa]">
             Watchlist
@@ -197,7 +200,7 @@ export function WatchlistPanel({
       </div>
 
       {/* Column Headers */}
-      <div className="grid grid-cols-[minmax(116px,1.5fr)_minmax(62px,0.9fr)_minmax(50px,0.75fr)_minmax(50px,0.75fr)] items-center border-b border-[var(--app-border,#2a2e39)]/70 px-2.5 py-2 text-[10px] font-medium text-[#787b86]">
+      <div data-watchlist-columns className="grid grid-cols-[minmax(116px,1.5fr)_minmax(62px,0.9fr)_minmax(50px,0.75fr)_minmax(50px,0.75fr)] items-center border-b border-[var(--app-border,#2a2e39)]/70 px-2.5 py-2 text-[10px] font-medium text-[#787b86]">
         <span className="pl-3.5">Symbol</span>
         <span className="text-right">Last</span>
         <span className="text-right">Chg</span>
@@ -223,6 +226,7 @@ export function WatchlistPanel({
           return (
             <div
               key={item.symbol}
+              data-watchlist-row
               className={
                 active
                   ? "group relative mx-1 my-px rounded-md border border-white/[0.10] bg-white/[0.05] transition-colors"
@@ -249,6 +253,7 @@ export function WatchlistPanel({
               <button
                 type="button"
                 onClick={() => onSelectSymbol(item.symbol, entry.providerId)}
+                data-watchlist-quote
                 className="grid w-full grid-cols-[minmax(116px,1.5fr)_minmax(62px,0.9fr)_minmax(50px,0.75fr)_minmax(50px,0.75fr)] items-center py-1.5 pl-3 pr-2 text-left"
               >
                 <span className="flex min-w-0 items-center gap-1.5 pr-1">
@@ -313,7 +318,7 @@ export function WatchlistPanel({
       </div>
 
       {/* Active Symbol Detail Footer */}
-      <div className="border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#131722)] p-3">
+      <div data-watchlist-detail className="border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#131722)] p-3">
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">

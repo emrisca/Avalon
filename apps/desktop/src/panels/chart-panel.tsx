@@ -11,6 +11,7 @@ import type {
 } from "../components/object-tree-panel";
 import { DEFAULT_VOLUME } from "../indicators/volume-settings";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AreaSeries,
   BarSeries,
@@ -85,6 +86,7 @@ import {
   DEFAULT_FAVORITE_TOOLS,
   DRAWING_TOOL_META,
   DrawingEngine,
+  getInitialDrawingSettings,
   getDrawingToolMeta,
   hitTestDrawing,
   resizeRectangle,
@@ -98,6 +100,7 @@ import {
   type PlacedDrawingKind,
 } from "../drawings/drawing-engine";
 import {
+  drawDrawingHandles,
   drawMarketStructureOverlay,
   drawRulerOverlay,
   drawVectorDrawing,
@@ -242,6 +245,9 @@ export interface ChartPanelProps {
   magnetEnabled?: boolean;
   onToggleMagnet?: () => void;
   showFloatingBar?: boolean;
+  floatingBarHost?: HTMLElement | null;
+  floatingBarTool?: DrawingToolKind;
+  onFloatingBarSelectTool?: (tool: DrawingToolKind) => void;
   stayInDrawingMode?: boolean;
   drawingsLocked?: boolean;
   drawingsHidden?: boolean;
@@ -1182,6 +1188,7 @@ interface PrimitiveDrawContext {
     tool: DrawingToolKind;
     anchors: readonly AnchorPoint[];
     hover: AnchorPoint | null;
+    settings: Partial<DrawingObject> | null;
   };
   getRulerPreview: () => { start: AnchorPoint; end: AnchorPoint } | null;
   getZoomBox: () => { x1: number; y1: number; x2: number; y2: number } | null;
@@ -1454,7 +1461,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
                 candles,
                 volumes,
                 d.label,
-                !locked && !d.locked && isSelected,
+                false,
                 d,
                 isSelected,
               );
@@ -1467,21 +1474,20 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
               draft.anchors.length > 0
             ) {
               const preview = draft.hover ? [...draft.anchors, draft.hover] : [...draft.anchors];
-              const meta = getDrawingToolMeta(draft.tool);
               drawVectorDrawing(
                 context,
                 w,
                 h,
                 draft.tool as PlacedDrawingKind,
                 preview,
-                meta.defaultColor ?? "#f59e0b",
+                draft.settings?.color ?? "#38bdf8",
                 data.tickSizeFloat,
                 bridge,
                 candles,
                 volumes,
-                undefined,
+                draft.settings?.label,
                 true,
-                { lineStyle: "dashed" },
+                draft.settings ?? undefined,
               );
             }
           }
@@ -1536,6 +1542,12 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
             }
             context.stroke();
             context.restore();
+          }
+          if (!hidden && !locked && selectedId) {
+            const selected = this.source.getDrawings().find((drawing) => drawing.id === selectedId);
+            if (selected && !selected.hidden && !selected.locked && isTimeframeVisible(currentTf, selected.visibility, activeBarType)) {
+              drawDrawingHandles(context, selected.kind, selected.anchors, selected.color, data.tickSizeFloat, bridge, true);
+            }
           }
           context.restore();
         });
@@ -1798,6 +1810,9 @@ export function ChartPanel({
   magnetEnabled: controlledMagnet,
   onToggleMagnet,
   showFloatingBar = true,
+  floatingBarHost,
+  floatingBarTool,
+  onFloatingBarSelectTool,
   stayInDrawingMode = false,
   drawingsLocked = false,
   drawingsHidden = false,
@@ -2102,9 +2117,14 @@ export function ChartPanel({
   const onSeriesUpdatedRef = useRef(onSeriesUpdated);
   onSeriesUpdatedRef.current = onSeriesUpdated;
 
-  const [sessionVpConfig, setSessionVpConfig] = useState<VolumeProfileConfig>(() =>
-    loadStoredVpDefaults(),
-  );
+  const [sessionVpConfig, setSessionVpConfig] = useState<VolumeProfileConfig>(() => {
+    try {
+      const saved = localStorage.getItem("allegedly.session-vp.settings");
+      return saved ? cloneVpConfig(JSON.parse(saved)) : loadStoredVpDefaults();
+    } catch {
+      return loadStoredVpDefaults();
+    }
+  });
   const [vpSettingsOpen, setVpSettingsOpen] = useState(false);
   const [vwapKeyLevelsConfig, setVwapKeyLevelsConfig] = useState<VwapKeyLevelsConfig>(
     loadStoredVwapKeyLevelsConfig,
@@ -3135,6 +3155,7 @@ export function ChartPanel({
     let pendingSellVol = 0;
     let pendingPrimitiveDirty = true;
     let draftAnchors: AnchorPoint[] = [];
+    let draftSettings: Partial<DrawingObject> | null = null;
     let hoverAnchor: AnchorPoint | null = null;
     let isFreehandDrawing = false;
     let lastFreehandPx: { x: number; y: number } | null = null;
@@ -3192,6 +3213,7 @@ export function ChartPanel({
         tool: activeToolRef.current,
         anchors: draftAnchors,
         hover: hoverAnchor,
+        settings: draftSettings,
       }),
       getRulerPreview: () => (rulerStart && rulerEnd ? { start: rulerStart, end: rulerEnd } : null),
       getZoomBox: () => zoomBox,
@@ -4040,6 +4062,7 @@ export function ChartPanel({
       setSelectedDrawingId(created.id);
       setDrawingVersion((v) => v + 1);
       draftAnchors = [];
+      draftSettings = null;
       hoverAnchor = null;
       isFreehandDrawing = false;
       lastFreehandPx = null;
@@ -4119,6 +4142,9 @@ export function ChartPanel({
       }
 
       const meta = getDrawingToolMeta(tool);
+      if (draftAnchors.length === 0) {
+        draftSettings = getInitialDrawingSettings(tool as PlacedDrawingKind);
+      }
       if (meta.interaction === "freehand") {
         isFreehandDrawing = true;
         draftAnchors = [anchor];
@@ -4481,7 +4507,14 @@ export function ChartPanel({
       const rect = el.getBoundingClientRect();
       const px = ev.clientX - rect.left;
       const py = ev.clientY - rect.top;
-      const hit = hitTestDrawing(getVisibleDrawingsForHit(), px, py, toPixel, rect.width, rect.height);
+      const visibleDrawings = getVisibleDrawingsForHit();
+      const selected = visibleDrawings.find((drawing) => drawing.id === selectedDrawingIdRef.current);
+      const selectedHit = selected && !drawingsLockedRef.current && !selected.locked
+        ? hitTestDrawing([selected], px, py, toPixel, rect.width, rect.height)
+        : null;
+      const hit = selectedHit?.hitKind === "anchor"
+        ? selectedHit
+        : hitTestDrawing(visibleDrawings, px, py, toPixel, rect.width, rect.height);
       if (!hit) {
         if (selectedDrawingIdRef.current !== null) {
           setSelectedDrawingId(null);
@@ -4926,7 +4959,7 @@ export function ChartPanel({
   };
 
   const clampBarCoords = (x: number, y: number): { x: number; y: number } => {
-    const container = chartContainerRef.current;
+    const container = floatingBarHost ?? chartContainerRef.current;
     const bar = floatingBarRef.current;
     const cw = container?.clientWidth ?? 960;
     const ch = container?.clientHeight ?? 600;
@@ -4957,7 +4990,7 @@ export function ChartPanel({
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    const container = chartContainerRef.current;
+    const container = floatingBarHost ?? chartContainerRef.current;
     const bar = floatingBarRef.current;
     if (!container || !bar) return;
     const cRect = container.getBoundingClientRect();
@@ -5013,7 +5046,7 @@ export function ChartPanel({
     else if (e.key === "ArrowDown") dy = step;
     else return;
     e.preventDefault();
-    const container = chartContainerRef.current;
+    const container = floatingBarHost ?? chartContainerRef.current;
     const bar = floatingBarRef.current;
     const cRect = container?.getBoundingClientRect();
     const bRect = bar?.getBoundingClientRect();
@@ -5045,6 +5078,29 @@ export function ChartPanel({
         ),
       }
     : undefined;
+
+  const floatingBarContent = () => (
+    <div ref={floatingBarRef} role="toolbar" aria-label="Favorite drawing tools"
+      style={floatingBarPos ? { left: `${floatingBarPos.x}px`, top: `${floatingBarPos.y}px` } : undefined}
+      className={`absolute ${floatingBarHost ? "z-[60]" : "z-25"} flex items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d]/95 px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] backdrop-blur-md select-none ${floatingBarPos ? "" : "bottom-9 left-1/2 -translate-x-1/2"}`}>
+      <button type="button" aria-label="Drag favorites toolbar" title="Drag to move toolbar (or use Arrow keys)"
+        onPointerDown={handleBarGripPointerDown} onPointerMove={handleBarGripPointerMove} onPointerUp={handleBarGripPointerUp}
+        onPointerCancel={handleBarGripPointerUp} onKeyDown={handleBarGripKeyDown}
+        className={`mr-0.5 flex h-7 w-5 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-sky-400 ${isDraggingBar ? "cursor-grabbing text-[#e6e8ee]" : "cursor-grab text-[#62697a] hover:text-[#b2b8c7]"}`}>
+        <svg aria-hidden="true" viewBox="0 0 12 16" className="h-3.5 w-2.5" fill="currentColor"><circle cx="3.5" cy="3" r="1.1" /><circle cx="8.5" cy="3" r="1.1" /><circle cx="3.5" cy="8" r="1.1" /><circle cx="8.5" cy="8" r="1.1" /><circle cx="3.5" cy="13" r="1.1" /><circle cx="8.5" cy="13" r="1.1" /></svg>
+      </button>
+      {activeFavorites.map((toolKind) => {
+        const meta = getDrawingToolMeta(toolKind);
+        const active = (floatingBarTool ?? activeTool) === toolKind;
+        return <button key={toolKind} type="button" title={meta.shortcut ? `${meta.label} (${meta.shortcut})` : meta.label}
+          aria-label={`Quick select ${meta.label}`} aria-pressed={active}
+          onClick={() => (onFloatingBarSelectTool ?? setActiveTool)(active ? "cursor" : toolKind)}
+          className={active ? "flex h-7 w-7 items-center justify-center rounded-md bg-[#2962ff]/18 text-[#2962ff] focus-visible:outline-2 focus-visible:outline-sky-400" : "flex h-7 w-7 items-center justify-center rounded-md text-[#b8becd] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"}>
+          <DrawingToolIcon kind={toolKind} className="h-[17px] w-[17px]" />
+        </button>;
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -5277,72 +5333,9 @@ export function ChartPanel({
         </div>
 
         {/* Draggable Floating Favorites Drawing & Orderflow Toolbar */}
-        {showFloatingBar && (
-          <div
-            ref={floatingBarRef}
-            role="toolbar"
-            aria-label="Favorite drawing tools"
-            style={
-              floatingBarPos
-                ? { left: `${floatingBarPos.x}px`, top: `${floatingBarPos.y}px` }
-                : undefined
-            }
-            className={
-              floatingBarPos
-                ? "absolute z-25 flex items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d]/95 px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] backdrop-blur-md select-none"
-                : "absolute bottom-9 left-1/2 z-25 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d]/95 px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] backdrop-blur-md select-none"
-            }
-          >
-            <button
-              type="button"
-              aria-label="Drag favorites toolbar"
-              title="Drag to move toolbar (or use Arrow keys)"
-              onPointerDown={handleBarGripPointerDown}
-              onPointerMove={handleBarGripPointerMove}
-              onPointerUp={handleBarGripPointerUp}
-              onPointerCancel={handleBarGripPointerUp}
-              onKeyDown={handleBarGripKeyDown}
-              className={
-                isDraggingBar
-                  ? "mr-0.5 flex h-7 w-5 cursor-grabbing items-center justify-center rounded text-[#e6e8ee] focus-visible:outline-2 focus-visible:outline-sky-400"
-                  : "mr-0.5 flex h-7 w-5 cursor-grab items-center justify-center rounded text-[#62697a] hover:text-[#b2b8c7] focus-visible:outline-2 focus-visible:outline-sky-400"
-              }
-            >
-              <svg aria-hidden="true" viewBox="0 0 12 16" className="h-3.5 w-2.5" fill="currentColor">
-                <circle cx="3.5" cy="3" r="1.1" />
-                <circle cx="8.5" cy="3" r="1.1" />
-                <circle cx="3.5" cy="8" r="1.1" />
-                <circle cx="8.5" cy="8" r="1.1" />
-                <circle cx="3.5" cy="13" r="1.1" />
-                <circle cx="8.5" cy="13" r="1.1" />
-              </svg>
-            </button>
-
-            {activeFavorites.map((toolKind) => {
-              const meta = getDrawingToolMeta(toolKind);
-              const active = activeTool === toolKind;
-              return (
-                <button
-                  key={toolKind}
-                  type="button"
-                  title={meta.shortcut ? `${meta.label} (${meta.shortcut})` : meta.label}
-                  aria-label={`Quick select ${meta.label}`}
-                  aria-pressed={active}
-                  onClick={() => setActiveTool(active ? "cursor" : toolKind)}
-                  className={
-                    active
-                      ? "flex h-7 w-7 items-center justify-center rounded-md bg-[#2962ff]/18 text-[#2962ff] focus-visible:outline-2 focus-visible:outline-sky-400"
-                      : "flex h-7 w-7 items-center justify-center rounded-md text-[#b8becd] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
-                  }
-                >
-                  <DrawingToolIcon kind={toolKind} className="h-[17px] w-[17px]" />
-                </button>
-              );
-            })}
-
-
-          </div>
-        )}
+        {showFloatingBar && (floatingBarHost ? createPortal(
+          floatingBarContent(), floatingBarHost
+        ) : floatingBarContent())}
 
         {/* Inline Annotation Text Input Popover */}
         {pendingTextAnnotation && (
@@ -5910,6 +5903,7 @@ export function ChartPanel({
           onOpenChange={setVpSettingsOpen}
           onSave={(nextCfg) => {
             setSessionVpConfig(nextCfg);
+            try { localStorage.setItem("allegedly.session-vp.settings", JSON.stringify(nextCfg)); } catch { /* Storage may be unavailable. */ }
             requestOverlayRedrawRef.current?.();
           }}
         />
