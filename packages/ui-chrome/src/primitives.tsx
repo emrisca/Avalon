@@ -2,6 +2,7 @@ import { Children, isValidElement, useRef } from "react";
 import type { ChangeEvent, ComponentProps, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Button } from "@ui-sdk/react/button";
+import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 
 /**
@@ -60,6 +61,45 @@ export function UiSwitch({
         ].join(" ")}
       />
     </Switch>
+  );
+}
+
+const formatOpacityPercent = (value: number) => `${Math.round(value)}%`;
+
+export function UiOpacitySlider({
+  label,
+  value,
+  onChange,
+  track,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  track: ReactNode;
+}) {
+  const percent = Number.isFinite(value)
+    ? Math.max(0, Math.min(100, Math.round(value * 100)))
+    : 100;
+  return (
+    <Slider
+      className="allegedly-opacity-slider"
+      value={percent}
+      onValueChange={(next) => onChange(Math.round(next) / 100)}
+      min={0}
+      max={100}
+      step={1}
+      format={formatOpacityPercent}
+    >
+      <SliderControl className="h-6 cursor-pointer px-2">
+        <SliderTrack className="relative h-3 rounded-full">
+          {track}
+          <SliderThumb
+            aria-label={label}
+            className="h-4 w-4 rounded-full shadow-[inset_0_0_0_2px_white] [background-color:var(--app-surface-bg,#16181f)]"
+          />
+        </SliderTrack>
+      </SliderControl>
+    </Slider>
   );
 }
 

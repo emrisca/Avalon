@@ -53,6 +53,7 @@ export interface ChartTabItem {
 }
 
 export interface ChromeToolbarProps {
+  layoutControl?: React.ReactNode;
   symbol: string;
   timeframe: string;
   bootConfig: BootConfig;
@@ -265,6 +266,7 @@ const FEED_OPTIONS: ReadonlyArray<{ id: MarketDataFeedId; label: string; desc: s
  * Zero duplicate controls, zero debug badges, consistent #131722 / #2a2e39 / #2962ff tokens.
  */
 export function ChromeToolbar({
+  layoutControl,
   symbol,
   timeframe,
   bootConfig,
@@ -1142,6 +1144,7 @@ export function ChromeToolbar({
 
         {/* Right Cluster: Market Data Feed Switcher, Settings, Fullscreen, Snapshot, Workspace Menu */}
         <div className="flex shrink-0 items-center gap-1">
+          {layoutControl}
           {/* Clean Market Data Source Pill */}
           <div className="relative">
             <button

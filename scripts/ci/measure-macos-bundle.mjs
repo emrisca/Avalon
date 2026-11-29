@@ -24,7 +24,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const repoRoot = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, "../.."));
+const args = process.argv.slice(2);
+const packageOnly = args.includes("--package-only");
+const repoRoot = path.resolve(args.find((arg) => arg !== "--package-only") ?? path.join(import.meta.dirname, "../.."));
 const targetDir = process.env.CARGO_TARGET_DIR || "/Users/abelmora/.cache/allegedly-target";
 const binPath = path.join(targetDir, "release", "allegedly-desktop");
 
@@ -46,16 +48,15 @@ const appBin = path.join(macosDir, "Allegedly");
 fs.copyFileSync(binPath, appBin);
 fs.chmodSync(appBin, 0o755);
 
-const iconSrc = path.join(repoRoot, "apps/desktop/src-tauri/icons/icon.png");
-if (fs.existsSync(iconSrc)) {
-  fs.copyFileSync(iconSrc, path.join(resDir, "icon.png"));
-}
+const iconSrc = path.join(repoRoot, "apps/desktop/src-tauri/icons/icon.icns");
+fs.copyFileSync(iconSrc, path.join(resDir, "icon.icns"));
 
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>CFBundleExecutable</key><string>Allegedly</string>
   <key>CFBundleIdentifier</key><string>dev.allegedly.terminal</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -69,6 +70,8 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 fs.writeFileSync(path.join(appDir, "Contents", "Info.plist"), plist, "utf8");
+execFileSync("codesign", ["--force", "--sign", "-", appDir]);
+execFileSync("codesign", ["--verify", "--deep", "--strict", appDir]);
 
 // Create both .tar.gz and authentic compressed macOS .dmg installer
 const tarPath = path.join(bundleDir, "Allegedly-macos-arm64.tar.gz");
@@ -90,6 +93,13 @@ const duKb = Number.parseInt(
   10,
 );
 const appBytes = duKb * 1024;
+
+// Disk-only verification for hosts where launching the app would take focus.
+if (packageOnly) {
+  execFileSync("hdiutil", ["verify", dmgPath], { stdio: "ignore" });
+  console.log(JSON.stringify({ appDir, dmgPath, appBytes, binBytes, dmgBytes, tarBytes }, null, 2));
+  process.exit(appBytes < 40 * 1024 * 1024 && dmgBytes < 40 * 1024 * 1024 ? 0 : 1);
+}
 
 function listWebKitPids() {
   try {

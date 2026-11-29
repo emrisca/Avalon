@@ -11,7 +11,7 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { SettingsCogIcon, UiButton, UiInput, UiSettingRow, UiSwitch, UiSelect } from "./primitives";
-import { ColorPickerButton } from "./color-picker";
+import { ColorPickerButton, type PickerLineStyle } from "./color-picker";
 import {
   APP_THEME_PRESETS,
   cloneAppAppearance,
@@ -86,16 +86,28 @@ function ColorSwatch({
   value,
   onChange,
   label,
+  opacity,
+  onOpacityChange,
+  lineStyle,
+  onLineStyleChange,
 }: {
   value: string;
   onChange: (next: string) => void;
   label: string;
+  opacity?: number;
+  onOpacityChange?: (next: number) => void;
+  lineStyle?: PickerLineStyle;
+  onLineStyleChange?: (next: PickerLineStyle) => void;
 }) {
   return (
     <ColorPickerButton
       value={value}
       onChange={onChange}
       ariaLabel={label}
+      opacity={opacity}
+      onOpacityChange={onOpacityChange}
+      lineStyle={lineStyle}
+      onLineStyleChange={onLineStyleChange}
     />
   );
 }
@@ -970,12 +982,16 @@ export function ChartSettingsDialog({
                   <ColorSwatch
                     label="Canvas background color"
                     value={settings.canvas.backgroundColor}
+                    opacity={settings.canvas.backgroundOpacity ?? 1}
+                    onOpacityChange={(backgroundOpacity) => update("canvas", { backgroundOpacity })}
                     onChange={(backgroundColor) => update("canvas", { backgroundColor })}
                   />
                   {settings.canvas.backgroundType === "gradient" && (
                     <ColorSwatch
                       label="Canvas bottom gradient color"
                       value={settings.canvas.backgroundColorBottom}
+                      opacity={settings.canvas.backgroundOpacityBottom ?? 1}
+                      onOpacityChange={(backgroundOpacityBottom) => update("canvas", { backgroundOpacityBottom })}
                       onChange={(backgroundColorBottom) =>
                         update("canvas", { backgroundColorBottom })
                       }
@@ -985,35 +1001,41 @@ export function ChartSettingsDialog({
               </div>
 
               <div className="grid grid-cols-[175px_1fr] items-center gap-2">
-                <label className="flex items-center gap-2.5 text-[#d4d8e2]">
-                  <input
-                    type="checkbox"
+                <label className="flex items-center gap-2 text-[#d4d8e2]">
+                  <UiSwitch
+                    aria-label="Vertical grid lines"
                     checked={settings.canvas.vertGridLines}
-                    onChange={(e) => update("canvas", { vertGridLines: e.target.checked })}
-                    className={CHECKBOX_CLS}
+                    onCheckedChange={(vertGridLines) => update("canvas", { vertGridLines })}
                   />
                   <span>Vertical grid lines</span>
                 </label>
                 <ColorSwatch
                   label="Vertical grid lines color"
                   value={settings.canvas.vertGridColor}
+                  opacity={settings.canvas.vertGridOpacity ?? 1}
+                  onOpacityChange={(vertGridOpacity) => update("canvas", { vertGridOpacity })}
+                  lineStyle={settings.canvas.vertGridStyle ?? "solid"}
+                  onLineStyleChange={(vertGridStyle) => update("canvas", { vertGridStyle })}
                   onChange={(vertGridColor) => update("canvas", { vertGridColor })}
                 />
               </div>
 
               <div className="grid grid-cols-[175px_1fr] items-center gap-2">
-                <label className="flex items-center gap-2.5 text-[#d4d8e2]">
-                  <input
-                    type="checkbox"
+                <label className="flex items-center gap-2 text-[#d4d8e2]">
+                  <UiSwitch
+                    aria-label="Horizontal grid lines"
                     checked={settings.canvas.horzGridLines}
-                    onChange={(e) => update("canvas", { horzGridLines: e.target.checked })}
-                    className={CHECKBOX_CLS}
+                    onCheckedChange={(horzGridLines) => update("canvas", { horzGridLines })}
                   />
                   <span>Horizontal grid lines</span>
                 </label>
                 <ColorSwatch
                   label="Horizontal grid lines color"
                   value={settings.canvas.horzGridColor}
+                  opacity={settings.canvas.horzGridOpacity ?? 1}
+                  onOpacityChange={(horzGridOpacity) => update("canvas", { horzGridOpacity })}
+                  lineStyle={settings.canvas.horzGridStyle ?? "solid"}
+                  onLineStyleChange={(horzGridStyle) => update("canvas", { horzGridStyle })}
                   onChange={(horzGridColor) => update("canvas", { horzGridColor })}
                 />
               </div>
@@ -1023,6 +1045,10 @@ export function ChartSettingsDialog({
                 <ColorSwatch
                   label="Crosshair color"
                   value={settings.canvas.crosshairColor}
+                  opacity={settings.canvas.crosshairOpacity ?? 1}
+                  onOpacityChange={(crosshairOpacity) => update("canvas", { crosshairOpacity })}
+                  lineStyle={settings.canvas.crosshairStyle ?? "dashed"}
+                  onLineStyleChange={(crosshairStyle) => update("canvas", { crosshairStyle })}
                   onChange={(crosshairColor) => update("canvas", { crosshairColor })}
                 />
               </div>
@@ -1053,6 +1079,8 @@ export function ChartSettingsDialog({
                   <ColorSwatch
                     label="Scales text color"
                     value={settings.canvas.scalesTextColor}
+                    opacity={settings.canvas.scalesTextOpacity ?? 1}
+                    onOpacityChange={(scalesTextOpacity) => update("canvas", { scalesTextOpacity })}
                     onChange={(scalesTextColor) => update("canvas", { scalesTextColor })}
                   />
                   <UiSelect
@@ -1595,7 +1623,7 @@ export function ChartSettingsDialog({
               <div>
                 <div className={SECTION_HDR_CLS}>Subscription &amp; API Key Providers</div>
                 <p className="mb-2.5 text-[11px] text-[#868993]">
-                  Enter your own broker or market data credentials below. Keys are stored locally on this device and never sent to Allegedly servers.
+                  v0.1 ships offline Paper Sim, Kraken, and Coinbase feeds. Subscription adapters and OS Keychain (keyring-rs) storage arrive in v0.2 — any credentials entered here stay in memory for the current session only and are never written in plaintext to disk.
                 </p>
                 <div className="space-y-2">
                   {MARKET_DATA_PROVIDERS.filter((p) => p.category === "subscription").map((prov) => {
@@ -1672,7 +1700,7 @@ export function ChartSettingsDialog({
                             </div>
                             <div className="flex items-center justify-between pt-1">
                               <div className="text-[11px] text-emerald-400">
-                                {savedNoticeId === prov.id ? "Credentials saved locally" : ""}
+                                {savedNoticeId === prov.id ? "Saved in memory for this session only" : ""}
                               </div>
                               <div className="flex items-center gap-2">
                                 {configured && (

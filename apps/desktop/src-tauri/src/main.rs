@@ -145,8 +145,14 @@ fn resolve_restored_geometry(
     }
 
     if let Some(mon) = best_monitor {
-        let width = saved.width.min(mon.width).max(MIN_SAVED_WIDTH.min(mon.width));
-        let height = saved.height.min(mon.height).max(MIN_SAVED_HEIGHT.min(mon.height));
+        let width = saved
+            .width
+            .min(mon.width)
+            .max(MIN_SAVED_WIDTH.min(mon.width));
+        let height = saved
+            .height
+            .min(mon.height)
+            .max(MIN_SAVED_HEIGHT.min(mon.height));
         // Keep the top-left inside a reachable band on the matched monitor.
         let max_x = mon.x.saturating_add(mon.width.saturating_sub(100) as i32);
         let min_x = mon.x.saturating_sub(width.saturating_sub(100) as i32);
@@ -244,10 +250,7 @@ fn capture_window_state(
     })
 }
 
-fn restore_saved_window_geometry(
-    window: &tauri::WebviewWindow,
-    saved: SavedWindowState,
-) {
+fn restore_saved_window_geometry(window: &tauri::WebviewWindow, saved: SavedWindowState) {
     let monitors: Vec<MonitorRect> = window
         .available_monitors()
         .unwrap_or_default()
@@ -334,10 +337,10 @@ impl DesktopState {
     fn maybe_persist_window_state(&self, state: SavedWindowState, force: bool) {
         if !force {
             let mut last = self.last_saved_at.lock().expect("last_saved_at lock");
-            if let Some(prev) = *last {
-                if prev.elapsed() < std::time::Duration::from_millis(250) {
-                    return;
-                }
+            if let Some(prev) = *last
+                && prev.elapsed() < std::time::Duration::from_millis(250)
+            {
+                return;
             }
             *last = Some(Instant::now());
         } else {
@@ -551,7 +554,9 @@ fn set_traffic_lights_visible(
     state: State<'_, DesktopState>,
     visible: bool,
 ) {
-    state.traffic_lights_visible.store(visible, Ordering::SeqCst);
+    state
+        .traffic_lights_visible
+        .store(visible, Ordering::SeqCst);
     apply_macos_traffic_lights_visibility(&window, visible);
 }
 
@@ -626,19 +631,19 @@ fn main() {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(2500));
                     let state = fallback_handle.state::<DesktopState>();
-                    if !state.window_revealed.swap(true, Ordering::SeqCst) {
-                        if let Some(win) = fallback_handle.get_webview_window("main") {
-                            state.traffic_lights_visible.store(true, Ordering::SeqCst);
-                            apply_macos_traffic_lights_visibility(&win, true);
-                            let _ = win.show();
-                            if state.pending_maximize.swap(false, Ordering::SeqCst) {
-                                let _ = win.maximize();
-                            }
-                            if state.pending_fullscreen.swap(false, Ordering::SeqCst) {
-                                let _ = win.set_fullscreen(true);
-                            }
-                            let _ = win.set_focus();
+                    if !state.window_revealed.swap(true, Ordering::SeqCst)
+                        && let Some(win) = fallback_handle.get_webview_window("main")
+                    {
+                        state.traffic_lights_visible.store(true, Ordering::SeqCst);
+                        apply_macos_traffic_lights_visibility(&win, true);
+                        let _ = win.show();
+                        if state.pending_maximize.swap(false, Ordering::SeqCst) {
+                            let _ = win.maximize();
                         }
+                        if state.pending_fullscreen.swap(false, Ordering::SeqCst) {
+                            let _ = win.set_fullscreen(true);
+                        }
+                        let _ = win.set_focus();
                     }
                 });
             }

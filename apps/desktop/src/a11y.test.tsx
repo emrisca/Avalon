@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -15,8 +16,12 @@ import {
   ChromeToolbar,
   DEFAULT_CHART_SETTINGS,
   DEFAULT_CHART_TEMPLATES,
+  PROVIDERS_STORAGE_KEY,
   StatusBar,
   cloneChartSettings,
+  isProviderConfigured,
+  loadStoredProviderConfigs,
+  saveStoredProviderConfigs,
 } from "@allegedly/ui-chrome";
 import { ReplayBar } from "./components/replay-bar";
 import { DEFAULT_FAVORITE_TOOLS } from "./drawings/drawing-engine";
@@ -737,15 +742,18 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     // Expand multi-provider list for NQ1!
     const expandBtn = screen.getByRole("button", { name: /more providers for NQ1!/i });
     fireEvent.click(expandBtn);
-    expect(screen.getByText("Rithmic")).toBeTruthy();
+    expect(screen.getByText("Databento")).toBeTruthy();
     expect(screen.getByText("Tradovate")).toBeTruthy();
-    expect(screen.getByText("ProjectX")).toBeTruthy();
+    expect(screen.getByText("dxFeed")).toBeTruthy();
+    expect(screen.queryByText("Rithmic")).toBeNull();
+    expect(screen.queryByText("ProjectX")).toBeNull();
+    expect(screen.queryByText("CQG")).toBeNull();
 
     // Clicking an unconfigured subscription provider shows Subscription Required prompt
-    fireEvent.click(screen.getByText("Rithmic"));
+    fireEvent.click(screen.getByText("Databento"));
     expect(screen.getByRole("alertdialog", { name: "Subscription required" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Configure Rithmic Key/i }));
-    expect(onConfigure).toHaveBeenCalledWith("rithmic");
+    fireEvent.click(screen.getByRole("button", { name: /Configure Databento Key/i }));
+    expect(onConfigure).toHaveBeenCalledWith("databento");
 
     const results = await axe.run(container);
     expect(results.violations).toEqual([]);
@@ -911,6 +919,186 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
   });
 
 
+  it("exposes independent Canvas grid switches, line styles, and an accessible opacity slider", async () => {
+    const onSettingsChange = vi.fn();
+    function ControlledCanvasSettings() {
+      const [settings, setSettings] = useState(() => cloneChartSettings(DEFAULT_CHART_SETTINGS));
+      return (
+        <ChartSettingsDialog
+          open={true}
+          onOpenChange={() => {}}
+          settings={settings}
+          onSettingsChange={(next) => {
+            setSettings(next);
+            onSettingsChange(next);
+          }}
+          bootConfig={BOOT_CONFIG}
+          compactDensity={false}
+          onCompactDensityChange={() => {}}
+          showProvenanceOverlay={false}
+          onShowProvenanceOverlayChange={() => {}}
+          initialTab="canvas"
+        />
+      );
+    }
+
+    const { container, unmount } = render(<ControlledCanvasSettings />);
+
+    // Vertical and horizontal grid switches toggle independently
+    fireEvent.click(screen.getByRole("switch", { name: "Vertical grid lines" }));
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      vertGridLines: true,
+      horzGridLines: false,
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "Horizontal grid lines" }));
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      vertGridLines: true,
+      horzGridLines: true,
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "Vertical grid lines" }));
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      vertGridLines: false,
+      horzGridLines: true,
+    });
+
+    // Open Horizontal grid lines color picker and verify opacity slider + line styles + axe-core
+    fireEvent.click(screen.getByRole("button", { name: "Horizontal grid lines color" }));
+    const slider = screen.getByRole("slider", { name: "Opacity" }) as HTMLInputElement;
+    expect(slider.tagName).toBe("INPUT");
+    expect(slider.type).toBe("range");
+    expect(slider.getAttribute("role")).toBe("slider");
+    expect(slider.min).toBe("0");
+    expect(slider.max).toBe("100");
+    expect(slider.step).toBe("1");
+    expect(slider.value).toBe("100");
+    expect(slider.getAttribute("aria-label")).toBe("Opacity");
+    expect(slider.getAttribute("aria-valuemin")).toBeNull();
+    expect(slider.getAttribute("aria-valuemax")).toBeNull();
+    expect(slider.getAttribute("aria-valuenow")).toBeNull();
+    expect(slider.getAttribute("aria-valuetext")).toBe("100%");
+    expect(slider.getAttribute("aria-orientation")).toBe("horizontal");
+
+    await expectZeroCriticalOrSeriousAxe(container);
+
+    // Keyboard navigation updates opacity and aria-valuetext
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridOpacity: 0.99,
+      vertGridOpacity: 1,
+    });
+    expect(slider.value).toBe("99");
+    expect(slider.getAttribute("aria-valuetext")).toBe("99%");
+
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridOpacity: 0,
+      vertGridOpacity: 1,
+    });
+    expect(slider.value).toBe("0");
+    expect(slider.getAttribute("aria-valuetext")).toBe("0%");
+
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridOpacity: 0.01,
+    });
+    expect(slider.value).toBe("1");
+    expect(slider.getAttribute("aria-valuetext")).toBe("1%");
+
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridOpacity: 1,
+    });
+    expect(slider.value).toBe("100");
+    expect(slider.getAttribute("aria-valuetext")).toBe("100%");
+
+    // Native range input change (screen reader / direct value adjustment)
+    fireEvent.input(slider, { target: { value: "80" } });
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridOpacity: 0.8,
+    });
+    expect(slider.value).toBe("80");
+    expect(slider.getAttribute("aria-valuetext")).toBe("80%");
+
+    // Pointer press on slider track moves opacity cleanly
+    const control = slider.closest('[data-slot="slider-control"]') as HTMLElement;
+    const track = slider.closest('[data-slot="slider-track"]') as HTMLElement;
+    vi.spyOn(track, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 100,
+      bottom: 12,
+      width: 100,
+      height: 12,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    class PointerEvent extends MouseEvent {
+      pointerId = 1;
+      pointerType = "mouse";
+      isPrimary = true;
+    }
+    const makePointerEvent = (type: string, clientX: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        clientX,
+        clientY: 6,
+      });
+    fireEvent(control, makePointerEvent("pointerdown", 40));
+    fireEvent(document, makePointerEvent("pointermove", 65));
+    fireEvent(document, makePointerEvent("pointerup", 65));
+    // Flush the post-drag click-swallow timer registered by @ui-sdk/core pointer drag session
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridOpacity: 0.65,
+    });
+    expect(slider.value).toBe("65");
+    expect(slider.getAttribute("aria-valuetext")).toBe("65%");
+
+    // Horizontal grid line style updates cleanly
+    const dashedBtn = screen.getByRole("button", { name: "dashed" });
+    expect(screen.getByRole("button", { name: "solid" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(dashedBtn);
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      horzGridStyle: "dashed",
+      vertGridStyle: "solid",
+    });
+    expect(dashedBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Close Horizontal picker and test Vertical grid line style
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Vertical grid lines color" }));
+    fireEvent.click(screen.getByRole("button", { name: "dotted" }));
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      vertGridStyle: "dotted",
+      horzGridStyle: "dashed",
+    });
+
+    // Close Vertical picker and test Crosshair line style (default dashed -> solid)
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Crosshair color" }));
+    expect(screen.getByRole("button", { name: "dashed" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "solid" }));
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      crosshairStyle: "solid",
+    });
+
+    // Close Crosshair picker and test Scales text opacity
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Scales text color" }));
+    const textOpacitySlider = screen.getByRole("slider", { name: "Opacity" }) as HTMLInputElement;
+    fireEvent.input(textOpacitySlider, { target: { value: "75" } });
+    expect(onSettingsChange.mock.lastCall?.[0].canvas).toMatchObject({
+      scalesTextOpacity: 0.75,
+    });
+    expect(textOpacitySlider.getAttribute("aria-valuetext")).toBe("75%");
+
+    unmount();
+  });
+
   it("defaults to classic red/green candles on a dark background, deletes templates, and pops up Save Template with overwrite Confirm", async () => {
     expect(DEFAULT_CHART_SETTINGS.symbol.bodyUpColor.toLowerCase()).toBe("#089981");
     expect(DEFAULT_CHART_SETTINGS.symbol.bodyDownColor.toLowerCase()).toBe("#f23645");
@@ -975,6 +1163,99 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     expect(onSaveTemplate.mock.calls[1]?.[0]).toBe("Custom Dark");
 
     unmount();
+  });
+
+  it("never persists plaintext apiKey/apiSecret/password to localStorage and scrubs legacy secrets on load", () => {
+    window.localStorage.removeItem(PROVIDERS_STORAGE_KEY);
+
+    const sessionConfigs = {
+      databento: {
+        enabled: true,
+        apiKey: "db-secret-key-123",
+        savedAt: 1700000000000,
+      },
+      tradovate: {
+        enabled: true,
+        username: "trader_1",
+        apiKey: "tv-cid-secret",
+        apiSecret: "tv-api-secret",
+        password: "tv-password-secret",
+        endpoint: "demo",
+        savedAt: 1700000000000,
+      },
+      ibkr: {
+        enabled: true,
+        accountId: "U1234567",
+        endpoint: "127.0.0.1:7497",
+        savedAt: 1700000000000,
+      },
+    };
+
+    // In-memory session state reports configured accurately
+    expect(isProviderConfigured("databento", sessionConfigs)).toBe(true);
+    expect(isProviderConfigured("tradovate", sessionConfigs)).toBe(true);
+    expect(isProviderConfigured("ibkr", sessionConfigs)).toBe(true);
+
+    // Saving must strip all secret fields before writing to localStorage
+    saveStoredProviderConfigs(sessionConfigs);
+    const rawSaved = window.localStorage.getItem(PROVIDERS_STORAGE_KEY);
+    expect(rawSaved).toBeTruthy();
+    expect(rawSaved).not.toContain("db-secret-key-123");
+    expect(rawSaved).not.toContain("tv-cid-secret");
+    expect(rawSaved).not.toContain("tv-api-secret");
+    expect(rawSaved).not.toContain("tv-password-secret");
+
+    const parsedSaved = JSON.parse(rawSaved!);
+    expect(parsedSaved.databento).toEqual({ enabled: true, savedAt: 1700000000000 });
+    expect("apiKey" in parsedSaved.databento).toBe(false);
+    expect(parsedSaved.tradovate).toEqual({
+      enabled: true,
+      username: "trader_1",
+      endpoint: "demo",
+      savedAt: 1700000000000,
+    });
+    expect("apiKey" in parsedSaved.tradovate).toBe(false);
+    expect("apiSecret" in parsedSaved.tradovate).toBe(false);
+    expect("password" in parsedSaved.tradovate).toBe(false);
+    expect(parsedSaved.ibkr).toEqual({
+      enabled: true,
+      accountId: "U1234567",
+      endpoint: "127.0.0.1:7497",
+      savedAt: 1700000000000,
+    });
+
+    // Legacy plaintext secrets & removed denylisted providers in localStorage are scrubbed on load
+    window.localStorage.setItem(
+      PROVIDERS_STORAGE_KEY,
+      JSON.stringify({
+        databento: { enabled: true, apiKey: "legacy-db-key", savedAt: 123 },
+        alpaca: { enabled: true, apiKey: "legacy-ak", apiSecret: "legacy-as", savedAt: 456 },
+        rithmic: { enabled: true, username: "u", password: "legacy-pw", savedAt: 789 },
+        cqg: { enabled: true, username: "u", password: "legacy-pw2", savedAt: 790 },
+        projectx: { enabled: true, username: "u", apiKey: "legacy-px", savedAt: 791 },
+      }),
+    );
+
+    const loaded = loadStoredProviderConfigs();
+    expect(loaded).toEqual({
+      databento: { enabled: true, savedAt: 123 },
+      alpaca: { enabled: true, savedAt: 456 },
+    });
+    expect(isProviderConfigured("databento", loaded)).toBe(false);
+
+    const scrubbedRaw = window.localStorage.getItem(PROVIDERS_STORAGE_KEY);
+    expect(scrubbedRaw).toBeTruthy();
+    expect(scrubbedRaw).not.toContain("legacy-db-key");
+    expect(scrubbedRaw).not.toContain("legacy-ak");
+    expect(scrubbedRaw).not.toContain("legacy-as");
+    expect(scrubbedRaw).not.toContain("legacy-pw");
+    expect(scrubbedRaw).not.toContain("legacy-px");
+    expect(JSON.parse(scrubbedRaw!)).toEqual({
+      databento: { enabled: true, savedAt: 123 },
+      alpaca: { enabled: true, savedAt: 456 },
+    });
+
+    window.localStorage.removeItem(PROVIDERS_STORAGE_KEY);
   });
 
 });

@@ -228,6 +228,8 @@ export interface ChartOrderOverlay {
 }
 
 export interface ChartPanelProps {
+  paneId?: number;
+  keyboardActive?: boolean;
   transport: TransportAdapter;
   symbol: string;
   timeframe: string;
@@ -437,7 +439,19 @@ function formatCountdownClock(remainingSec: number): string {
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
+function toLwcLineStyle(
+  style: "solid" | "dashed" | "dotted" | undefined,
+  fallback: LineStyle,
+): LineStyle {
+  if (style === "solid") return LineStyle.Solid;
+  if (style === "dashed") return LineStyle.Dashed;
+  if (style === "dotted") return LineStyle.Dotted;
+  return fallback;
+}
+
+function hexToRgba(hex: string, opacity = 1): string {
+  const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
+  if (alpha === 1) return hex;
   const cleaned = hex.replace("#", "").trim();
   if (cleaned.length !== 6) return `rgba(31, 34, 44, ${alpha})`;
   const r = parseInt(cleaned.slice(0, 2), 16);
@@ -1771,6 +1785,8 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
  * Strictly imperative ref + rAF pipeline — zero React state updates on binary ticks (AGENTS.md #5).
  */
 export function ChartPanel({
+  paneId = 1,
+  keyboardActive = true,
   transport,
   symbol,
   timeframe,
@@ -1830,6 +1846,9 @@ export function ChartPanel({
   onSeriesUpdated,
   showInlineToolbar = false,
 }: ChartPanelProps) {
+  const keyboardActiveRef = useRef(keyboardActive);
+  keyboardActiveRef.current = keyboardActive;
+  const drawingStorageKey = paneId === 1 ? "allegedly.drawings.toml.v1" : `allegedly.drawings.pane.${paneId}.v1`;
   const effectiveSettings = chartSettings ?? DEFAULT_CHART_SETTINGS;
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const floatingBarRef = useRef<HTMLDivElement | null>(null);
@@ -2117,7 +2136,7 @@ export function ChartPanel({
     const engine = new DrawingEngine();
     if (typeof window !== "undefined" && window.localStorage) {
       try {
-        const savedToml = window.localStorage.getItem("allegedly.drawings.toml.v1");
+        const savedToml = window.localStorage.getItem(drawingStorageKey);
         if (savedToml) engine.loadFromAtAnalysisToml(savedToml);
       } catch {
         // Ignore corrupt persisted drawings
@@ -2175,7 +2194,7 @@ export function ChartPanel({
     onDrawingsSnapshotChangeRef.current?.([...list], selectedDrawingIdRef.current);
     if (typeof window !== "undefined" && window.localStorage) {
       try {
-        window.localStorage.setItem("allegedly.drawings.toml.v1", engine.toAtAnalysisToml());
+        window.localStorage.setItem(drawingStorageKey, engine.toAtAnalysisToml());
       } catch {
         // Ignore storage quota errors
       }
@@ -2382,35 +2401,39 @@ export function ChartPanel({
           cfg.canvas.backgroundType === "gradient"
             ? {
                 type: ColorType.VerticalGradient,
-                topColor: cfg.canvas.backgroundColor,
-                bottomColor: cfg.canvas.backgroundColorBottom,
+                topColor: hexToRgba(cfg.canvas.backgroundColor, cfg.canvas.backgroundOpacity),
+                bottomColor: hexToRgba(cfg.canvas.backgroundColorBottom, cfg.canvas.backgroundOpacityBottom),
               }
             : {
                 type: ColorType.Solid,
-                color: cfg.canvas.backgroundColor,
+                color: hexToRgba(cfg.canvas.backgroundColor, cfg.canvas.backgroundOpacity),
               },
-        textColor: cfg.canvas.scalesTextColor,
+        textColor: hexToRgba(cfg.canvas.scalesTextColor, cfg.canvas.scalesTextOpacity),
         fontSize: cfg.canvas.scalesFontSize,
         attributionLogo: false,
       },
       grid: {
         vertLines: {
           visible: cfg.canvas.vertGridLines,
-          color: cfg.canvas.vertGridColor,
+          color: hexToRgba(cfg.canvas.vertGridColor, cfg.canvas.vertGridOpacity),
+          style: toLwcLineStyle(cfg.canvas.vertGridStyle, LineStyle.Solid),
         },
         horzLines: {
           visible: cfg.canvas.horzGridLines,
-          color: cfg.canvas.horzGridColor,
+          color: hexToRgba(cfg.canvas.horzGridColor, cfg.canvas.horzGridOpacity),
+          style: toLwcLineStyle(cfg.canvas.horzGridStyle, LineStyle.Solid),
         },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: cfg.canvas.crosshairColor,
+          color: hexToRgba(cfg.canvas.crosshairColor, cfg.canvas.crosshairOpacity),
+          style: toLwcLineStyle(cfg.canvas.crosshairStyle, LineStyle.Dashed),
           labelBackgroundColor: "#2b3040",
         },
         horzLine: {
-          color: cfg.canvas.crosshairColor,
+          color: hexToRgba(cfg.canvas.crosshairColor, cfg.canvas.crosshairOpacity),
+          style: toLwcLineStyle(cfg.canvas.crosshairStyle, LineStyle.Dashed),
           labelBackgroundColor: "#2b3040",
         },
       },
@@ -2648,6 +2671,7 @@ export function ChartPanel({
   // Chart keyboard shortcuts (⌥R reset, ⌥A alert, ⌥⇧S sell limit, ⇧T order ticket)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!keyboardActiveRef.current) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -2742,11 +2766,11 @@ export function ChartPanel({
           initCfg.canvas.backgroundType === "gradient"
             ? {
                 type: ColorType.VerticalGradient,
-                topColor: initCfg.canvas.backgroundColor,
-                bottomColor: initCfg.canvas.backgroundColorBottom,
+                topColor: hexToRgba(initCfg.canvas.backgroundColor, initCfg.canvas.backgroundOpacity),
+                bottomColor: hexToRgba(initCfg.canvas.backgroundColorBottom, initCfg.canvas.backgroundOpacityBottom),
               }
-            : { type: ColorType.Solid, color: initCfg.canvas.backgroundColor },
-        textColor: initCfg.canvas.scalesTextColor,
+            : { type: ColorType.Solid, color: hexToRgba(initCfg.canvas.backgroundColor, initCfg.canvas.backgroundOpacity) },
+        textColor: hexToRgba(initCfg.canvas.scalesTextColor, initCfg.canvas.scalesTextOpacity),
         fontFamily:
           '-apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", sans-serif',
         fontSize: initCfg.canvas.scalesFontSize,
@@ -2760,21 +2784,25 @@ export function ChartPanel({
       grid: {
         vertLines: {
           visible: initCfg.canvas.vertGridLines,
-          color: initCfg.canvas.vertGridColor,
+          color: hexToRgba(initCfg.canvas.vertGridColor, initCfg.canvas.vertGridOpacity),
+          style: toLwcLineStyle(initCfg.canvas.vertGridStyle, LineStyle.Solid),
         },
         horzLines: {
           visible: initCfg.canvas.horzGridLines,
-          color: initCfg.canvas.horzGridColor,
+          color: hexToRgba(initCfg.canvas.horzGridColor, initCfg.canvas.horzGridOpacity),
+          style: toLwcLineStyle(initCfg.canvas.horzGridStyle, LineStyle.Solid),
         },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: initCfg.canvas.crosshairColor,
+          color: hexToRgba(initCfg.canvas.crosshairColor, initCfg.canvas.crosshairOpacity),
+          style: toLwcLineStyle(initCfg.canvas.crosshairStyle, LineStyle.Dashed),
           labelBackgroundColor: "#2b3040",
         },
         horzLine: {
-          color: initCfg.canvas.crosshairColor,
+          color: hexToRgba(initCfg.canvas.crosshairColor, initCfg.canvas.crosshairOpacity),
+          style: toLwcLineStyle(initCfg.canvas.crosshairStyle, LineStyle.Dashed),
           labelBackgroundColor: "#2b3040",
         },
       },
@@ -3193,7 +3221,7 @@ export function ChartPanel({
         return {
           x: drawingCrosshairPx.x,
           y: drawingCrosshairPx.y,
-          color: chartSettingsRef.current.canvas.crosshairColor,
+          color: hexToRgba(chartSettingsRef.current.canvas.crosshairColor, chartSettingsRef.current.canvas.crosshairOpacity),
           labelBg: "#2b3040",
         };
       },
@@ -4280,6 +4308,7 @@ export function ChartPanel({
     };
 
     const onWindowKeyDown = (ev: KeyboardEvent) => {
+      if (!keyboardActiveRef.current) return;
       const target = ev.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" ||
@@ -4535,6 +4564,7 @@ export function ChartPanel({
     };
 
     const onDeleteSelectedKey = (ev: KeyboardEvent) => {
+      if (!keyboardActiveRef.current) return;
       if (ev.key !== "Delete" && ev.key !== "Backspace") return;
       const target = ev.target as HTMLElement | null;
       if (
@@ -5018,7 +5048,7 @@ export function ChartPanel({
 
   return (
     <div
-      style={{ backgroundColor: effectiveSettings.canvas.backgroundColor }}
+      style={{ backgroundColor: "#0d1016" }}
       className="relative flex h-full w-full flex-col"
     >
       {showInlineToolbar && (

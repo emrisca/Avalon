@@ -1,3 +1,4 @@
+import { ComparisonChart, LayoutPicker, layouts, readLayout, type ChartLayout } from "./components/chart-layout";
 import { DEFAULT_VWAP } from "./indicators/vwap-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -47,6 +48,7 @@ import {
   getSystemAppAppearance,
   hasStoredAppAppearance,
   isProviderConfigured,
+  isValidMarketProviderId,
   loadStoredAppAppearance,
   loadStoredProviderConfigs,
   saveStoredAppAppearance,
@@ -290,6 +292,7 @@ function extractPriceSource(snap: ChartSeriesSnapshot, source: IndicatorPriceSou
 
 export interface AppProps {
   transport?: TransportAdapter;
+  launchComplete?: boolean;
 }
 
 
@@ -311,7 +314,10 @@ function loadStoredWatchlist(): WatchlistItemEntry[] {
       .filter((x) => x && typeof x.symbol === "string")
       .map((x) => ({
         symbol: x.symbol,
-        providerId: x.providerId ?? getSymbolMeta(x.symbol).defaultProvider,
+        providerId:
+          x.providerId && isValidMarketProviderId(x.providerId)
+            ? x.providerId
+            : getSymbolMeta(x.symbol).defaultProvider,
         flag: x.flag ?? null,
       }));
   } catch {
@@ -319,7 +325,7 @@ function loadStoredWatchlist(): WatchlistItemEntry[] {
   }
 }
 
-export function App({ transport: providedTransport }: AppProps) {
+export function App({ transport: providedTransport, launchComplete = true }: AppProps) {
   const transport = useMemo<TransportAdapter>(
     () =>
       providedTransport ??
@@ -327,6 +333,7 @@ export function App({ transport: providedTransport }: AppProps) {
     [providedTransport],
   );
 
+  const [bootHydrated, setBootHydrated] = useState(false);
   const [bootConfig, setBootConfig] = useState<BootConfig>(DEFAULT_BOOT_CONFIG);
   const [symbol, setSymbol] = useState<string>("BTC/USD");
   const [timeframe, setTimeframe] = useState<string>("D");
@@ -393,6 +400,15 @@ export function App({ transport: providedTransport }: AppProps) {
   const [showProvenanceOverlay, setShowProvenanceOverlay] = useState<boolean>(true);
 
   // Institutional layout & chart chrome state
+  const [chartLayout, setChartLayout] = useState(readLayout);
+  const [activePane, setActivePane] = useState(1);
+  const { rows, columns } = layouts[chartLayout];
+  const selectLayout = useCallback((next: ChartLayout) => {
+    setLayoutMode("focus");
+    setChartLayout(next);
+    setActivePane(1);
+    try { localStorage.setItem("allegedly.chartLayout.v1", next); } catch { /* Storage is optional. */ }
+  }, []);
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("focus");
   const [rightTab, setRightTab] = useState<RightDrawerTab>("watchlist");
   const [rightDrawerWidth, setRightDrawerWidth] = useState<number>(loadStoredRightDrawerWidth);
@@ -576,6 +592,17 @@ export function App({ transport: providedTransport }: AppProps) {
   >({});
 
   const chartHistoryActionsRef = useRef<ChartHistoryActions | null>(null);
+  const [comparisonTools, setComparisonTools] = useState<Record<number, DrawingToolKind>>({});
+  const [comparisonHistory, setComparisonHistory] = useState<Record<number, typeof historyMeta>>({});
+  const [comparisonActions] = useState(() => Object.fromEntries([2, 3, 4].map((pane) =>
+    [pane, { current: null as ChartHistoryActions | null }])));
+  const focusedPane = layoutMode === "focus" ? activePane : 1;
+  const focusedHistory = focusedPane === 1 ? historyMeta : comparisonHistory[focusedPane];
+  const focusedActions = focusedPane === 1 ? chartHistoryActionsRef : comparisonActions[focusedPane];
+  const selectFocusedTool = (tool: DrawingToolKind) => {
+    if (focusedPane === 1) setActiveTool(tool);
+    else setComparisonTools((prev) => ({ ...prev, [focusedPane]: tool }));
+  };
   const seriesSnapshotRef = useRef<ChartSeriesSnapshot>({
     times: [],
     closes: [],
@@ -584,9 +611,9 @@ export function App({ transport: providedTransport }: AppProps) {
     sellVolumes: [],
   });
 
-  // Notify Tauri desktop host after genuine React mount + first animation frame paint (RTSD-05)
+  // The chart mounts behind the intro. Measure after the terminal is visible and hydrated.
   useEffect(() => {
-    if (transport.kind !== "tauri") return;
+    if (transport.kind !== "tauri" || !launchComplete || !bootHydrated) return;
     let cancelled = false;
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {
@@ -605,7 +632,7 @@ export function App({ transport: providedTransport }: AppProps) {
       cancelAnimationFrame(raf1);
       if (raf2 !== 0) cancelAnimationFrame(raf2);
     };
-  }, [transport]);
+  }, [transport, launchComplete, bootHydrated]);
 
   useEffect(() => {
     let mounted = true;
@@ -627,6 +654,7 @@ export function App({ transport: providedTransport }: AppProps) {
         setAccount(acct);
         setReplayStatus(rep);
         setSettings(cfgCascade);
+        setBootHydrated(true);
       } catch {
         // Keep safe offline defaults (updates_check_on_startup=false, live_armed=false)
       }
@@ -1209,6 +1237,7 @@ export function App({ transport: providedTransport }: AppProps) {
   }, [transport, symbol, timeframe]);
 
   const handleResetLayout = useCallback(() => {
+    selectLayout("single");
     setLayoutMode("focus");
     setRightTab("watchlist");
     setReplayOpen(false);
@@ -1219,6 +1248,7 @@ export function App({ transport: providedTransport }: AppProps) {
   // immediately opens the Symbol Search popup pre-filled with what you started typing.
   useEffect(() => {
     const onGlobalType = (e: KeyboardEvent) => {
+      if (layoutMode === "focus" && activePane !== 1) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (symbolSearchOpen || settingsOpen || indicatorsOpen || editingStudyId !== null) return;
       const target = e.target;
@@ -1240,7 +1270,7 @@ export function App({ transport: providedTransport }: AppProps) {
     };
     window.addEventListener("keydown", onGlobalType);
     return () => window.removeEventListener("keydown", onGlobalType);
-  }, [symbolSearchOpen, settingsOpen, indicatorsOpen, editingStudyId]);
+  }, [symbolSearchOpen, settingsOpen, indicatorsOpen, editingStudyId, layoutMode, activePane]);
 
   const handleSelectSymbolWithProvider = useCallback(
     (nextSym: string, providerId: MarketProviderId) => {
@@ -1609,6 +1639,7 @@ export function App({ transport: providedTransport }: AppProps) {
       className={`flex h-screen w-screen flex-col overflow-hidden bg-[var(--app-chrome-bg,#131722)] text-[#d1d4dc] ${isResizingRightDrawer ? "select-none cursor-col-resize" : ""}`}
     >
       <ChromeToolbar
+        layoutControl={<LayoutPicker value={layoutMode === "focus" ? chartLayout : "single"} onChange={selectLayout} />}
         symbol={symbol}
         timeframe={timeframe}
         bootConfig={bootConfig}
@@ -1621,7 +1652,7 @@ export function App({ transport: providedTransport }: AppProps) {
         onCloseTab={handleCloseTab}
         alertsCount={alertsCount}
         onAddAlert={() => handleRequestCreateAlert()}
-        onTakeSnapshot={() => chartHistoryActionsRef.current?.takeSnapshot?.()}
+        onTakeSnapshot={() => focusedActions?.current?.takeSnapshot?.()}
         onOpenProvenance={() => {
           setLayoutMode("focus");
           setRightTab((curr) => (curr === "provenance" ? null : "provenance"));
@@ -1674,10 +1705,10 @@ export function App({ transport: providedTransport }: AppProps) {
         onToggleLayoutMode={() =>
           setLayoutMode((curr) => (curr === "focus" ? "dockview" : "focus"))
         }
-        canUndo={historyMeta.canUndo}
-        canRedo={historyMeta.canRedo}
-        onUndo={() => chartHistoryActionsRef.current?.undo()}
-        onRedo={() => chartHistoryActionsRef.current?.redo()}
+        canUndo={focusedHistory?.canUndo ?? false}
+        canRedo={focusedHistory?.canRedo ?? false}
+        onUndo={() => focusedActions?.current?.undo()}
+        onRedo={() => focusedActions?.current?.redo()}
         onExportWorkspace={handleExportWorkspaceToml}
         dataSource={dataSource}
         dataSourceConnected={dataSourceConnected}
@@ -1705,7 +1736,7 @@ export function App({ transport: providedTransport }: AppProps) {
         {layoutMode === "focus" ? (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <LeftDrawingRail
-              activeTool={activeTool}
+              activeTool={focusedPane === 1 ? activeTool : comparisonTools[focusedPane] ?? "cursor"}
               magnetEnabled={magnetEnabled !== cmdHeld}
               showFloatingBar={showFloatingBar}
               stayInDrawingMode={stayInDrawingMode}
@@ -1713,8 +1744,8 @@ export function App({ transport: providedTransport }: AppProps) {
               drawingsHidden={drawingsHidden}
               favoriteTools={favoriteTools}
               activeIconStamp={activeIconStamp}
-              drawingCount={historyMeta.count}
-              onSelectTool={setActiveTool}
+              drawingCount={focusedHistory?.count ?? 0}
+              onSelectTool={selectFocusedTool}
               onToggleMagnet={() => setMagnetEnabled((v) => !v)}
               onToggleFloatingBar={() => setShowFloatingBar((v) => !v)}
               onToggleStayInDrawingMode={() => setStayInDrawingMode((v) => !v)}
@@ -1722,16 +1753,19 @@ export function App({ transport: providedTransport }: AppProps) {
               onToggleDrawingsHidden={() => setDrawingsHidden((v) => !v)}
               onToggleFavoriteTool={handleToggleFavoriteTool}
               onSelectIconStamp={setActiveIconStamp}
-              onResetZoom={() => chartHistoryActionsRef.current?.resetZoom?.()}
-              onClearDrawings={() => chartHistoryActionsRef.current?.clear()}
+              onResetZoom={() => focusedActions?.current?.resetZoom?.()}
+              onClearDrawings={() => focusedActions?.current?.clear()}
             />
 
             <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <div
+              <div className="grid min-h-0 flex-1 gap-px bg-[var(--app-border,#32343b)]"
+                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+              <div aria-label="Primary chart" role="region" onPointerDownCapture={() => setActivePane(1)} onFocusCapture={() => setActivePane(1)}
                 style={{ backgroundColor: chartSettings.canvas.backgroundColor }}
                 className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
               >
                 <ChartPanel
+                keyboardActive={activePane === 1}
                 transport={transport}
                 symbol={symbol}
                 timeframe={timeframe}
@@ -1742,7 +1776,7 @@ export function App({ transport: providedTransport }: AppProps) {
                 onSelectTool={setActiveTool}
                 magnetEnabled={magnetEnabled}
                 onToggleMagnet={() => setMagnetEnabled((v) => !v)}
-                showFloatingBar={showFloatingBar}
+                showFloatingBar={showFloatingBar && activePane === 1}
                 stayInDrawingMode={stayInDrawingMode}
                 drawingsLocked={drawingsLocked}
                 drawingsHidden={drawingsHidden}
@@ -1801,6 +1835,23 @@ export function App({ transport: providedTransport }: AppProps) {
               />
               </div>
 
+              {Array.from({ length: rows * columns - 1 }, (_, index) => index + 2).map((pane) =>
+                <section key={pane} aria-label={`Comparison chart ${pane}`}
+                  onFocusCapture={() => setActivePane(pane)} onPointerDownCapture={() => setActivePane(pane)}
+                  className={`relative min-h-0 min-w-0 overflow-hidden ${activePane === pane ? "outline-1 -outline-offset-1 outline-[var(--app-accent,#58667e)]" : ""}`}>
+                  <ComparisonChart pane={pane} active={pane === activePane} settings={chartSettings}
+                    drawingProps={{
+                      activeTool: comparisonTools[pane] ?? "cursor",
+                      onSelectTool: (tool) => setComparisonTools((prev) => ({ ...prev, [pane]: tool })),
+                      historyActionsRef: comparisonActions[pane],
+                      onHistoryMetaChange: (meta) => setComparisonHistory((prev) => ({ ...prev, [pane]: meta })),
+                      magnetEnabled, drawingsLocked, drawingsHidden, favoriteTools, stayInDrawingMode, activeIconStamp,
+                      showFloatingBar: showFloatingBar && activePane === pane,
+                    }}
+                    primarySymbol={symbol} primaryTimeframe={timeframe} primaryTransport={transport}
+                    primarySource={dataSource} primaryReady={marketStreamReady} />
+                </section>)}
+              </div>
               {statusBarNode}
             </div>
 

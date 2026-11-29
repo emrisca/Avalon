@@ -333,8 +333,9 @@ impl AllegedlyRuntime {
                     ));
                 };
 
-                let meta = symbol_meta_by_name(canonical)
-                    .ok_or_else(|| format!("missing metadata for canonical symbol '{canonical}'"))?;
+                let meta = symbol_meta_by_name(canonical).ok_or_else(|| {
+                    format!("missing metadata for canonical symbol '{canonical}'")
+                })?;
 
                 // Stop prior live worker BEFORE starting the new connection
                 if let Some(mut handle) = self.live_feed.take() {
@@ -666,8 +667,8 @@ impl AllegedlyRuntime {
                     } else if tick.side == 2 {
                         entry.0 = entry.0.saturating_add(tick.qty_e9);
                     }
-                    let period = (tick.ts_exchange_ns.div_euclid(1_800_000_000_000)).rem_euclid(96)
-                        as u16;
+                    let period =
+                        (tick.ts_exchange_ns.div_euclid(1_800_000_000_000)).rem_euclid(96) as u16;
                     self.tpo.record_bracket(period, price_tick, price_tick);
 
                     self.batcher.push_trade(LiveTradeRecord {
@@ -710,8 +711,11 @@ impl AllegedlyRuntime {
 
                     let period =
                         (bar.ts_open_ns.div_euclid(1_800_000_000_000)).rem_euclid(96) as u16;
-                    self.tpo
-                        .record_bracket(period, low_tick.min(high_tick), high_tick.max(low_tick));
+                    self.tpo.record_bracket(
+                        period,
+                        low_tick.min(high_tick),
+                        high_tick.max(low_tick),
+                    );
 
                     ohlc_bars.push(LiveBarUpdate {
                         ts_open_ns: bar.ts_open_ns,

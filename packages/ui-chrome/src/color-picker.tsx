@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { UiOpacitySlider } from "./primitives";
 
 export type PickerLineStyle = "solid" | "dashed" | "dotted";
 
@@ -261,7 +262,6 @@ export function ColorPickerButton({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
   const hueRef = useRef<HTMLDivElement | null>(null);
-  const alphaRef = useRef<HTMLDivElement | null>(null);
 
   const normalizedValue = normalizeHexColor(value) ?? "#2962ff";
   const effectiveOpacity = typeof opacity === "number" ? Math.max(0, Math.min(1, opacity)) : 1;
@@ -281,7 +281,14 @@ export function ColorPickerButton({
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
     const popW = 264;
-    const popH = customMode ? 332 : 340 + (showOpacity ? 44 : 0) + (onLineWidthChange ? 48 : 0);
+    const estimatedPopH = customMode
+      ? 332 + (showOpacity ? 32 : 0)
+      : 340 +
+        (showOpacity ? 54 : 0) +
+        (onLineWidthChange || onLineStyleChange ? 14 : 0) +
+        (onLineWidthChange ? 36 : 0) +
+        (onLineStyleChange ? 36 : 0);
+    const popH = Math.max(estimatedPopH, popoverRef.current?.offsetHeight ?? 0);
     const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight : 800;
 
@@ -293,8 +300,9 @@ export function ColorPickerButton({
     if (top + popH > vh - 12) {
       top = Math.max(12, rect.top - popH - 6);
     }
+    top = Math.max(12, Math.min(top, Math.max(12, vh - popH - 12)));
     setCoords({ left: Math.round(left), top: Math.round(top) });
-  }, [customMode, showOpacity, onLineWidthChange]);
+  }, [customMode, showOpacity, onLineWidthChange, onLineStyleChange]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -390,16 +398,21 @@ export function ColorPickerButton({
     applyHsvLive({ h, s: hsv.s, v: hsv.v });
   };
 
-  const updateAlphaFromClient = (clientX: number) => {
-    if (!onOpacityChange) return;
-    const el = alphaRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    onOpacityChange(Math.round(ratio * 100) / 100);
-  };
-
-  const { r, g, b } = hexToRgb(normalizedValue);
+  const opacitySlider = showOpacity && (
+    <UiOpacitySlider
+      label="Opacity"
+      value={effectiveOpacity}
+      onChange={onOpacityChange}
+      track={
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-full ring-1 ring-inset ring-white/25" style={CHECKER_STYLE}>
+          <span
+            className="absolute inset-px rounded-full"
+            style={{ backgroundImage: `linear-gradient(to right, transparent, ${normalizedValue})` }}
+          />
+        </span>
+      }
+    />
+  );
   const pureHueHex = hsvToHex({ h: hsv.h, s: 100, v: 100 });
 
   // Keep the picker inside the parent dialog's focus and outside-press boundary.
@@ -421,7 +434,7 @@ export function ColorPickerButton({
         top: coords.top,
         margin: 0,
       }}
-      className="z-[9999] w-[264px] rounded-xl border border-[#2a2e39] bg-[#16181f] p-3 text-[#d1d4dc] shadow-2xl"
+      className="z-[9999] max-h-[calc(100vh-24px)] w-[264px] overflow-y-auto rounded-xl border border-[#2a2e39] bg-[#16181f] p-3 text-[#d1d4dc] shadow-2xl"
     >
       {!customMode ? (
         <div>
@@ -543,35 +556,7 @@ export function ColorPickerButton({
                   {Math.round(effectiveOpacity * 100)}%
                 </span>
               </div>
-              <div
-                ref={alphaRef}
-                role="slider"
-                aria-label="Opacity"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(effectiveOpacity * 100)}
-                tabIndex={0}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  updateAlphaFromClient(e.clientX);
-                }}
-                onPointerMove={(e) => {
-                  if (e.buttons === 1) updateAlphaFromClient(e.clientX);
-                }}
-                style={CHECKER_STYLE}
-                className="relative h-3 w-full cursor-pointer overflow-hidden rounded-full border border-[#363a45]"
-              >
-                <div
-                  className="absolute inset-0 rounded-full"
-                  style={{
-                    background: `linear-gradient(to right, rgba(${r},${g},${b},0), rgb(${r},${g},${b}))`,
-                  }}
-                />
-                <span
-                  style={{ left: `${effectiveOpacity * 100}%` }}
-                  className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#16181f] shadow"
-                />
-              </div>
+              {opacitySlider}
             </div>
           )}
 
@@ -579,11 +564,12 @@ export function ColorPickerButton({
           {(onLineWidthChange || onLineStyleChange) && (
             <div className="mt-3 space-y-2 border-t border-[#2a2e39] pt-2.5">
               {onLineWidthChange && typeof lineWidth === "number" && (
-                <div className="flex items-center gap-1.5">
+                <div role="group" aria-label="Line width" className="flex items-center gap-1.5">
                   {([1, 2, 3, 4] as const).map((w) => (
                     <button
                       key={w}
                       type="button"
+                      aria-pressed={lineWidth === w}
                       onClick={() => onLineWidthChange(w)}
                       className={`flex h-7 flex-1 items-center justify-center rounded-md border font-mono text-[11px] transition-colors ${
                         lineWidth === w
@@ -597,11 +583,12 @@ export function ColorPickerButton({
                 </div>
               )}
               {onLineStyleChange && lineStyle && (
-                <div className="flex items-center gap-1.5">
+                <div role="group" aria-label="Line style" className="flex items-center gap-1.5">
                   {(["solid", "dashed", "dotted"] as const).map((s) => (
                     <button
                       key={s}
                       type="button"
+                      aria-pressed={lineStyle === s}
                       onClick={() => onLineStyleChange(s)}
                       className={`h-7 flex-1 rounded-md border text-[11px] capitalize transition-colors ${
                         lineStyle === s
@@ -710,38 +697,7 @@ export function ColorPickerButton({
               />
             </div>
 
-            {/* Opacity Slider */}
-            {showOpacity && (
-              <div
-                ref={alphaRef}
-                role="slider"
-                aria-label="Opacity"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(effectiveOpacity * 100)}
-                tabIndex={0}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  updateAlphaFromClient(e.clientX);
-                }}
-                onPointerMove={(e) => {
-                  if (e.buttons === 1) updateAlphaFromClient(e.clientX);
-                }}
-                style={CHECKER_STYLE}
-                className="relative h-3 w-full cursor-pointer overflow-hidden rounded-full border border-[#363a45]"
-              >
-                <div
-                  className="absolute inset-0 rounded-full"
-                  style={{
-                    background: `linear-gradient(to right, rgba(${r},${g},${b},0), rgb(${r},${g},${b}))`,
-                  }}
-                />
-                <span
-                  style={{ left: `${effectiveOpacity * 100}%` }}
-                  className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#16181f] shadow"
-                />
-              </div>
-            )}
+            {opacitySlider}
           </div>
 
           {/* Hex Input + Swatch Preview */}

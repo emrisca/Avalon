@@ -11,7 +11,9 @@
 
 use crate::parsers::{kraken_book_crc32, parse_coinbase_trade, parse_kraken_trade};
 use crate::ws_client::{json_exact_decimal_str, parse_rfc3339_utc_ns};
-use allegedly_core::{BookState, InstrumentId, NormalizedTick, PriceE9, ProvenanceTier, QtyE9, TimestampNs};
+use allegedly_core::{
+    BookState, InstrumentId, NormalizedTick, PriceE9, ProvenanceTier, QtyE9, TimestampNs,
+};
 use futures_util::{SinkExt, StreamExt};
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::{Deserialize, Serialize};
@@ -660,7 +662,10 @@ async fn run_live_feed_loop(
                     push_event_nonblocking(
                         &mut producer,
                         &metrics,
-                        LiveMarketEvent::Status(BookState::Disconnected, "ws closed by peer".into()),
+                        LiveMarketEvent::Status(
+                            BookState::Disconnected,
+                            "ws closed by peer".into(),
+                        ),
                     );
                     need_resync = true;
                     break;
@@ -787,12 +792,14 @@ fn handle_kraken_message(
                 .and_then(Value::as_str)
                 .unwrap_or("kraken subscribe rejected")
                 .to_string();
+            metrics.set_book_state(BookState::Stale);
             metrics.set_last_error(err.clone());
             push_event_nonblocking(
                 producer,
                 metrics,
                 LiveMarketEvent::Status(BookState::Stale, err),
             );
+            return false;
         }
         return true;
     }
@@ -815,7 +822,17 @@ fn handle_kraken_message(
                 let bids_ok = book.apply_levels(item.get("bids").and_then(Value::as_array), false);
                 if !asks_ok || !bids_ok {
                     metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
-                    continue;
+                    metrics.set_book_state(BookState::Stale);
+                    metrics.set_last_error("invalid Kraken book level");
+                    push_event_nonblocking(
+                        producer,
+                        metrics,
+                        LiveMarketEvent::Status(
+                            BookState::Stale,
+                            "invalid Kraken book level".into(),
+                        ),
+                    );
+                    return false;
                 }
                 book.truncate_to_depth(cfg.book_depth as usize);
 
@@ -839,24 +856,23 @@ fn handle_kraken_message(
                     metrics.crc_ok.fetch_add(1, Ordering::Relaxed);
                 }
 
-                let prev_state = metrics.book_state();
-                if metrics.dropped_events.load(Ordering::Relaxed) == 0
-                    || prev_state != BookState::Live
-                {
+                if metrics.book_state() != BookState::Live {
                     metrics.set_book_state(BookState::Live);
                     metrics.clear_last_error();
-                    if prev_state != BookState::Live {
-                        push_event_nonblocking(
-                            producer,
-                            metrics,
-                            LiveMarketEvent::Status(BookState::Live, "kraken_book_live".into()),
-                        );
+                    if !push_event_nonblocking(
+                        producer,
+                        metrics,
+                        LiveMarketEvent::Status(BookState::Live, "kraken_book_live".into()),
+                    ) {
+                        return false;
                     }
                 }
                 *book_seq = book_seq.saturating_add(1);
                 metrics.l2_updates.fetch_add(1, Ordering::Relaxed);
                 let snap = book.snapshot(*book_seq, cfg.book_depth as usize, BookState::Live);
-                push_event_nonblocking(producer, metrics, LiveMarketEvent::L2Snapshot(snap));
+                if !push_event_nonblocking(producer, metrics, LiveMarketEvent::L2Snapshot(snap)) {
+                    return false;
+                }
             }
         }
         "trade" => {
@@ -911,9 +927,10 @@ fn handle_kraken_message(
             // Keep snapshot/update trades chronological so FootprintSlabArena never drops them
             batch.sort_by_key(|t| (t.ts_exchange_ns, t.seq));
             for tick in batch {
-                if push_event_nonblocking(producer, metrics, LiveMarketEvent::Trade(tick)) {
-                    metrics.trades_received.fetch_add(1, Ordering::Relaxed);
+                if !push_event_nonblocking(producer, metrics, LiveMarketEvent::Trade(tick)) {
+                    return false;
                 }
+                metrics.trades_received.fetch_add(1, Ordering::Relaxed);
             }
         }
         "ohlc" => {
@@ -923,9 +940,11 @@ fn handle_kraken_message(
             for item in data {
                 match parse_kraken_ohlc_item(item, cfg.ohlc_interval_mins) {
                     Some(bar) => {
-                        if push_event_nonblocking(producer, metrics, LiveMarketEvent::OhlcBar(bar)) {
-                            metrics.ohlc_received.fetch_add(1, Ordering::Relaxed);
+                        if !push_event_nonblocking(producer, metrics, LiveMarketEvent::OhlcBar(bar))
+                        {
+                            return false;
                         }
+                        metrics.ohlc_received.fetch_add(1, Ordering::Relaxed);
                     }
                     None => {
                         metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
@@ -954,12 +973,18 @@ fn handle_coinbase_message(
             .and_then(Value::as_str)
             .unwrap_or("coinbase ws error")
             .to_string();
+        metrics.set_book_state(BookState::Stale);
         metrics.set_last_error(err.clone());
         push_event_nonblocking(
             producer,
             metrics,
             LiveMarketEvent::Status(BookState::Stale, err),
         );
+        return false;
+    }
+
+    // Subscription acknowledgements and heartbeats do not establish trade continuity.
+    if val.get("channel").and_then(Value::as_str) != Some("market_trades") {
         return true;
     }
 
@@ -982,26 +1007,6 @@ fn handle_coinbase_message(
     } else {
         0
     };
-
-    let Some(channel) = val.get("channel").and_then(Value::as_str) else {
-        return true;
-    };
-    if channel != "market_trades" {
-        if channel == "subscriptions" || channel == "heartbeats" {
-            let prev_state = metrics.book_state();
-            if prev_state != BookState::Live && metrics.dropped_events.load(Ordering::Relaxed) == 0
-            {
-                metrics.set_book_state(BookState::Live);
-                metrics.clear_last_error();
-                push_event_nonblocking(
-                    producer,
-                    metrics,
-                    LiveMarketEvent::Status(BookState::Live, "coinbase_trades_live".into()),
-                );
-            }
-        }
-        return true;
-    }
 
     let mut raw_trades: Vec<&Value> = Vec::new();
     if let Some(events) = val.get("events").and_then(Value::as_array) {
@@ -1061,21 +1066,21 @@ fn handle_coinbase_message(
     // Coinbase snapshots arrive newest-first; sort ascending for monotonic bar ingestion
     batch.sort_by_key(|t| (t.ts_exchange_ns, t.seq));
 
-    let prev_state = metrics.book_state();
-    if prev_state != BookState::Live && !batch.is_empty() {
+    let has_trades = !batch.is_empty();
+    for tick in batch {
+        if !push_event_nonblocking(producer, metrics, LiveMarketEvent::Trade(tick)) {
+            return false;
+        }
+        metrics.trades_received.fetch_add(1, Ordering::Relaxed);
+    }
+    if has_trades && metrics.book_state() != BookState::Live {
         metrics.set_book_state(BookState::Live);
         metrics.clear_last_error();
-        push_event_nonblocking(
+        return push_event_nonblocking(
             producer,
             metrics,
             LiveMarketEvent::Status(BookState::Live, "coinbase_trades_live".into()),
         );
-    }
-
-    for tick in batch {
-        if push_event_nonblocking(producer, metrics, LiveMarketEvent::Trade(tick)) {
-            metrics.trades_received.fetch_add(1, Ordering::Relaxed);
-        }
     }
 
     true
@@ -1091,7 +1096,10 @@ mod tests {
 
     #[test]
     fn symbol_resolution_and_source_parsing() {
-        assert_eq!(FeedSource::parse_str("paper_sim"), Some(FeedSource::PaperSim));
+        assert_eq!(
+            FeedSource::parse_str("paper_sim"),
+            Some(FeedSource::PaperSim)
+        );
         assert_eq!(
             FeedSource::parse_str("kraken_ws_v2"),
             Some(FeedSource::KrakenWsV2)
@@ -1270,9 +1278,69 @@ mod tests {
         assert!(saw_l2, "expected Kraken L2 snapshot event");
         assert!(saw_stale, "expected Stale event on CRC32 mismatch");
         assert_eq!(st.crc_mismatches, 1);
-        assert!(st.crc_ok >= 2, "expected resynced CRC32 pass, got {}", st.crc_ok);
-        assert!(st.reconnects >= 1, "expected automatic reconnect after CRC fault");
+        assert!(
+            st.crc_ok >= 2,
+            "expected resynced CRC32 pass, got {}",
+            st.crc_ok
+        );
+        assert!(
+            st.reconnects >= 1,
+            "expected automatic reconnect after CRC fault"
+        );
         assert_eq!(st.parse_errors, 0);
+    }
+
+    #[test]
+    fn coinbase_requires_trade_data_and_resyncs_on_rejection_or_overflow() {
+        let cfg = WorkerConfig {
+            source: FeedSource::CoinbaseAdvTrade,
+            url: String::new(),
+            wire_symbol: "BTC-USD".into(),
+            instrument_id: InstrumentId(1),
+            ohlc_interval_mins: 1,
+            book_depth: 100,
+        };
+        let metrics = LiveFeedMetrics::new();
+        let (mut producer, mut consumer) = RingBuffer::new(2);
+        let mut sequence = None;
+        let heartbeat = serde_json::json!({"channel":"heartbeats","sequence_num":42});
+        assert!(handle_coinbase_message(
+            &heartbeat,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
+        assert_eq!(sequence, None);
+        assert_eq!(metrics.book_state(), BookState::Rebuilding);
+
+        let rejected = serde_json::json!({"type":"error","message":"subscription rejected"});
+        assert!(!handle_coinbase_message(
+            &rejected,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
+        assert_eq!(metrics.book_state(), BookState::Stale);
+        assert!(matches!(
+            consumer.pop(),
+            Ok(LiveMarketEvent::Status(BookState::Stale, _))
+        ));
+
+        let trade = serde_json::json!({"product_id":"BTC-USD","price":"95000","size":"0.1",
+            "side":"SELL","time":"2026-11-27T02:00:02.000000Z"});
+        let message = serde_json::json!({"channel":"market_trades","sequence_num":0,
+            "events":[{"type":"snapshot","trades":[trade,trade,trade]}]});
+        assert!(!handle_coinbase_message(
+            &message,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
+        assert_eq!(metrics.book_state(), BookState::Stale);
+        assert_eq!(metrics.dropped_events.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -1350,10 +1418,10 @@ mod tests {
             while let Some(ev) = handle.try_recv() {
                 match ev {
                     LiveMarketEvent::Trade(t) => ticks.push(t),
-                    LiveMarketEvent::Status(BookState::Stale, reason) => {
-                        if reason.contains("coinbase_sequence_gap") {
-                            saw_stale_gap = true;
-                        }
+                    LiveMarketEvent::Status(BookState::Stale, reason)
+                        if reason.contains("coinbase_sequence_gap") =>
+                    {
+                        saw_stale_gap = true;
                     }
                     _ => {}
                 }
@@ -1473,8 +1541,14 @@ mod tests {
             st.crc_ok, st.crc_mismatches, st.parse_errors, st.dropped_events, st.book_state
         );
         assert!(trades > 0, "expected live BTC/USD trades from Kraken WS v2");
-        assert!(l2s > 0, "expected live BTC/USD L2 book snapshots from Kraken WS v2");
-        assert!(ohlcs > 0, "expected live BTC/USD OHLC updates from Kraken WS v2");
+        assert!(
+            l2s > 0,
+            "expected live BTC/USD L2 book snapshots from Kraken WS v2"
+        );
+        assert!(
+            ohlcs > 0,
+            "expected live BTC/USD OHLC updates from Kraken WS v2"
+        );
         assert!(st.crc_ok > 0, "expected live CRC32 checks to pass");
         assert_eq!(st.crc_mismatches, 0, "expected 0 CRC32 mismatches");
         assert_eq!(st.parse_errors, 0, "expected 0 parse errors");

@@ -18,7 +18,8 @@ This document is the single source of truth for UI consistency across **Allegedl
 | `UiInput` | `@allegedly/ui-chrome` | Text, number, and secret inputs | `h-8 rounded-md border bg-[#111318] px-2.5 text-[12px]`, accent focus border + subtle ring. |
 | `UiSelect` | `@allegedly/ui-chrome` | Dropdown selects in settings | `h-8 rounded-md border bg-[#111318] px-2.5 text-[12px]`. |
 | `UiSettingRow` | `@allegedly/ui-chrome` | Label + optional subtitle + right control | `rounded-lg border bg-[var(--app-panel-bg,#181a20)] px-3.5 py-2.5`. |
-| `ColorPickerButton` | `@allegedly/ui-chrome` | Color swatches in settings | TradingView-style swatch + popover palette + hex input. |
+| `UiOpacitySlider` | `@allegedly/ui-chrome` | Color picker opacity controls | Built on `@ui-sdk/react/slider` (`0–100`, step `1`, `aria-valuetext` as `"<n>%"`). Control `h-6 px-2`, track `h-3 rounded-full`, thumb `16×16px` (`h-4 w-4`) with `2px` white inset ring and focus-visible accent outline. |
+| `ColorPickerButton` | `@allegedly/ui-chrome` | Color swatches in settings | TradingView-style swatch + popover palette + optional opacity slider, line width/style controls, and hex input. |
 
 ## 3. Theme Tokens (App Chrome vs. Chart Canvas)
 

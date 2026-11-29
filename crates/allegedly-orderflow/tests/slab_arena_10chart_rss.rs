@@ -52,7 +52,7 @@ fn slab_arena_10chart_100k_bars_stays_under_60_mib() {
 
     for (chart_idx, &tf_ns) in timeframes_ns.iter().enumerate() {
         let mut arena = FootprintSlabArena::new(tf_ns, tick_size_e9, Bps(30_000));
-        let mut rng: u64 = 0xA11E_6ED1 ^ ((chart_idx as u64 + 1) * 0x9E37_79B9_7F4A_7C15);
+        let mut rng: u64 = 0xA11E_6ED1 ^ (chart_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let base_price: i64 = 95_000_000_000_000;
         let mut cur_tick_offset: i64 = 0;
 

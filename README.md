@@ -36,9 +36,9 @@ Allegedly finished `Phases 0-5` and passed the Apple M2 Stage D `v0.1` Red-Team 
 
 ### Remaining open items
 
-- **Post-`3dda8d6` re-audit and bundle check:** Commits after `3dda8d6` pass local Rust, TypeScript, Vitest (`51/51`), and static policy checks. They have not re-run the full Stage D Red-Team audit or a fresh `.dmg` measurement.
-- **Open `v0.1` verification gates ([`08-Dashboards/Unverified-Claims.md`](./08-Dashboards/Unverified-Claims.md)):** Windows 10/11 `WebView2` runtime frame timing and `.msi` packaging (`UV-03`) and Intel macOS `fullfsync` CI (`UV-02`) remain open. Ten-chart mounted UI RSS profiling (`UV-04`), 30-minute soak plus `.dbn.zst` fixture (`UV-06`), and `TA-Lib` parity (`UV-07`) remain open.
-- **Engine gap items ([`02-Research/OpenMarket-Gap-Analysis.md`](./02-Research/OpenMarket-Gap-Analysis.md)):** Typed multi-series indicator outputs in dedicated lower panes and live tick recomputation remain open. Expanded Luau `ta.*` and `strategy.*` APIs, live trade routing into `FootprintSlabArena` and `DyadicVrvpTree`, and Rust alerts remain open.
+- The current Apple Silicon preview passed local Rust, TypeScript, Vitest, static policy, and disk-image checks. For the current package size and arena memory measurement, see the [verification dashboard](./08-Dashboards/Unverified-Claims.md). Full Stage D sign-off is open. Startup reports readiness after the terminal loads and the boot intro ends. The 3.5-second intro exceeds the 2-second target for a fully visible terminal.
+- Windows 10/11 WebView2 timing and MSI packaging, Intel macOS APFS `fullfsync`, and process memory with ten charts open still require verification. The CME `.dbn.zst` fixture and the full public feed soak remain open. SMA, EMA, and Wilder RSI passed local TA-Lib v0.8.3 C oracle comparison.
+- Canvas settings have separate vertical and horizontal grid controls and local color opacity. Luau studies can call `ta.sma`, `ta.ema`, and `ta.rsi`. Typed multi-series study output, broader study and strategy APIs, and Rust-backed alerts remain open. See the [engine backlog](./02-Research/OpenMarket-Gap-Analysis.md).
 - **Later milestones ([`05-Roadmap/Milestones.md`](./05-Roadmap/Milestones.md)):** `v0.2` adds Wasmtime Studies, native pop-out windows, `.dbn.zst`/`.bi5` importers, Alpaca/tastytrade paper adapters, and signed releases. `v0.5` adds live retail brokers, multi-day `CompositeTpoRow`, and 24h `.atdepth` heatmaps. `v1.0` completes GA and trademark clearance (`RK-04`), and Linux ships after `v1.0`.
 
 ## Quick start for local development

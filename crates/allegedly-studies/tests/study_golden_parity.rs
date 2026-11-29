@@ -1,6 +1,6 @@
 //! Deterministic textbook golden-value parity tests for clean-room built-in studies
-//! and sandboxed Luau runtime (ADR-0005). Note: External TA-Lib C oracle cross-check
-//! remains explicitly tracked under UV-07 until a dev-only TA-Lib binary is wired in CI.
+//! and sandboxed Luau runtime (ADR-0005). The offline SMA/EMA/RSI oracle vectors
+//! come from the upstream C library via scripts/ci/generate-ta-oracle.py.
 
 use allegedly_studies::{
     BuiltinStudyKind, GlobalStudyMemoryPool, StudyRunRequest, cvd_series, ema,
@@ -94,5 +94,105 @@ fn study_engine_runs_builtin_and_sandboxed_luau_cleanly() {
     .unwrap();
     assert_eq!(luau_res.values[0], Some(100.5));
     assert_eq!(luau_res.values[4], Some(104.5));
+    assert_eq!(pool.reserved_bytes(), 0);
+}
+
+#[test]
+fn luau_ta_helpers_match_native_studies_and_preserve_warmup() {
+    let pool = GlobalStudyMemoryPool::default();
+    for (name, kind) in [
+        ("sma", BuiltinStudyKind::Sma),
+        ("ema", BuiltinStudyKind::Ema),
+        ("rsi", BuiltinStudyKind::WilderRsi),
+    ] {
+        let mut req = StudyRunRequest {
+            id: name.into(),
+            builtin: Some(kind),
+            period: Some(3),
+            luau_script: None,
+            closes: vec![10.0, 12.0, 14.0, 11.0, 15.0],
+            volumes: vec![],
+            buy_volumes: vec![],
+            sell_volumes: vec![],
+        };
+        let expected = evaluate_study_request(&pool, &req).unwrap().values;
+        req.luau_script = Some(format!("return ta.{name}(close, 3)"));
+        assert_eq!(
+            evaluate_study_request(&pool, &req).unwrap().values,
+            expected
+        );
+        req.luau_script = Some(format!("return ta.{name}(close, 1.5)"));
+        assert!(
+            evaluate_study_request(&pool, &req)
+                .unwrap_err()
+                .contains("period must be")
+        );
+        assert_eq!(pool.reserved_bytes(), 0);
+    }
+}
+
+#[test]
+fn native_outputs_match_ta_lib_0_8_3() {
+    let fixture = include_str!("fixtures/ta-lib-0.8.3.tsv");
+    for line in fixture.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let parse = |field: &str| {
+            field
+                .split(',')
+                .map(|v| v.parse::<f64>().unwrap())
+                .collect::<Vec<_>>()
+        };
+        let period = fields[1].parse().unwrap();
+        let closes = parse(fields[2]);
+        let expected = parse(fields[3]);
+        let actual = match fields[0] {
+            "SMA" => sma(&closes, period),
+            "EMA" => ema(&closes, period),
+            "RSI" => wilder_rsi(&closes, period),
+            other => panic!("unknown indicator {other}"),
+        };
+        assert_eq!(actual.len(), expected.len());
+        for (bar, (value, oracle)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                (value.is_nan() && oracle.is_nan()) || (value - oracle).abs() <= 1e-9,
+                "{}({period}) bar {bar}: Rust {value}, TA-Lib {oracle}",
+                fields[0]
+            );
+        }
+    }
+}
+
+#[test]
+fn repeated_native_ta_calls_exhaust_budget_and_release_reservation() {
+    use allegedly_studies::{LuauStudyRunner, PER_STUDY_DEFAULT_CAP_BYTES};
+
+    let pool = GlobalStudyMemoryPool::default();
+    let cap = PER_STUDY_DEFAULT_CAP_BYTES;
+    let runner = LuauStudyRunner::new(cap, 1500).unwrap();
+    let closes = [42.0; 1024];
+
+    // Each call costs 1024 bars. The fixed two calls exceed the shared allowance
+    // without depending on the frequency of Luau's interrupt hook.
+    let error = runner
+        .eval_study_series(
+            &pool,
+            cap,
+            "ta.sma(close, 2); return ta.ema(close, 2)",
+            &closes,
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("study instruction budget exceeded"),
+        "{error}"
+    );
+    assert_eq!(pool.peak_reserved_bytes(), cap);
+    assert_eq!(pool.reserved_bytes(), 0);
+
+    let recovered = runner
+        .eval_study_series(&pool, cap, "return ta.ema(close, 2)", &closes)
+        .unwrap();
+    assert_eq!(recovered[1], 42.0);
     assert_eq!(pool.reserved_bytes(), 0);
 }

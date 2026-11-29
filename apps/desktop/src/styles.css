@@ -31,6 +31,26 @@
     padding: 0;
   }
 
+  .allegedly-opacity-slider[data-slot="slider"] {
+    min-width: 0;
+    gap: 0;
+  }
+
+  .allegedly-opacity-slider [data-slot="slider-track"] {
+    height: auto;
+    background: transparent;
+  }
+
+  .allegedly-opacity-slider [data-slot="slider-thumb"] {
+    border: 0;
+    background: transparent;
+  }
+
+  .allegedly-opacity-slider [data-slot="slider-thumb"]:has(:focus-visible) {
+    outline: 2px solid var(--app-accent, #2962ff);
+    outline-offset: 2px;
+  }
+
   [data-slot="command-item"] {
     min-height: 0;
     gap: 0;

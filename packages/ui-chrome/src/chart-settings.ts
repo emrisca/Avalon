@@ -6,6 +6,7 @@ export type SymbolPriceScaleMode = "according_to_scale" | "last_value";
 export type BidAskMode = "hidden" | "lines_and_labels";
 export type DateFormatMode = "ddd dd MMM 'yy" | "yyyy-MM-dd" | "MM/dd/yyyy" | "dd MMM 'yy";
 export type WatermarkMode = "none" | "replay" | "always";
+export type CanvasLineStyle = "solid" | "dashed" | "dotted";
 export type PnlDisplayMode = "money" | "ticks" | "percent";
 export type PrecisionMode = "Default" | "1/100" | "1/1000" | "1/10000";
 
@@ -64,14 +65,23 @@ export interface ChartSettings {
   canvas: {
     backgroundType: "solid" | "gradient";
     backgroundColor: string;
+    backgroundOpacity?: number;
     backgroundColorBottom: string;
+    backgroundOpacityBottom?: number;
     vertGridLines: boolean;
     vertGridColor: string;
+    vertGridOpacity?: number;
+    vertGridStyle?: CanvasLineStyle;
     horzGridLines: boolean;
     horzGridColor: string;
+    horzGridOpacity?: number;
+    horzGridStyle?: CanvasLineStyle;
     crosshairColor: string;
+    crosshairOpacity?: number;
+    crosshairStyle?: CanvasLineStyle;
     watermark: WatermarkMode;
     scalesTextColor: string;
+    scalesTextOpacity?: number;
     scalesFontSize: number;
     scalesLinesVisible: boolean;
     scalesLineColor: string;
@@ -196,14 +206,23 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   canvas: {
     backgroundType: "solid",
     backgroundColor: "#131722",
+    backgroundOpacity: 1,
     backgroundColorBottom: "#131722",
+    backgroundOpacityBottom: 1,
     vertGridLines: false,
     vertGridColor: "#1e222d",
+    vertGridOpacity: 1,
+    vertGridStyle: "solid",
     horzGridLines: false,
     horzGridColor: "#1e222d",
+    horzGridOpacity: 1,
+    horzGridStyle: "solid",
     crosshairColor: "#585f70",
+    crosshairOpacity: 1,
+    crosshairStyle: "dashed",
     watermark: "replay",
     scalesTextColor: "#787b86",
+    scalesTextOpacity: 1,
     scalesFontSize: 12,
     scalesLinesVisible: false,
     scalesLineColor: "#2a2e39",

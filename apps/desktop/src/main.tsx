@@ -24,6 +24,7 @@ function LaunchShell() {
 
   const [mountApp, setMountApp] = useState(reducedMotion);
   const [appVisible, setAppVisible] = useState(reducedMotion);
+  const [launchComplete, setLaunchComplete] = useState(reducedMotion);
 
   const handleFirstFramePainted = useCallback((light: boolean) => {
     invokeTauriWindowCommand("reveal_launch_window", { light });
@@ -42,6 +43,7 @@ function LaunchShell() {
   }, []);
 
   const handleIntroComplete = useCallback(() => {
+    setLaunchComplete(true);
     invokeTauriWindowCommand("set_traffic_lights_visible", { visible: true });
   }, []);
 
@@ -55,7 +57,7 @@ function LaunchShell() {
               : "pointer-events-none h-full w-full opacity-0"
           }
         >
-          <App />
+          <App launchComplete={launchComplete} />
         </div>
       )}
       <FlipdotLaunchIntro

@@ -188,6 +188,34 @@ impl LuauStudyRunner {
             raw_bytes.extend_from_slice(&v.to_le_bytes());
         }
         let globals = self.lua.globals();
+        // Charge native whole-series calls by bar count because VM interrupts only meter Luau.
+        let ta = self.lua.create_table()?;
+        type Indicator = fn(&[f64], usize) -> Vec<f64>;
+        let indicators: [(&str, Indicator); 3] = [
+            ("sma", crate::sma),
+            ("ema", crate::ema),
+            ("rsi", crate::wilder_rsi),
+        ];
+        for (name, calculate) in indicators {
+            let work = ticks.clone();
+            let callback = self.lua.create_function(
+                move |lua, (source, period): (mlua::UserDataRef<FloatSeriesView>, f64)| {
+                    if !(1.0..=500.0).contains(&period) || period.fract() != 0.0 {
+                        return Err(mlua::Error::runtime(
+                            "period must be an integer from 1 to 500",
+                        ));
+                    }
+                    let cost = source.0.len().max(1);
+                    if work.fetch_add(cost, Ordering::Relaxed).saturating_add(cost) > budget {
+                        return Err(mlua::Error::runtime("study instruction budget exceeded"));
+                    }
+                    lua.create_sequence_from(calculate(&source.0, period as usize))
+                },
+            )?;
+            ta.set(name, callback)?;
+        }
+        ta.set_readonly(true);
+        globals.set("ta", ta)?;
         globals.set("close", FloatSeriesView(shared_closes))?;
         globals.set("close_bytes", self.lua.create_string(&raw_bytes)?)?;
         globals.set("close_len", closes.len())?;

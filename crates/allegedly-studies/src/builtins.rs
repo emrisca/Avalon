@@ -53,11 +53,15 @@ pub fn wilder_rsi(values: &[f64], period: usize) -> Vec<f64> {
     }
     let mut avg_gain = gain_sum / (period as f64);
     let mut avg_loss = loss_sum / (period as f64);
-    out[period] = if avg_loss == 0.0 {
-        100.0
-    } else {
-        100.0 - (100.0 / (1.0 + avg_gain / avg_loss))
+    let relative_strength = |gain: f64, loss: f64| {
+        let movement = gain + loss;
+        if movement == 0.0 {
+            50.0
+        } else {
+            100.0 * (gain / movement)
+        }
     };
+    out[period] = relative_strength(avg_gain, avg_loss);
 
     for i in (period + 1)..values.len() {
         let diff = values[i] - values[i - 1];
@@ -65,11 +69,7 @@ pub fn wilder_rsi(values: &[f64], period: usize) -> Vec<f64> {
         let loss = if diff < 0.0 { -diff } else { 0.0 };
         avg_gain = (avg_gain * ((period - 1) as f64) + gain) / (period as f64);
         avg_loss = (avg_loss * ((period - 1) as f64) + loss) / (period as f64);
-        out[i] = if avg_loss == 0.0 {
-            100.0
-        } else {
-            100.0 - (100.0 / (1.0 + avg_gain / avg_loss))
-        };
+        out[i] = relative_strength(avg_gain, avg_loss);
     }
     out
 }

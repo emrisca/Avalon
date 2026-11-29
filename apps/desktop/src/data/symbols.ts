@@ -173,11 +173,8 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CME" },
-      { providerId: "rithmic", exchange: "CME" },
       { providerId: "tradovate", exchange: "CME" },
-      { providerId: "projectx", exchange: "CME" },
       { providerId: "dxfeed", exchange: "CME" },
-      { providerId: "cqg", exchange: "CME" },
       { providerId: "ibkr", exchange: "CME" },
       { providerId: "paper_sim", exchange: "CME · SIM" },
     ],
@@ -200,11 +197,8 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CME" },
-      { providerId: "rithmic", exchange: "CME" },
       { providerId: "tradovate", exchange: "CME" },
-      { providerId: "projectx", exchange: "CME" },
       { providerId: "dxfeed", exchange: "CME" },
-      { providerId: "cqg", exchange: "CME" },
       { providerId: "ibkr", exchange: "CME" },
       { providerId: "paper_sim", exchange: "CME · SIM" },
     ],
@@ -227,11 +221,8 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CME" },
-      { providerId: "rithmic", exchange: "CME" },
       { providerId: "tradovate", exchange: "CME" },
-      { providerId: "projectx", exchange: "CME" },
       { providerId: "dxfeed", exchange: "CME" },
-      { providerId: "cqg", exchange: "CME" },
       { providerId: "ibkr", exchange: "CME" },
       { providerId: "paper_sim", exchange: "CME · SIM" },
     ],
@@ -254,9 +245,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CME" },
-      { providerId: "rithmic", exchange: "CME" },
       { providerId: "tradovate", exchange: "CME" },
-      { providerId: "projectx", exchange: "CME" },
       { providerId: "ibkr", exchange: "CME" },
       { providerId: "paper_sim", exchange: "CME · SIM" },
     ],
@@ -279,9 +268,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CBOT" },
-      { providerId: "rithmic", exchange: "CBOT" },
       { providerId: "tradovate", exchange: "CBOT" },
-      { providerId: "cqg", exchange: "CBOT" },
       { providerId: "paper_sim", exchange: "CBOT · SIM" },
     ],
     badgeColor: "#2563eb",
@@ -303,7 +290,6 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CME" },
-      { providerId: "rithmic", exchange: "CME" },
       { providerId: "tradovate", exchange: "CME" },
       { providerId: "paper_sim", exchange: "CME · SIM" },
     ],
@@ -326,10 +312,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "COMEX" },
-      { providerId: "rithmic", exchange: "COMEX" },
       { providerId: "tradovate", exchange: "COMEX" },
-      { providerId: "projectx", exchange: "COMEX" },
-      { providerId: "cqg", exchange: "COMEX" },
       { providerId: "ibkr", exchange: "COMEX" },
       { providerId: "paper_sim", exchange: "COMEX · SIM" },
     ],
@@ -352,9 +335,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "COMEX" },
-      { providerId: "rithmic", exchange: "COMEX" },
       { providerId: "tradovate", exchange: "COMEX" },
-      { providerId: "projectx", exchange: "COMEX" },
       { providerId: "paper_sim", exchange: "COMEX · SIM" },
     ],
     badgeColor: "#eab308",
@@ -376,9 +357,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "NYMEX" },
-      { providerId: "rithmic", exchange: "NYMEX" },
       { providerId: "tradovate", exchange: "NYMEX" },
-      { providerId: "cqg", exchange: "NYMEX" },
       { providerId: "ibkr", exchange: "NYMEX" },
       { providerId: "paper_sim", exchange: "NYMEX · SIM" },
     ],
@@ -401,7 +380,6 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "COMEX" },
-      { providerId: "rithmic", exchange: "COMEX" },
       { providerId: "tradovate", exchange: "COMEX" },
       { providerId: "paper_sim", exchange: "COMEX · SIM" },
     ],
@@ -424,7 +402,6 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     defaultProvider: "databento",
     providers: [
       { providerId: "databento", exchange: "CBOT" },
-      { providerId: "cqg", exchange: "CBOT" },
       { providerId: "ibkr", exchange: "CBOT" },
       { providerId: "paper_sim", exchange: "CBOT · SIM" },
     ],

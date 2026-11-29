@@ -4,13 +4,10 @@ export type MarketProviderId =
   | "coinbase_ws"
   | "databento"
   | "polygon"
-  | "rithmic"
   | "tradovate"
-  | "projectx"
   | "ibkr"
   | "alpaca"
   | "dxfeed"
-  | "cqg"
   | "binance"
   | "bybit"
   | "oanda";
@@ -120,22 +117,6 @@ export const MARKET_DATA_PROVIDERS: readonly MarketProviderMeta[] = [
     docsUrl: "https://polygon.io/docs",
   },
   {
-    id: "rithmic",
-    name: "Rithmic",
-    shortTag: "RITHMIC",
-    badgeColor: "#f59e0b",
-    category: "subscription",
-    requiresSubscription: true,
-    subscriptionNote: "Requires an active Rithmic / CME market data subscription (broker or prop firm).",
-    assetClasses: ["Futures"],
-    fields: [
-      { key: "username", label: "Rithmic User ID", placeholder: "user@firm", required: true },
-      { key: "password", label: "Password", placeholder: "••••••••", secret: true, required: true },
-      { key: "endpoint", label: "System / Gateway", placeholder: "Rithmic Paper Trading / Chicago" },
-    ],
-    docsUrl: "https://www.rithmic.com/",
-  },
-  {
     id: "tradovate",
     name: "Tradovate",
     shortTag: "TRADOVATE",
@@ -150,21 +131,6 @@ export const MARKET_DATA_PROVIDERS: readonly MarketProviderMeta[] = [
       { key: "apiSecret", label: "API Secret", placeholder: "••••••••", secret: true },
     ],
     docsUrl: "https://api.tradovate.com/",
-  },
-  {
-    id: "projectx",
-    name: "ProjectX",
-    shortTag: "PROJECTX",
-    badgeColor: "#ec4899",
-    category: "subscription",
-    requiresSubscription: true,
-    subscriptionNote: "Requires a ProjectX / TopstepX gateway API key & CME feed access.",
-    assetClasses: ["Futures"],
-    fields: [
-      { key: "username", label: "Username", placeholder: "prop_user", required: true },
-      { key: "apiKey", label: "API Key", placeholder: "px_live_xxxx", secret: true, required: true },
-    ],
-    docsUrl: "https://projectx.com/",
   },
   {
     id: "ibkr",
@@ -210,21 +176,6 @@ export const MARKET_DATA_PROVIDERS: readonly MarketProviderMeta[] = [
       { key: "endpoint", label: "DXLink URL", placeholder: "wss://demo.dxfeed.com/dxlink-ws" },
     ],
     docsUrl: "https://dxfeed.com/",
-  },
-  {
-    id: "cqg",
-    name: "CQG",
-    shortTag: "CQG",
-    badgeColor: "#0284c7",
-    category: "subscription",
-    requiresSubscription: true,
-    subscriptionNote: "Requires a CQG WebAPI subscription and futures brokerage credentials.",
-    assetClasses: ["Futures", "Bonds"],
-    fields: [
-      { key: "username", label: "CQG Username", placeholder: "cqg_trader", required: true },
-      { key: "password", label: "Password", placeholder: "••••••••", secret: true, required: true },
-    ],
-    docsUrl: "https://www.cqg.com/",
   },
   {
     id: "binance",
@@ -273,7 +224,55 @@ export const MARKET_DATA_PROVIDERS: readonly MarketProviderMeta[] = [
   },
 ];
 
-const PROVIDERS_STORAGE_KEY = "allegedly.market_providers.v1";
+export const PROVIDERS_STORAGE_KEY = "allegedly.market_providers.v1";
+
+const SECRET_PROVIDER_KEYS = ["apiKey", "apiSecret", "password"] as const;
+
+const VALID_PROVIDER_IDS = new Set<string>(
+  MARKET_DATA_PROVIDERS.map((p) => p.id),
+);
+
+export function isValidMarketProviderId(id: string): id is MarketProviderId {
+  return VALID_PROVIDER_IDS.has(id);
+}
+
+function stripProviderSecrets(entry: StoredProviderConfig): StoredProviderConfig {
+  const clean: StoredProviderConfig = {
+    enabled: Boolean(entry.enabled),
+  };
+  if (typeof entry.username === "string") clean.username = entry.username;
+  if (typeof entry.accountId === "string") clean.accountId = entry.accountId;
+  if (typeof entry.endpoint === "string") clean.endpoint = entry.endpoint;
+  if (typeof entry.savedAt === "number") clean.savedAt = entry.savedAt;
+  return clean;
+}
+
+function sanitizeProviderConfigsForStorage(
+  configs: MarketProviderConfigMap,
+): { sanitized: MarketProviderConfigMap; hadSecretsOrInvalid: boolean } {
+  const sanitized: MarketProviderConfigMap = {};
+  let hadSecretsOrInvalid = false;
+
+  for (const [id, rawEntry] of Object.entries(configs)) {
+    if (!isValidMarketProviderId(id)) {
+      hadSecretsOrInvalid = true;
+      continue;
+    }
+    if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) {
+      hadSecretsOrInvalid = true;
+      continue;
+    }
+    const record = rawEntry as unknown as Record<string, unknown>;
+    for (const secretKey of SECRET_PROVIDER_KEYS) {
+      if (secretKey in record) {
+        hadSecretsOrInvalid = true;
+      }
+    }
+    sanitized[id] = stripProviderSecrets(rawEntry);
+  }
+
+  return { sanitized, hadSecretsOrInvalid };
+}
 
 export function getMarketProviderMeta(id: MarketProviderId): MarketProviderMeta {
   return MARKET_DATA_PROVIDERS.find((p) => p.id === id) ?? MARKET_DATA_PROVIDERS[0];
@@ -300,7 +299,18 @@ export function loadStoredProviderConfigs(): MarketProviderConfigMap {
   try {
     const raw = window.localStorage.getItem(PROVIDERS_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as MarketProviderConfigMap;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      window.localStorage.removeItem(PROVIDERS_STORAGE_KEY);
+      return {};
+    }
+    const { sanitized, hadSecretsOrInvalid } = sanitizeProviderConfigsForStorage(
+      parsed as MarketProviderConfigMap,
+    );
+    if (hadSecretsOrInvalid) {
+      window.localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(sanitized));
+    }
+    return sanitized;
   } catch {
     return {};
   }
@@ -309,7 +319,8 @@ export function loadStoredProviderConfigs(): MarketProviderConfigMap {
 export function saveStoredProviderConfigs(next: MarketProviderConfigMap): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(next));
+    const { sanitized } = sanitizeProviderConfigsForStorage(next);
+    window.localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(sanitized));
   } catch {
     // ignore quota errors
   }
