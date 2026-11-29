@@ -2538,6 +2538,12 @@ export function ChartPanel({
         upColor: cfg.symbol.bodyUpColor,
         downColor: cfg.symbol.bodyDownColor,
       });
+    } else if (barType === "line" || barType === "line_markers" || barType === "step_line" || barType === "hlc_area" || barType === "kagi") {
+      (cs as ISeriesApi<"Line">).applyOptions({ ...commonPriceOpts, color: cfg.symbol.bodyUpColor });
+    } else if (barType === "area") {
+      (cs as ISeriesApi<"Area">).applyOptions({ ...commonPriceOpts, lineColor: cfg.symbol.bodyUpColor, topColor: hexToRgba(cfg.symbol.bodyUpColor, 0.3), bottomColor: hexToRgba(cfg.symbol.bodyUpColor, 0.02) });
+    } else if (barType === "baseline") {
+      (cs as ISeriesApi<"Baseline">).applyOptions({ ...commonPriceOpts, topLineColor: cfg.symbol.bodyUpColor, topFillColor1: hexToRgba(cfg.symbol.bodyUpColor, 0.28), topFillColor2: hexToRgba(cfg.symbol.bodyUpColor, 0.02), bottomLineColor: cfg.symbol.bodyDownColor, bottomFillColor1: hexToRgba(cfg.symbol.bodyDownColor, 0.02), bottomFillColor2: hexToRgba(cfg.symbol.bodyDownColor, 0.28) });
     } else {
       cs.applyOptions(commonPriceOpts);
     }
@@ -2881,7 +2887,7 @@ export function ChartPanel({
     } else if (barType === "line" || barType === "line_markers" || barType === "step_line" || barType === "hlc_area" || barType === "kagi") {
       candleSeries = chart.addSeries(LineSeries, {
         ...commonInitOpts,
-        color: "#2962ff",
+        color: initCfg.symbol.bodyUpColor,
         lineWidth: 2,
         lineType:
           barType === "step_line" || barType === "kagi" ? LineType.WithSteps : LineType.Simple,
@@ -2891,21 +2897,21 @@ export function ChartPanel({
     } else if (barType === "area") {
       candleSeries = chart.addSeries(AreaSeries, {
         ...commonInitOpts,
-        lineColor: "#2962ff",
-        topColor: "rgba(41, 98, 255, 0.30)",
-        bottomColor: "rgba(41, 98, 255, 0.02)",
+        lineColor: initCfg.symbol.bodyUpColor,
+        topColor: hexToRgba(initCfg.symbol.bodyUpColor, 0.3),
+        bottomColor: hexToRgba(initCfg.symbol.bodyUpColor, 0.02),
         lineWidth: 2,
       });
     } else if (barType === "baseline") {
       candleSeries = chart.addSeries(BaselineSeries, {
         ...commonInitOpts,
         baseValue: { type: "price", price: initSymMeta.basePrice },
-        topLineColor: "#089981",
-        topFillColor1: "rgba(8, 153, 129, 0.28)",
-        topFillColor2: "rgba(8, 153, 129, 0.02)",
-        bottomLineColor: "#f23645",
-        bottomFillColor1: "rgba(242, 54, 69, 0.02)",
-        bottomFillColor2: "rgba(242, 54, 69, 0.28)",
+        topLineColor: initCfg.symbol.bodyUpColor,
+        topFillColor1: hexToRgba(initCfg.symbol.bodyUpColor, 0.28),
+        topFillColor2: hexToRgba(initCfg.symbol.bodyUpColor, 0.02),
+        bottomLineColor: initCfg.symbol.bodyDownColor,
+        bottomFillColor1: hexToRgba(initCfg.symbol.bodyDownColor, 0.02),
+        bottomFillColor2: hexToRgba(initCfg.symbol.bodyDownColor, 0.28),
         lineWidth: 2,
       });
     } else if (barType === "columns") {

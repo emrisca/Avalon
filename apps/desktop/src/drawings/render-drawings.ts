@@ -1440,13 +1440,12 @@ export function drawDrawingHandles(
   for (const point of handles) {
     if (point.x === null || point.y === null) continue;
     ctx.beginPath();
-    ctx.arc(point.x, point.y, selected ? 4.5 : 2.5, 0, Math.PI * 2);
+    const size = selected ? 10 : 6;
+    ctx.roundRect(point.x - size / 2, point.y - size / 2, size, size, selected ? 3 : 2);
     ctx.fillStyle = "#131722";
     ctx.fill();
     if (selected) {
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#f4f4f5";
-      ctx.stroke();
+      ctx.lineWidth = 2;
     }
     ctx.lineWidth = selected ? 2 : 1.5;
     ctx.strokeStyle = selected ? "#2962ff" : color;

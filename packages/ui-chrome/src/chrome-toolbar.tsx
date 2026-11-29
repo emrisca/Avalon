@@ -277,8 +277,6 @@ export function ChromeToolbar({
   onCompactDensityChange,
   showProvenanceOverlay: controlledShowProvenance,
   onShowProvenanceOverlayChange,
-  candleStyle = "classic",
-  onCandleStyleChange,
   barType = "candles",
   onBarTypeChange,
   replayOpen = false,
@@ -1036,24 +1034,6 @@ export function ChromeToolbar({
                     })}
                   </div>
                 ))}
-                {onCandleStyleChange && (
-                  <div className="mt-1 border-t border-[#2a2e39] px-3 pb-1 pt-2">
-                    <div className="flex items-center justify-between text-[11px] text-[#787b86]">
-                      <span>Palette</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onCandleStyleChange(
-                            candleStyle === "monochrome" ? "classic" : "monochrome",
-                          )
-                        }
-                        className="rounded border border-[#2a2e39] bg-[#131722] px-2 py-0.5 text-[11px] font-medium text-[#d1d4dc] hover:border-[#2962ff] hover:text-white"
-                      >
-                        {candleStyle === "monochrome" ? "Monochrome" : "Classic Green/Red"}
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </div>
