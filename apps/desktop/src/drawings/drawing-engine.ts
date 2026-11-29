@@ -628,6 +628,57 @@ export function snapTickToMagnet(
     : { snappedTick: cursorTick, target: null };
 }
 
+const DRAWING_SETTINGS_KEY = "allegedly.drawing.latest-settings.v1";
+const DRAWING_SETTING_KEYS = [
+  "color", "label", "lineWidth", "lineStyle", "fillColor", "fillOpacity", "fillEnabled",
+  "showMiddleLine", "middleLineColor", "middleLineStyle", "extendLeft", "extendRight",
+  "showPriceLabels", "fontSize", "textColor", "visibility", "vpConfig",
+  "avwapShowBands", "avwapBandMult", "rrRatio", "position",
+] as const satisfies readonly (keyof DrawingObject)[];
+
+type DrawingSettings = Partial<Pick<DrawingObject, (typeof DRAWING_SETTING_KEYS)[number]>>;
+
+function loadLatestDrawingSettings(kind: PlacedDrawingKind): DrawingSettings {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DRAWING_SETTINGS_KEY) ?? "{}");
+    const settings = stored?.[kind];
+    return settings && typeof settings === "object" && !Array.isArray(settings) ? settings : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getInitialDrawingSettings(kind: PlacedDrawingKind): DrawingSettings & { color: string } {
+  const meta = getDrawingToolMeta(kind);
+  const isPosition = kind === "long_position" || kind === "short_position";
+  const template = isPosition ? loadPositionTemplate(kind) : null;
+  const latest = loadLatestDrawingSettings(kind);
+  return {
+    ...template,
+    ...(kind === "fixed_range_vp"
+      ? { vpConfig: loadStoredVpDefaults() }
+      : kind === "anchored_vp"
+        ? { vpConfig: loadStoredAvpDefaults(), extendRight: true }
+        : {}),
+    ...(isPosition ? { rrRatio: 2 } : {}),
+    ...latest,
+    color: latest.color ?? template?.color ?? (isPosition ? "#808080" : meta.defaultColor ?? "#38bdf8"),
+  };
+}
+
+export function saveLatestDrawingSettings(drawing: DrawingObject): void {
+  try {
+    const stored = JSON.parse(localStorage.getItem(DRAWING_SETTINGS_KEY) ?? "{}");
+    const settings: Record<string, unknown> = {};
+    for (const key of DRAWING_SETTING_KEYS) {
+      if (drawing[key] !== undefined) settings[key] = drawing[key];
+    }
+    localStorage.setItem(DRAWING_SETTINGS_KEY, JSON.stringify({ ...stored, [drawing.kind]: settings }));
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
 type HistoryAction =
   | { type: "add"; drawing: DrawingObject }
   | { type: "delete"; drawing: DrawingObject; index: number }
@@ -673,23 +724,15 @@ export class DrawingEngine {
     color?: string,
     label?: string,
   ): DrawingObject {
-    const meta = getDrawingToolMeta(kind);
-    const isPosition = kind === "long_position" || kind === "short_position";
-    const template = isPosition ? loadPositionTemplate(kind) : null;
+    const settings = getInitialDrawingSettings(kind);
     const drawing: DrawingObject = {
-      ...template,
+      ...settings,
       id: `drw-${++this.idCounter}`,
       kind,
       symbol,
       anchors: anchors.map((a) => ({ ...a })),
-      color: color ?? template?.color ?? (isPosition ? "#808080" : meta.defaultColor ?? "#38bdf8"),
-      label,
-      ...(kind === "fixed_range_vp"
-        ? { vpConfig: loadStoredVpDefaults() }
-        : kind === "anchored_vp"
-          ? { vpConfig: loadStoredAvpDefaults(), extendRight: true }
-          : {}),
-      ...(kind === "long_position" || kind === "short_position" ? { rrRatio: 2 } : {}),
+      color: color ?? settings.color,
+      ...(label !== undefined ? { label } : {}),
     };
     this.drawings.push(drawing);
     this.undoStack.push({ type: "add", drawing });
@@ -748,6 +791,7 @@ export class DrawingEngine {
           : undefined,
     });
     this.drawings[idx] = next;
+    if (DRAWING_SETTING_KEYS.some((key) => key in patch)) saveLatestDrawingSettings(next);
     this.undoStack.push({ type: "update", id, before, after: cloneDrawing(next) });
     this.redoStack.length = 0;
     return next;

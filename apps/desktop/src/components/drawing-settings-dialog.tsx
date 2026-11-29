@@ -24,6 +24,7 @@ import { ColorPickerButton, SettingsCogIcon, UiInput, UiSelect, UiSwitch } from 
 import {
   DEFAULT_DRAWING_VISIBILITY,
   getDrawingToolMeta,
+  saveLatestDrawingSettings,
   type AnchorPoint,
   type DrawingLineStyle,
   type DrawingObject,
@@ -1489,10 +1490,12 @@ export function DrawingSettingsDialog({
                 ? () => {
                     if (isAnchoredVp) saveStoredAvpDefaults(vpConfig);
                     else saveStoredVpDefaults(vpConfig);
+                    saveLatestDrawingSettings({ ...drawing, vpConfig });
                     setSavedDefaultFlash(true);
                   }
                 : isTradePosition ? () => {
                     savePositionTemplate(drawing.kind, { position, color, lineStyle, lineWidth, textColor, fontSize });
+                    saveLatestDrawingSettings({ ...drawing, position, color, lineStyle, lineWidth, textColor, fontSize });
                     setSavedDefaultFlash(true);
                   } : undefined
             }

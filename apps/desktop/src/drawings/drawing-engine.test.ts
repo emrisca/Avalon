@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_FAVORITE_TOOLS,
   DRAWING_SLOTS,
   DrawingEngine,
+  getInitialDrawingSettings,
   hitTestDrawing,
   rectangleHandles,
   resizeRectangle,
@@ -14,6 +15,32 @@ import {
 } from "./drawing-engine";
 
 describe("Clean-room Drawing Engine (E06 / SV-17)", () => {
+  it("reuses the latest settings per drawing tool without copying object state", () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    });
+    try {
+      const engine = new DrawingEngine();
+      const anchors = [{ timeSec: 10, priceTick: 100n }, { timeSec: 20, priceTick: 120n }];
+      const first = engine.add("box_zone", "BTC/USD", anchors);
+      engine.update(first.id, { color: "#ff0000", fillColor: "#cc0000", fillOpacity: 0.4, lineWidth: 3, lineStyle: "dotted" });
+      engine.update(first.id, { hidden: true, locked: true, groupId: "folder" });
+      const next = new DrawingEngine().add("box_zone", "ETH/USD", anchors);
+      expect(getInitialDrawingSettings("box_zone")).toMatchObject({
+        color: next.color, fillColor: next.fillColor, fillOpacity: next.fillOpacity,
+        lineWidth: next.lineWidth, lineStyle: next.lineStyle,
+      });
+      expect(next).toMatchObject({ color: "#ff0000", fillOpacity: 0.4, lineWidth: 3, symbol: "ETH/USD" });
+      expect(next.hidden).toBeUndefined();
+      expect(next.locked).toBeUndefined();
+      expect(next.groupId).toBeUndefined();
+      expect(engine.add("trendline", "BTC/USD", anchors).color).not.toBe("#ff0000");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("supports all 6 v0.1 tools, Undo/Redo stack, and exact BigInt .atanalysis.toml round-trip", () => {
     const engine = new DrawingEngine();
     const kinds: PlacedDrawingKind[] = [

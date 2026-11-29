@@ -1,3 +1,4 @@
+import { ComparisonChart, LayoutPicker, initialSelection, layouts, readLayout, type ChartLayout } from "./components/chart-layout";
 import { DEFAULT_VWAP } from "./indicators/vwap-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -142,6 +143,9 @@ const STUDY_COLORS: Record<string, string> = {
 const CHART_SETTINGS_STORAGE_KEY = "allegedly.chartSettings.v1";
 const CHART_TEMPLATES_STORAGE_KEY = "allegedly.chartTemplates.v1";
 const RIGHT_DRAWER_WIDTH_STORAGE_KEY = "allegedly.rightDrawerWidth.v1";
+const WATCHLIST_WIDTH_STORAGE_KEY = "allegedly.watchlistWidth.v1";
+const DEFAULT_WATCHLIST_WIDTH = 248;
+const MIN_WATCHLIST_WIDTH = 248;
 const DEFAULT_RIGHT_DRAWER_WIDTH = 312;
 // Minimum width where all Watchlist columns (Symbol/Provider, Last, Chg, Chg%),
 // flag ribbon, padding, and active symbol detail footer fit without clipping.
@@ -293,6 +297,28 @@ function loadStoredWatchlist(): WatchlistItemEntry[] {
   }
 }
 
+const STUDY_SETTINGS_KEY = "allegedly.indicator.latest-settings.v1";
+
+function loadLatestStudySettings(key: string): IndicatorConfig | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STUDY_SETTINGS_KEY) ?? "{}");
+    const config = stored?.[key];
+    return config && typeof config === "object" && !Array.isArray(config) ? config as IndicatorConfig : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLatestStudySettings(config: IndicatorConfig): void {
+  try {
+    const key = config.builtin ? `builtin:${config.builtin}` : `custom:${config.id}`;
+    const stored = JSON.parse(localStorage.getItem(STUDY_SETTINGS_KEY) ?? "{}");
+    localStorage.setItem(STUDY_SETTINGS_KEY, JSON.stringify({ ...stored, [key]: config }));
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
 export function App({ transport: providedTransport }: AppProps) {
   const transport = useMemo<TransportAdapter>(
     () =>
@@ -367,9 +393,29 @@ export function App({ transport: providedTransport }: AppProps) {
   const [showProvenanceOverlay, setShowProvenanceOverlay] = useState<boolean>(true);
 
   // Institutional layout & chart chrome state
+  const [chartLayout, setChartLayout] = useState(readLayout);
+  const [activePane, setActivePane] = useState(1);
+  const watchlistVariantParam = new URLSearchParams(window.location.search).get("watchlist");
+  const watchlistVariant = watchlistVariantParam === "compact" ? "compact" : "slim";
+  const [comparisonSelections, setComparisonSelections] = useState(() => Object.fromEntries(
+    [2, 3, 4].map((pane) => [pane, initialSelection(pane, symbol, timeframe)]),
+  ) as Record<number, { symbol: string; timeframe: string }>);
+  const [chartGridHost, setChartGridHost] = useState<HTMLDivElement | null>(null);
+  const { rows, columns } = layouts[chartLayout];
+  const selectLayout = useCallback((next: ChartLayout) => {
+    setLayoutMode("focus");
+    setChartLayout(next);
+    setActivePane(1);
+    try { localStorage.setItem("allegedly.chartLayout.v1", next); } catch { /* Storage is optional. */ }
+  }, []);
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("focus");
   const [rightTab, setRightTab] = useState<RightDrawerTab>("watchlist");
   const [rightDrawerWidth, setRightDrawerWidth] = useState<number>(loadStoredRightDrawerWidth);
+  const [watchlistWidth, setWatchlistWidth] = useState(() => {
+    try { return Math.min(getMaxRightDrawerWidth(), Math.max(MIN_WATCHLIST_WIDTH, Number(localStorage.getItem(WATCHLIST_WIDTH_STORAGE_KEY)) || DEFAULT_WATCHLIST_WIDTH)); }
+    catch { return DEFAULT_WATCHLIST_WIDTH; }
+  });
+  const activeDrawerWidth = rightTab === "watchlist" ? watchlistWidth : rightDrawerWidth;
   const [isResizingRightDrawer, setIsResizingRightDrawer] = useState<boolean>(false);
   const rightResizeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
@@ -382,8 +428,13 @@ export function App({ transport: providedTransport }: AppProps) {
   }, [rightDrawerWidth]);
 
   useEffect(() => {
+    try { localStorage.setItem(WATCHLIST_WIDTH_STORAGE_KEY, String(watchlistWidth)); } catch { /* Storage is optional. */ }
+  }, [watchlistWidth]);
+
+  useEffect(() => {
     const handleWindowResize = () => {
       setRightDrawerWidth((curr) => clampRightDrawerWidth(curr));
+      setWatchlistWidth((curr) => Math.min(getMaxRightDrawerWidth(), Math.max(MIN_WATCHLIST_WIDTH, curr)));
     };
     window.addEventListener("resize", handleWindowResize);
     return () => window.removeEventListener("resize", handleWindowResize);
@@ -394,18 +445,19 @@ export function App({ transport: providedTransport }: AppProps) {
       if (e.button !== 0) return;
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      rightResizeDragRef.current = { startX: e.clientX, startWidth: rightDrawerWidth };
+      rightResizeDragRef.current = { startX: e.clientX, startWidth: activeDrawerWidth };
       setIsResizingRightDrawer(true);
     },
-    [rightDrawerWidth],
+    [activeDrawerWidth],
   );
 
   const handleRightResizePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const drag = rightResizeDragRef.current;
     if (!drag) return;
     const delta = drag.startX - e.clientX;
-    setRightDrawerWidth(clampRightDrawerWidth(drag.startWidth + delta));
-  }, []);
+    if (rightTab === "watchlist") setWatchlistWidth(Math.min(getMaxRightDrawerWidth(), Math.max(MIN_WATCHLIST_WIDTH, Math.round(drag.startWidth + delta))));
+    else setRightDrawerWidth(clampRightDrawerWidth(drag.startWidth + delta));
+  }, [rightTab]);
 
   const handleRightResizePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!rightResizeDragRef.current) return;
@@ -418,6 +470,13 @@ export function App({ transport: providedTransport }: AppProps) {
 
   const handleRightResizeKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 24 : 12;
+    if (rightTab === "watchlist") {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home") {
+        e.preventDefault();
+        setWatchlistWidth((curr) => e.key === "Home" ? DEFAULT_WATCHLIST_WIDTH : Math.min(getMaxRightDrawerWidth(), Math.max(MIN_WATCHLIST_WIDTH, curr + (e.key === "ArrowLeft" ? step : -step))));
+      }
+      return;
+    }
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       setRightDrawerWidth((curr) => clampRightDrawerWidth(curr + step));
@@ -428,7 +487,7 @@ export function App({ transport: providedTransport }: AppProps) {
       e.preventDefault();
       setRightDrawerWidth(DEFAULT_RIGHT_DRAWER_WIDTH);
     }
-  }, []);
+  }, [rightTab]);
   const [replayOpen, setReplayOpen] = useState<boolean>(false);
   const [chartSettings, setChartSettings] = useState<ChartSettings>(loadStoredChartSettings);
   const [chartTemplates, setChartTemplates] = useState<ChartSettingsTemplate[]>(
@@ -550,6 +609,21 @@ export function App({ transport: providedTransport }: AppProps) {
   >({});
 
   const chartHistoryActionsRef = useRef<ChartHistoryActions | null>(null);
+  const [comparisonTools, setComparisonTools] = useState<Record<number, DrawingToolKind>>({});
+  const [comparisonHistory, setComparisonHistory] = useState<Record<number, typeof historyMeta>>({});
+  const [comparisonActions] = useState(() => Object.fromEntries([2, 3, 4].map((pane) =>
+    [pane, { current: null as ChartHistoryActions | null }])));
+  const focusedPane = layoutMode === "focus" ? activePane : 1;
+  const focusedSelection = focusedPane === 1 ? { symbol, timeframe } : comparisonSelections[focusedPane];
+  const updateFocusedSelection = (patch: Partial<{ symbol: string; timeframe: string }>) => {
+    setComparisonSelections((prev) => ({ ...prev, [focusedPane]: { ...prev[focusedPane], ...patch } }));
+  };
+  const focusedHistory = focusedPane === 1 ? historyMeta : comparisonHistory[focusedPane];
+  const focusedActions = focusedPane === 1 ? chartHistoryActionsRef : comparisonActions[focusedPane];
+  const selectFocusedTool = (tool: DrawingToolKind) => {
+    if (focusedPane === 1) setActiveTool(tool);
+    else setComparisonTools((prev) => ({ ...prev, [focusedPane]: tool }));
+  };
   const seriesSnapshotRef = useRef<ChartSeriesSnapshot>({
     times: [],
     closes: [],
@@ -965,11 +1039,12 @@ export function App({ transport: providedTransport }: AppProps) {
       setStudyError(null);
       const snap = seriesSnapshotRef.current;
       const id = `${kind}-${period}`;
+      const latest = loadLatestStudySettings(`builtin:${kind}`);
       const req: StudyRunRequest = {
         id,
         builtin: kind,
-        period,
-        closes: snap.closes,
+        period: latest?.period ?? period,
+        closes: extractPriceSource(snap, latest?.source ?? (kind === "vwap" ? "hlc3" : "close")),
         volumes: snap.volumes,
         buy_volumes: snap.buyVolumes,
         sell_volumes: snap.sellVolumes,
@@ -977,18 +1052,15 @@ export function App({ transport: providedTransport }: AppProps) {
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
         .then((res) => {
-          setActiveStudies((prev) => [...prev.filter((s) => s.id !== res.id), res]);
+          const study = latest?.label ? { ...res, label: latest.label } : res;
+          setActiveStudies((prev) => [...prev.filter((s) => s.id !== res.id), study]);
           setStudyConfigs((prev) => {
-            if (prev[res.id]) return prev;
             return {
               ...prev,
               [res.id]: {
-                id: res.id,
                 label: res.label,
-                builtin: kind,
                 period,
                 source: kind === "vwap" ? "hlc3" : "close",
-                luauScript: null,
                 color: STUDY_COLORS[kind] ?? "#38bdf8",
                 lineWidth: 2,
                 lineStyle: "solid",
@@ -996,6 +1068,10 @@ export function App({ transport: providedTransport }: AppProps) {
                 showPriceLabel: true,
                 showPriceLine: false,
                 visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
+                ...latest,
+                id: res.id,
+                builtin: kind,
+                luauScript: null,
               },
             };
           });
@@ -1011,10 +1087,11 @@ export function App({ transport: providedTransport }: AppProps) {
     (script: string, id = "luau-custom", customLabel?: string) => {
       setStudyError(null);
       const snap = seriesSnapshotRef.current;
+      const latest = loadLatestStudySettings(`custom:${id}`);
       const req: StudyRunRequest = {
         id,
         luau_script: script,
-        closes: snap.closes,
+        closes: extractPriceSource(snap, latest?.source ?? "close"),
         volumes: snap.volumes,
         buy_volumes: snap.buyVolumes,
         sell_volumes: snap.sellVolumes,
@@ -1022,29 +1099,27 @@ export function App({ transport: providedTransport }: AppProps) {
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
         .then((res) => {
-          const labeled: StudyRunResponse = customLabel
-            ? { ...res, label: customLabel }
-            : res;
+          const label = customLabel ?? latest?.label;
+          const labeled: StudyRunResponse = label ? { ...res, label } : res;
           setActiveStudies((prev) => [...prev.filter((s) => s.id !== labeled.id), labeled]);
           setStudyConfigs((prev) => ({
             ...prev,
-            [labeled.id]: prev[labeled.id]
-              ? { ...prev[labeled.id], label: labeled.label, luauScript: script }
-              : {
-                  id: labeled.id,
-                  label: labeled.label,
-                  builtin: null,
-                  period: 14,
-                  source: "close",
-                  luauScript: script,
-                  color: STUDY_COLORS.luau,
-                  lineWidth: 2,
-                  lineStyle: "solid",
-                  opacity: 1,
-                  showPriceLabel: true,
-                  showPriceLine: false,
-                  visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
-                },
+            [labeled.id]: {
+              period: 14,
+              source: "close",
+              color: STUDY_COLORS.luau,
+              lineWidth: 2,
+              lineStyle: "solid",
+              opacity: 1,
+              showPriceLabel: true,
+              showPriceLine: false,
+              visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
+              ...latest,
+              id: labeled.id,
+              label: customLabel ?? latest?.label ?? labeled.label,
+              builtin: null,
+              luauScript: script,
+            },
           }));
         })
         .catch((err: unknown) => {
@@ -1056,6 +1131,7 @@ export function App({ transport: providedTransport }: AppProps) {
 
   const handleSaveStudyConfig = useCallback(
     (nextCfg: IndicatorConfig) => {
+      saveLatestStudySettings(nextCfg);
       setStudyConfigs((prev) => ({ ...prev, [nextCfg.id]: nextCfg }));
       const snap = seriesSnapshotRef.current;
       const sourceSeries = extractPriceSource(snap, nextCfg.source);
@@ -1194,6 +1270,7 @@ export function App({ transport: providedTransport }: AppProps) {
   }, [transport, symbol, timeframe]);
 
   const handleResetLayout = useCallback(() => {
+    selectLayout("single");
     setLayoutMode("focus");
     setRightTab("watchlist");
     setReplayOpen(false);
@@ -1225,10 +1302,14 @@ export function App({ transport: providedTransport }: AppProps) {
     };
     window.addEventListener("keydown", onGlobalType);
     return () => window.removeEventListener("keydown", onGlobalType);
-  }, [symbolSearchOpen, settingsOpen, indicatorsOpen, editingStudyId]);
+  }, [symbolSearchOpen, settingsOpen, indicatorsOpen, editingStudyId, layoutMode, activePane]);
 
   const handleSelectSymbolWithProvider = useCallback(
     (nextSym: string, providerId: MarketProviderId) => {
+      if (layoutMode === "focus" && activePane !== 1) {
+        setComparisonSelections((prev) => ({ ...prev, [activePane]: { ...prev[activePane], symbol: nextSym } }));
+        return;
+      }
       setActiveProviderId(providerId);
       handleSymbolChange(nextSym);
       const meta = getMarketProviderMeta(providerId);
@@ -1241,7 +1322,7 @@ export function App({ transport: providedTransport }: AppProps) {
         handleDataSourceChange("paper_sim");
       }
     },
-    [handleSymbolChange, handleDataSourceChange, providerConfigs],
+    [handleSymbolChange, handleDataSourceChange, providerConfigs, layoutMode, activePane],
   );
 
   const handleToggleWatchlistSymbol = useCallback(
@@ -1594,8 +1675,9 @@ export function App({ transport: providedTransport }: AppProps) {
       className={`flex h-screen w-screen flex-col overflow-hidden bg-[var(--app-chrome-bg,#131722)] text-[#d1d4dc] ${isResizingRightDrawer ? "select-none cursor-col-resize" : ""}`}
     >
       <ChromeToolbar
-        symbol={symbol}
-        timeframe={timeframe}
+        layoutControl={<LayoutPicker value={layoutMode === "focus" ? chartLayout : "single"} onChange={selectLayout} />}
+        symbol={focusedSelection.symbol}
+        timeframe={focusedSelection.timeframe}
         bootConfig={bootConfig}
         stateRev={stateRev}
         workspaceName="DESK"
@@ -1606,13 +1688,13 @@ export function App({ transport: providedTransport }: AppProps) {
         onCloseTab={handleCloseTab}
         alertsCount={alertsCount}
         onAddAlert={() => handleRequestCreateAlert()}
-        onTakeSnapshot={() => chartHistoryActionsRef.current?.takeSnapshot?.()}
+        onTakeSnapshot={() => focusedActions?.current?.takeSnapshot?.()}
         onOpenProvenance={() => {
           setLayoutMode("focus");
           setRightTab((curr) => (curr === "provenance" ? null : "provenance"));
         }}
-        onSymbolChange={handleSymbolChange}
-        onTimeframeChange={handleTimeframeChange}
+        onSymbolChange={(next) => focusedPane === 1 ? handleSymbolChange(next) : updateFocusedSelection({ symbol: next })}
+        onTimeframeChange={(next) => focusedPane === 1 ? handleTimeframeChange(next) : updateFocusedSelection({ timeframe: next })}
         onKillSwitch={handleKillSwitch}
         onResetLayout={handleResetLayout}
         compactDensity={compactDensity}
@@ -1658,10 +1740,10 @@ export function App({ transport: providedTransport }: AppProps) {
         onToggleLayoutMode={() =>
           setLayoutMode((curr) => (curr === "focus" ? "dockview" : "focus"))
         }
-        canUndo={historyMeta.canUndo}
-        canRedo={historyMeta.canRedo}
-        onUndo={() => chartHistoryActionsRef.current?.undo()}
-        onRedo={() => chartHistoryActionsRef.current?.redo()}
+        canUndo={focusedHistory?.canUndo ?? false}
+        canRedo={focusedHistory?.canRedo ?? false}
+        onUndo={() => focusedActions?.current?.undo()}
+        onRedo={() => focusedActions?.current?.redo()}
         onExportWorkspace={handleExportWorkspaceToml}
         dataSource={dataSource}
         dataSourceConnected={dataSourceConnected}
@@ -1689,7 +1771,7 @@ export function App({ transport: providedTransport }: AppProps) {
         {layoutMode === "focus" ? (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <LeftDrawingRail
-              activeTool={activeTool}
+              activeTool={focusedPane === 1 ? activeTool : comparisonTools[focusedPane] ?? "cursor"}
               magnetEnabled={magnetEnabled !== cmdHeld}
               showFloatingBar={showFloatingBar}
               stayInDrawingMode={stayInDrawingMode}
@@ -1697,8 +1779,8 @@ export function App({ transport: providedTransport }: AppProps) {
               drawingsHidden={drawingsHidden}
               favoriteTools={favoriteTools}
               activeIconStamp={activeIconStamp}
-              drawingCount={historyMeta.count}
-              onSelectTool={setActiveTool}
+              drawingCount={focusedHistory?.count ?? 0}
+              onSelectTool={selectFocusedTool}
               onToggleMagnet={() => setMagnetEnabled((v) => !v)}
               onToggleFloatingBar={() => setShowFloatingBar((v) => !v)}
               onToggleStayInDrawingMode={() => setStayInDrawingMode((v) => !v)}
@@ -1706,16 +1788,20 @@ export function App({ transport: providedTransport }: AppProps) {
               onToggleDrawingsHidden={() => setDrawingsHidden((v) => !v)}
               onToggleFavoriteTool={handleToggleFavoriteTool}
               onSelectIconStamp={setActiveIconStamp}
-              onResetZoom={() => chartHistoryActionsRef.current?.resetZoom?.()}
-              onClearDrawings={() => chartHistoryActionsRef.current?.clear()}
+              onResetZoom={() => focusedActions?.current?.resetZoom?.()}
+              onClearDrawings={() => focusedActions?.current?.clear()}
             />
 
             <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <div
+              <div ref={setChartGridHost} className="relative grid min-h-0 flex-1 gap-px bg-[var(--app-border,#32343b)]"
+                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+              <div aria-label="Primary chart" role="region" onPointerDownCapture={(e) => { if (e.currentTarget.contains(e.target as Node)) setActivePane(1); }} onFocusCapture={(e) => { if (e.currentTarget.contains(e.target as Node)) setActivePane(1); }}
                 style={{ backgroundColor: chartSettings.canvas.backgroundColor }}
                 className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
               >
+                {rows * columns > 1 && activePane === 1 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 border-2 border-[var(--app-accent,#58667e)]" />}
                 <ChartPanel
+                keyboardActive={activePane === 1}
                 transport={transport}
                 symbol={symbol}
                 timeframe={timeframe}
@@ -1726,7 +1812,10 @@ export function App({ transport: providedTransport }: AppProps) {
                 onSelectTool={setActiveTool}
                 magnetEnabled={magnetEnabled}
                 onToggleMagnet={() => setMagnetEnabled((v) => !v)}
-                showFloatingBar={showFloatingBar}
+                showFloatingBar={showFloatingBar && chartGridHost !== null}
+                floatingBarHost={chartGridHost}
+                floatingBarTool={focusedPane === 1 ? activeTool : comparisonTools[focusedPane] ?? "cursor"}
+                onFloatingBarSelectTool={selectFocusedTool}
                 stayInDrawingMode={stayInDrawingMode}
                 drawingsLocked={drawingsLocked}
                 drawingsHidden={drawingsHidden}
@@ -1784,28 +1873,46 @@ export function App({ transport: providedTransport }: AppProps) {
               />
               </div>
 
+              {Array.from({ length: rows * columns - 1 }, (_, index) => index + 2).map((pane) =>
+                <section key={pane} aria-label={`Comparison chart ${pane}`}
+                  onFocusCapture={() => setActivePane(pane)} onPointerDownCapture={() => setActivePane(pane)}
+                  className="relative min-h-0 min-w-0 overflow-hidden">
+                  {activePane === pane && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 border-2 border-[var(--app-accent,#58667e)]" />}
+                  <ComparisonChart pane={pane} active={pane === activePane} settings={chartSettings}
+                    drawingProps={{
+                      activeTool: comparisonTools[pane] ?? "cursor",
+                      onSelectTool: (tool) => setComparisonTools((prev) => ({ ...prev, [pane]: tool })),
+                      historyActionsRef: comparisonActions[pane],
+                      onHistoryMetaChange: (meta) => setComparisonHistory((prev) => ({ ...prev, [pane]: meta })),
+                      magnetEnabled, drawingsLocked, drawingsHidden, favoriteTools, stayInDrawingMode, activeIconStamp,
+                      showFloatingBar: false,
+                    }}
+                    primarySymbol={symbol} selection={comparisonSelections[pane]} primaryTransport={transport}
+                    primarySource={dataSource} primaryReady={marketStreamReady} />
+                </section>)}
+              </div>
               {statusBarNode}
             </div>
 
             {rightTab !== null && (
               <div
-                style={{ width: `${rightDrawerWidth}px` }}
+                style={{ width: `${rightTab === "watchlist" && watchlistVariantParam === "compact" ? 296 : activeDrawerWidth}px` }}
                 className="relative flex shrink-0 flex-col border-l border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)]"
               >
                 <div
                   role="separator"
                   aria-orientation="vertical"
                   aria-label="Resize side panel"
-                  aria-valuemin={MIN_RIGHT_DRAWER_WIDTH}
+                  aria-valuemin={rightTab === "watchlist" ? MIN_WATCHLIST_WIDTH : MIN_RIGHT_DRAWER_WIDTH}
                   aria-valuemax={MAX_RIGHT_DRAWER_WIDTH}
-                  aria-valuenow={rightDrawerWidth}
+                  aria-valuenow={activeDrawerWidth}
                   tabIndex={0}
                   title="Drag to resize panel (double-click to reset)"
                   onPointerDown={handleRightResizePointerDown}
                   onPointerMove={handleRightResizePointerMove}
                   onPointerUp={handleRightResizePointerUp}
                   onPointerCancel={handleRightResizePointerUp}
-                  onDoubleClick={() => setRightDrawerWidth(DEFAULT_RIGHT_DRAWER_WIDTH)}
+                  onDoubleClick={() => rightTab === "watchlist" ? setWatchlistWidth(DEFAULT_WATCHLIST_WIDTH) : setRightDrawerWidth(DEFAULT_RIGHT_DRAWER_WIDTH)}
                   onKeyDown={handleRightResizeKeyDown}
                   className="group/resize absolute inset-y-0 -left-[3px] z-30 flex w-[6px] cursor-col-resize items-stretch justify-center focus:outline-none"
                 >
@@ -1820,6 +1927,7 @@ export function App({ transport: providedTransport }: AppProps) {
                 </div>
                 {rightTab === "watchlist" && (
                   <WatchlistPanel
+                    variant={watchlistVariant}
                     items={watchlistItems}
                     activeSymbol={symbol}
                     activeProviderId={activeProviderId}

@@ -1414,22 +1414,44 @@ export function drawVectorDrawing(
   }
 
   if (showHandles) {
-    ctx.setLineDash([]);
-    const radius = selected ? 4.5 : 2.5;
-    const handles = kind === "box_zone" && selected ? rectangleHandles(p0, p1) : pts;
-    for (const p of handles) {
-      if (p.x !== null && p.y !== null) {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = "#131722";
-        ctx.fill();
-        ctx.lineWidth = selected ? 2 : 1.5;
-        ctx.strokeStyle = selected ? "#2962ff" : color;
-        ctx.stroke();
-      }
-    }
+    drawDrawingHandles(ctx, kind, anchors, color, tickFloat, bridge, selected);
   }
 
+  ctx.restore();
+}
+
+export function drawDrawingHandles(
+  ctx: CanvasRenderingContext2D,
+  kind: PlacedDrawingKind,
+  anchors: readonly AnchorPoint[],
+  color: string,
+  tickFloat: number,
+  bridge: CoordinateBridge,
+  selected = false,
+): void {
+  const points = anchors.map((anchor) => ({
+    x: bridge.timeToX(anchor.timeSec),
+    y: bridge.priceToY(Number(anchor.priceTick) * tickFloat),
+    anchor,
+  }));
+  const handles = kind === "box_zone" && selected ? rectangleHandles(points[0], points[1]) : points;
+  ctx.save();
+  ctx.setLineDash([]);
+  for (const point of handles) {
+    if (point.x === null || point.y === null) continue;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, selected ? 4.5 : 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#131722";
+    ctx.fill();
+    if (selected) {
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#f4f4f5";
+      ctx.stroke();
+    }
+    ctx.lineWidth = selected ? 2 : 1.5;
+    ctx.strokeStyle = selected ? "#2962ff" : color;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 

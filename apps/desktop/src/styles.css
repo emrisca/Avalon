@@ -441,3 +441,16 @@ body,
 
 :root[data-theme="light"] header button:hover { background-color: #e4e4e7; color: #18181b; }
 :root[data-theme="light"] header button:focus-visible { outline-color: #52525b; }
+
+/* Watchlist comparison routes */
+[data-watchlist-variant] [data-watchlist-header] { height: 38px; padding-inline: 10px; }
+[data-watchlist-variant] [data-watchlist-columns] { padding: 5px 8px; }
+[data-watchlist-variant] [data-watchlist-row] { margin-block: 0; }
+[data-watchlist-variant] [data-watchlist-quote] { padding-block: 3px; }
+[data-watchlist-variant] [data-watchlist-detail] { padding: 9px 10px; }
+[data-watchlist-variant="compact"] :is([data-watchlist-columns], [data-watchlist-quote]) { grid-template-columns: minmax(83px, 1.4fr) minmax(60px, 1fr) minmax(54px, .9fr) minmax(48px, .8fr); }
+[data-watchlist-variant="slim"] :is([data-watchlist-columns], [data-watchlist-quote]) { grid-template-columns: minmax(92px, 1.4fr) minmax(62px, 1fr) minmax(50px, .8fr); }
+[data-watchlist-variant="slim"] :is([data-watchlist-columns], [data-watchlist-quote]) > :nth-child(3) { display: none; }
+[data-watchlist-variant="slim"] [data-watchlist-quote] { min-height: 31px; padding-block: 2px; }
+[data-watchlist-variant="slim"] [data-watchlist-quote] > span:first-child > span:last-child > span:last-child { display: none; }
+[data-watchlist-variant="slim"] [data-watchlist-detail] { padding-block: 8px; }
