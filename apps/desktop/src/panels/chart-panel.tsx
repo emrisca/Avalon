@@ -1,3 +1,4 @@
+import { futureGridOffsets } from "../render/future-grid";
 import { calculateVwap, type VwapSettings } from "../indicators/vwap-settings";
 import {
   createDefaultAlertDraft,
@@ -44,7 +45,9 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import {
+  colorWithOpacity,
   DEFAULT_CHART_SETTINGS,
+  getColorLuminance,
   SettingsCogIcon,
   UiButton,
   DEFAULT_CHART_TEMPLATES,
@@ -90,6 +93,9 @@ import {
   getDrawingToolMeta,
   hitTestDrawing,
   resizeRectangle,
+  resizePosition,
+  isTradePosition,
+  type PositionHandle,
   type RectangleHandle,
   snapPriceToCandleZone,
   snapTickToMagnet,
@@ -456,17 +462,7 @@ function toLwcLineStyle(
 }
 
 function hexToRgba(hex: string, opacity = 1): string {
-  const alpha = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
-  if (alpha === 1) return hex;
-  const cleaned = hex.replace("#", "").trim();
-  if (cleaned.length !== 6) return `rgba(31, 34, 44, ${alpha})`;
-  const r = parseInt(cleaned.slice(0, 2), 16);
-  const g = parseInt(cleaned.slice(2, 4), 16);
-  const b = parseInt(cleaned.slice(4, 6), 16);
-  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
-    return `rgba(31, 34, 44, ${alpha})`;
-  }
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return colorWithOpacity(hex, opacity);
 }
 
 export interface ChartOverlayToolbarProps {
@@ -1175,6 +1171,8 @@ function coordinateToTimeSecExt(
 }
 
 interface PrimitiveDrawContext {
+  getCanvas: () => ChartSettings["canvas"];
+  drawHistoryFade: (w: number, h: number) => void;
   getOverlayData: () => OverlayRenderData;
   getTpo: () => SessionTpo;
   getVwapFills: () => VwapFill[];
@@ -1262,6 +1260,29 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
           const volumes = this.source.getVolumes();
           const activeBarType = this.source.getBarType();
 
+          const scale = chart.timeScale();
+          const canvas = this.source.getCanvas();
+          const last = candles[candles.length - 1];
+          if (canvas.vertGridLines && last) {
+            const x = scale.timeToCoordinate(last.time);
+            if (x !== null && x < w) {
+              const spacing = bridge.barSpacing;
+              context.save();
+              context.strokeStyle = hexToRgba(canvas.vertGridColor, canvas.vertGridOpacity);
+              context.setLineDash(canvas.vertGridStyle === "dotted" ? [1, 1] : canvas.vertGridStyle === "dashed" ? [2, 2] : []);
+              context.beginPath();
+              for (const offset of futureGridOffsets(Number(last.time), this.source.getBarStepSec(), spacing, -x / spacing, (w - x) / spacing)) {
+                const px = Math.round(x + offset * spacing) + 0.5;
+                context.moveTo(px, 0);
+                context.lineTo(px, h);
+              }
+              context.stroke();
+              context.restore();
+            }
+          }
+
+          this.source.drawHistoryFade(w, h);
+
           // 0. Special Bar Type visual layers (HLC Area ribbon, Point & Figure X/O columns)
           if (activeBarType === "hlc_area" && candles.length >= 2) {
             context.save();
@@ -1336,8 +1357,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
 
           for (const fill of this.source.getVwapFills()) {
             context.save();
-            context.fillStyle = fill.color;
-            context.globalAlpha = fill.opacity;
+            context.fillStyle = hexToRgba(fill.color, fill.opacity);
             let previous: { x: number; high: number; low: number; anchor: number } | undefined;
             for (const point of fill.points) {
               const x = point ? bridge.timeToX(point.time) : null;
@@ -1546,7 +1566,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
           if (!hidden && !locked && selectedId) {
             const selected = this.source.getDrawings().find((drawing) => drawing.id === selectedId);
             if (selected && !selected.hidden && !selected.locked && isTimeframeVisible(currentTf, selected.visibility, activeBarType)) {
-              drawDrawingHandles(context, selected.kind, selected.anchors, selected.color, data.tickSizeFloat, bridge, true);
+              drawDrawingHandles(context, selected.kind, selected.anchors, selected.color, data.tickSizeFloat, bridge, true, selected);
             }
           }
           context.restore();
@@ -1554,15 +1574,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
       },
     };
 
-    const hexLuminance = (hex: string): number | null => {
-      const cleaned = hex.replace("#", "").trim();
-      if (cleaned.length !== 6) return null;
-      const r = parseInt(cleaned.slice(0, 2), 16);
-      const g = parseInt(cleaned.slice(2, 4), 16);
-      const b = parseInt(cleaned.slice(4, 6), 16);
-      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
-      return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    };
+    const hexLuminance = (hex: string): number | null => getColorLuminance(hex);
 
     const fillRightRoundedRect = (
       ctx: CanvasRenderingContext2D,
@@ -1673,7 +1685,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
                 const ly = Number(coord);
                 if (ly < 8 || ly > ph - 8) continue;
                 const lum = hexLuminance(lvl.bg);
-                context.fillStyle = lvl.bg;
+                context.fillStyle = hexToRgba(lvl.bg);
                 fillRightRoundedRect(context, 0, ly - badgeH / 2, badgeW, badgeH, 2);
                 context.fillStyle = lum !== null && lum > 0.62 ? "#131722" : "#ffffff";
                 context.fillText(formatScalePrice(lvl.price, digits), 6, ly + 0.5);
@@ -1709,7 +1721,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
                   ? "#727683"
                   : rawBg;
 
-              context.fillStyle = bg;
+              context.fillStyle = hexToRgba(bg);
               fillRightRoundedRect(context, 0, cy - halfH, badgeW, badgeH, 3);
 
               context.textAlign = "left";
@@ -1925,7 +1937,7 @@ export function ChartPanel({
   };
   const [volumeHidden, setVolumeHidden] = useState<boolean>(false);
   const [volumeSettingsOpen, setVolumeSettingsOpen] = useState(false);
-  const [volumeConfig, setVolumeConfig] = useState<IndicatorConfig>(() => {
+  const [savedVolumeConfig, setVolumeConfig] = useState<IndicatorConfig>(() => {
     const defaults: IndicatorConfig = { id: "volume", label: "Volume", period: 20, source: "close",
       color: "#2962ff", lineWidth: 2, lineStyle: "solid", opacity: 1, showPriceLabel: true,
       showPriceLine: false, visibility: DEFAULT_TIMEFRAME_VISIBILITY, volume: DEFAULT_VOLUME };
@@ -1941,6 +1953,8 @@ export function ChartPanel({
       return defaults;
     }
   });
+  const [volumePreview, setVolumePreview] = useState<IndicatorConfig | null>(null);
+  const volumeConfig = volumePreview ?? savedVolumeConfig;
   const volumeConfigRef = useRef(volumeConfig);
   volumeConfigRef.current = volumeConfig;
   const volumeRefreshRef = useRef<(() => void) | null>(null);
@@ -2148,8 +2162,9 @@ export function ChartPanel({
   tpoOptionsRef.current = { settings: tpoSettings, merges: tpoMerges };
   const tpoRef = useRef<SessionTpo | null>(null);
 
+  const [vpPreview, setVpPreview] = useState<VolumeProfileConfig | null>(null);
   const sessionVpConfigRef = useRef<VolumeProfileConfig>(sessionVpConfig);
-  sessionVpConfigRef.current = sessionVpConfig;
+  sessionVpConfigRef.current = vpPreview ?? sessionVpConfig;
 
   const drawingEngineRef = useRef<DrawingEngine | null>(null);
   if (!drawingEngineRef.current) {
@@ -2167,6 +2182,8 @@ export function ChartPanel({
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
   const [drawingVersion, setDrawingVersion] = useState(0);
+  const lastHistoryDataset = useRef("");
+  const previewDrawingRef = useRef<DrawingObject | null>(null);
   const selectedDrawingIdRef = useRef<string | null>(null);
   selectedDrawingIdRef.current = selectedDrawingId;
   const requestOverlayRedrawRef = useRef<(() => void) | null>(null);
@@ -2384,7 +2401,7 @@ export function ChartPanel({
 
   useEffect(() => {
     redrawTriggerRef.current();
-  }, [visibility, hiddenOrderflowLayers, drawingsHidden, drawingsLocked, sessionVpConfig, vwapKeyLevelsConfig, tradingSessionsConfig, tpoSettings, tpoMerges]);
+  }, [visibility, hiddenOrderflowLayers, drawingsHidden, drawingsLocked, vpPreview, sessionVpConfig, vwapKeyLevelsConfig, tradingSessionsConfig, tpoSettings, tpoMerges]);
 
   // Sync volume histogram visibility with Status line Volume checkbox
   useEffect(() => {
@@ -2460,7 +2477,7 @@ export function ChartPanel({
       leftPriceScale: {
         visible: isLeftScale,
         borderVisible: cfg.canvas.scalesLinesVisible,
-        borderColor: cfg.canvas.scalesLineColor,
+        borderColor: hexToRgba(cfg.canvas.scalesLineColor),
         minimumWidth: 82,
         autoScale,
         invertScale,
@@ -2470,7 +2487,7 @@ export function ChartPanel({
       rightPriceScale: {
         visible: !isLeftScale,
         borderVisible: cfg.canvas.scalesLinesVisible,
-        borderColor: cfg.canvas.scalesLineColor,
+        borderColor: hexToRgba(cfg.canvas.scalesLineColor),
         minimumWidth: 82,
         autoScale,
         invertScale,
@@ -2479,7 +2496,7 @@ export function ChartPanel({
       },
       timeScale: {
         borderVisible: cfg.canvas.scalesLinesVisible,
-        borderColor: cfg.canvas.scalesLineColor,
+        borderColor: hexToRgba(cfg.canvas.scalesLineColor),
         rightOffset: cfg.canvas.marginRightBars,
         timeVisible: true,
         secondsVisible: false,
@@ -2519,31 +2536,31 @@ export function ChartPanel({
           barType === "hollow_candles"
             ? "transparent"
             : cfg.symbol.bodyEnabled
-              ? cfg.symbol.bodyUpColor
+              ? hexToRgba(cfg.symbol.bodyUpColor)
               : "transparent",
-        downColor: cfg.symbol.bodyEnabled ? cfg.symbol.bodyDownColor : "transparent",
+        downColor: cfg.symbol.bodyEnabled ? hexToRgba(cfg.symbol.bodyDownColor) : "transparent",
         borderVisible: barType === "hollow_candles" ? true : cfg.symbol.borderEnabled,
-        borderUpColor: cfg.symbol.borderUpColor,
-        borderDownColor: cfg.symbol.borderDownColor,
+        borderUpColor: hexToRgba(cfg.symbol.borderUpColor),
+        borderDownColor: hexToRgba(cfg.symbol.borderDownColor),
         wickVisible:
           barType === "high_low" || barType === "renko" || barType === "line_break"
             ? false
             : cfg.symbol.wickEnabled,
-        wickUpColor: cfg.symbol.wickUpColor,
-        wickDownColor: cfg.symbol.wickDownColor,
+        wickUpColor: hexToRgba(cfg.symbol.wickUpColor),
+        wickDownColor: hexToRgba(cfg.symbol.wickDownColor),
       });
     } else if (barType === "bars") {
       (cs as ISeriesApi<"Bar">).applyOptions({
         ...commonPriceOpts,
-        upColor: cfg.symbol.bodyUpColor,
-        downColor: cfg.symbol.bodyDownColor,
+        upColor: hexToRgba(cfg.symbol.bodyUpColor),
+        downColor: hexToRgba(cfg.symbol.bodyDownColor),
       });
     } else if (barType === "line" || barType === "line_markers" || barType === "step_line" || barType === "hlc_area" || barType === "kagi") {
-      (cs as ISeriesApi<"Line">).applyOptions({ ...commonPriceOpts, color: cfg.symbol.bodyUpColor });
+      (cs as ISeriesApi<"Line">).applyOptions({ ...commonPriceOpts, color: hexToRgba(cfg.symbol.bodyUpColor) });
     } else if (barType === "area") {
-      (cs as ISeriesApi<"Area">).applyOptions({ ...commonPriceOpts, lineColor: cfg.symbol.bodyUpColor, topColor: hexToRgba(cfg.symbol.bodyUpColor, 0.3), bottomColor: hexToRgba(cfg.symbol.bodyUpColor, 0.02) });
+      (cs as ISeriesApi<"Area">).applyOptions({ ...commonPriceOpts, lineColor: hexToRgba(cfg.symbol.bodyUpColor), topColor: hexToRgba(cfg.symbol.bodyUpColor, 0.3), bottomColor: hexToRgba(cfg.symbol.bodyUpColor, 0.02) });
     } else if (barType === "baseline") {
-      (cs as ISeriesApi<"Baseline">).applyOptions({ ...commonPriceOpts, topLineColor: cfg.symbol.bodyUpColor, topFillColor1: hexToRgba(cfg.symbol.bodyUpColor, 0.28), topFillColor2: hexToRgba(cfg.symbol.bodyUpColor, 0.02), bottomLineColor: cfg.symbol.bodyDownColor, bottomFillColor1: hexToRgba(cfg.symbol.bodyDownColor, 0.02), bottomFillColor2: hexToRgba(cfg.symbol.bodyDownColor, 0.28) });
+      (cs as ISeriesApi<"Baseline">).applyOptions({ ...commonPriceOpts, topLineColor: hexToRgba(cfg.symbol.bodyUpColor), topFillColor1: hexToRgba(cfg.symbol.bodyUpColor, 0.28), topFillColor2: hexToRgba(cfg.symbol.bodyUpColor, 0.02), bottomLineColor: hexToRgba(cfg.symbol.bodyDownColor), bottomFillColor1: hexToRgba(cfg.symbol.bodyDownColor, 0.02), bottomFillColor2: hexToRgba(cfg.symbol.bodyDownColor, 0.28) });
     } else {
       cs.applyOptions(commonPriceOpts);
     }
@@ -2577,7 +2594,7 @@ export function ChartPanel({
         if (alertPrice === null) continue;
         const lineColor =
           al.status === "active"
-            ? (al.color || cfg.alerts.alertLineColor)
+            ? hexToRgba(al.color || cfg.alerts.alertLineColor)
             : "#6b7280";
         const drag = alertDragRef.current;
         const line = cs.createPriceLine({
@@ -2651,7 +2668,7 @@ export function ChartPanel({
       added.push(
         cs.createPriceLine({
           price: lastBar.close - tickFloat,
-          color: cfg.scales.bidColor,
+          color: hexToRgba(cfg.scales.bidColor),
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           lineVisible: showLine,
@@ -2660,7 +2677,7 @@ export function ChartPanel({
         }),
         cs.createPriceLine({
           price: lastBar.close + tickFloat,
-          color: cfg.scales.askColor,
+          color: hexToRgba(cfg.scales.askColor),
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           lineVisible: showLine,
@@ -2743,7 +2760,7 @@ export function ChartPanel({
     if (showVolume && !volumeHidden && volLegendRef.current && lastVolSampleRef.current) {
       const { vol, isUp } = lastVolSampleRef.current;
       volLegendRef.current.textContent = volumeConfig.precision === undefined ? formatCompactVolume(vol) : vol.toFixed(volumeConfig.precision);
-      volLegendRef.current.style.color = isUp ? volumeConfig.volume?.upColor ?? "#26a69a" : volumeConfig.volume?.downColor ?? "#ef5350";
+      volLegendRef.current.style.color = hexToRgba(isUp ? volumeConfig.volume?.upColor ?? "#26a69a" : volumeConfig.volume?.downColor ?? "#ef5350");
     }
   }, [showVolume, volumeHidden, volumeConfig, volumeActive]);
 
@@ -2835,20 +2852,20 @@ export function ChartPanel({
       leftPriceScale: {
         visible: initLeftScale,
         borderVisible: initCfg.canvas.scalesLinesVisible,
-        borderColor: initCfg.canvas.scalesLineColor,
+        borderColor: hexToRgba(initCfg.canvas.scalesLineColor),
         minimumWidth: 82,
         scaleMargins: { top: initTopMargin, bottom: initBottomMargin },
       },
       rightPriceScale: {
         visible: !initLeftScale,
         borderVisible: initCfg.canvas.scalesLinesVisible,
-        borderColor: initCfg.canvas.scalesLineColor,
+        borderColor: hexToRgba(initCfg.canvas.scalesLineColor),
         minimumWidth: 82,
         scaleMargins: { top: initTopMargin, bottom: initBottomMargin },
       },
       timeScale: {
         borderVisible: initCfg.canvas.scalesLinesVisible,
-        borderColor: initCfg.canvas.scalesLineColor,
+        borderColor: hexToRgba(initCfg.canvas.scalesLineColor),
         timeVisible: true,
         secondsVisible: false,
         rightOffset: initCfg.canvas.marginRightBars,
@@ -2879,15 +2896,15 @@ export function ChartPanel({
     if (barType === "bars") {
       candleSeries = chart.addSeries(BarSeries, {
         ...commonInitOpts,
-        upColor: initCfg.symbol.bodyUpColor,
-        downColor: initCfg.symbol.bodyDownColor,
+        upColor: hexToRgba(initCfg.symbol.bodyUpColor),
+        downColor: hexToRgba(initCfg.symbol.bodyDownColor),
         openVisible: true,
         thinBars: false,
       });
     } else if (barType === "line" || barType === "line_markers" || barType === "step_line" || barType === "hlc_area" || barType === "kagi") {
       candleSeries = chart.addSeries(LineSeries, {
         ...commonInitOpts,
-        color: initCfg.symbol.bodyUpColor,
+        color: hexToRgba(initCfg.symbol.bodyUpColor),
         lineWidth: 2,
         lineType:
           barType === "step_line" || barType === "kagi" ? LineType.WithSteps : LineType.Simple,
@@ -2897,7 +2914,7 @@ export function ChartPanel({
     } else if (barType === "area") {
       candleSeries = chart.addSeries(AreaSeries, {
         ...commonInitOpts,
-        lineColor: initCfg.symbol.bodyUpColor,
+        lineColor: hexToRgba(initCfg.symbol.bodyUpColor),
         topColor: hexToRgba(initCfg.symbol.bodyUpColor, 0.3),
         bottomColor: hexToRgba(initCfg.symbol.bodyUpColor, 0.02),
         lineWidth: 2,
@@ -2906,10 +2923,10 @@ export function ChartPanel({
       candleSeries = chart.addSeries(BaselineSeries, {
         ...commonInitOpts,
         baseValue: { type: "price", price: initSymMeta.basePrice },
-        topLineColor: initCfg.symbol.bodyUpColor,
+        topLineColor: hexToRgba(initCfg.symbol.bodyUpColor),
         topFillColor1: hexToRgba(initCfg.symbol.bodyUpColor, 0.28),
         topFillColor2: hexToRgba(initCfg.symbol.bodyUpColor, 0.02),
-        bottomLineColor: initCfg.symbol.bodyDownColor,
+        bottomLineColor: hexToRgba(initCfg.symbol.bodyDownColor),
         bottomFillColor1: hexToRgba(initCfg.symbol.bodyDownColor, 0.02),
         bottomFillColor2: hexToRgba(initCfg.symbol.bodyDownColor, 0.28),
         lineWidth: 2,
@@ -2922,14 +2939,14 @@ export function ChartPanel({
     } else {
       candleSeries = chart.addSeries(CandlestickSeries, {
         ...commonInitOpts,
-        upColor: isPnf || isHollow ? "transparent" : initCfg.symbol.bodyEnabled ? initCfg.symbol.bodyUpColor : "transparent",
-        downColor: isPnf ? "transparent" : initCfg.symbol.bodyEnabled ? initCfg.symbol.bodyDownColor : "transparent",
+        upColor: isPnf || isHollow ? "transparent" : initCfg.symbol.bodyEnabled ? hexToRgba(initCfg.symbol.bodyUpColor) : "transparent",
+        downColor: isPnf ? "transparent" : initCfg.symbol.bodyEnabled ? hexToRgba(initCfg.symbol.bodyDownColor) : "transparent",
         borderVisible: isPnf ? false : isHollow ? true : initCfg.symbol.borderEnabled,
-        borderUpColor: initCfg.symbol.borderUpColor,
-        borderDownColor: initCfg.symbol.borderDownColor,
+        borderUpColor: hexToRgba(initCfg.symbol.borderUpColor),
+        borderDownColor: hexToRgba(initCfg.symbol.borderDownColor),
         wickVisible: isPnf || hideWicks ? false : initCfg.symbol.wickEnabled,
-        wickUpColor: initCfg.symbol.wickUpColor,
-        wickDownColor: initCfg.symbol.wickDownColor,
+        wickUpColor: hexToRgba(initCfg.symbol.wickUpColor),
+        wickDownColor: hexToRgba(initCfg.symbol.wickDownColor),
       });
     }
     candleSeriesRef.current = candleSeries;
@@ -3025,7 +3042,7 @@ export function ChartPanel({
         lastVolSampleRef.current = { vol, isUp };
         if (volLegendRef.current) {
           volLegendRef.current.textContent = cfg.precision === undefined ? formatCompactVolume(vol) : vol.toFixed(cfg.precision);
-          volLegendRef.current.style.color = isUp ? cfg.volume?.upColor ?? "#26a69a" : cfg.volume?.downColor ?? "#ef5350";
+          volLegendRef.current.style.color = hexToRgba(isUp ? cfg.volume?.upColor ?? "#26a69a" : cfg.volume?.downColor ?? "#ef5350");
         }
       } else if (volLegendRef.current) {
         volLegendRef.current.textContent = "—";
@@ -3082,7 +3099,7 @@ export function ChartPanel({
           bars.map((b) => ({
             time: b.time,
             value: b.close,
-            color: b.close >= b.open ? cfg.symbol.bodyUpColor : cfg.symbol.bodyDownColor,
+            color: hexToRgba(b.close >= b.open ? cfg.symbol.bodyUpColor : cfg.symbol.bodyDownColor),
           })),
         );
       } else if (barType === "kagi") {
@@ -3199,6 +3216,12 @@ export function ChartPanel({
       }).catch(() => {});
     }
 
+    let fade: { canvas: HTMLCanvasElement; times: Set<number>; animation?: Animation } | null = null;
+    const clearHistoryFade = () => {
+      fade?.animation?.cancel();
+      fade?.canvas.remove();
+      fade = null;
+    };
     const primitive = new OrderflowAndDrawingsPrimitive(overlay, {
       getOverlayData: (): OverlayRenderData => ({
         tickSizeFloat: tickFloat,
@@ -3210,17 +3233,68 @@ export function ChartPanel({
       getTpo: () => tpo,
       getVwapFills: () => vwapFillsRef.current,
       getTpoSettings: () => tpoOptionsRef.current,
-      getDrawings: (): readonly DrawingObject[] => drawingEngineRef.current!.list(symbol),
+      getCanvas: () => chartSettingsRef.current.canvas,
+      drawHistoryFade: (w, h) => {
+        if (!fade) return;
+        const { canvas, times } = fade;
+        const scale = chart.timeScale();
+        const range = scale.getVisibleLogicalRange();
+        if (!range) return;
+        const dpr = window.devicePixelRatio || 1;
+        if (canvas.width !== Math.round(w * dpr)) canvas.width = Math.round(w * dpr);
+        if (canvas.height !== Math.round(h * dpr)) canvas.height = Math.round(h * dpr);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        canvas.style.left = chart.priceScale("left").width() + "px";
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { clearHistoryFade(); return; }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const cfg = chartSettingsRef.current.canvas;
+        ctx.fillStyle = hexToRgba(cfg.backgroundColor, cfg.backgroundOpacity);
+        if (cfg.backgroundType === "gradient") {
+          const gradient = ctx.createLinearGradient(0, 0, 0, h);
+          gradient.addColorStop(0, hexToRgba(cfg.backgroundColor, cfg.backgroundOpacity));
+          gradient.addColorStop(1, hexToRgba(cfg.backgroundColorBottom, cfg.backgroundOpacityBottom));
+          ctx.fillStyle = gradient;
+        }
+        ctx.beginPath();
+        const width = Math.max(1, scale.options().barSpacing);
+        for (let i = Math.max(0, Math.floor(range.from)); i <= Math.min(activeCandles.length - 1, Math.ceil(range.to)); i++) {
+          const bar = candleSeries.dataByIndex(i) as CandlestickData | null;
+          if (!bar || !times.has(Number(bar.time)) || !Number.isFinite(bar.high)) continue;
+          const x = scale.logicalToCoordinate(i as Logical);
+          const high = candleSeries.priceToCoordinate(bar.high), low = candleSeries.priceToCoordinate(bar.low);
+          const open = candleSeries.priceToCoordinate(bar.open), close = candleSeries.priceToCoordinate(bar.close);
+          if (x === null || high === null || low === null || open === null || close === null) continue;
+          ctx.rect(x - 1, Math.min(high, low) - 1, 2, Math.abs(low - high) + 2);
+          ctx.rect(x - width / 2, Math.min(open, close) - 1, width, Math.abs(close - open) + 2);
+        }
+        ctx.fill();
+        if (!fade.animation) {
+          // Let the compositor animate opacity without repainting indicators on every frame.
+          const animation = canvas.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" });
+          fade.animation = animation;
+          animation.onfinish = () => { if (fade?.canvas === canvas) clearHistoryFade(); };
+        }
+      },
+      getDrawings: () => {
+        const drawings = drawingEngineRef.current!.list(symbol);
+        const preview = previewDrawingRef.current;
+        return preview ? drawings.map(d => d.id === preview.id ? preview : d) : drawings;
+      },
       getDrawingsHidden: () => drawingsHiddenRef.current,
       getDrawingsLocked: () => drawingsLockedRef.current,
       getSelectedDrawingId: () => selectedDrawingIdRef.current,
       getTimeframe: () => timeframe,
-      getDraftPreview: () => ({
-        tool: activeToolRef.current,
-        anchors: draftAnchors,
-        hover: hoverAnchor,
-        settings: draftSettings,
-      }),
+      getDraftPreview: () => {
+        const tool = activeToolRef.current;
+        if (isTradePosition(tool) && hoverAnchor && draftAnchors.length) {
+          const placed = positionPlacement(tool as PlacedDrawingKind, [...draftAnchors, hoverAnchor]);
+          return { tool: placed.kind, anchors: placed.anchors, hover: null, settings: placed.settings ?? null };
+        }
+        return { tool, anchors: draftAnchors, hover: hoverAnchor, settings: draftSettings };
+      },
       getRulerPreview: () => (rulerStart && rulerEnd ? { start: rulerStart, end: rulerEnd } : null),
       getZoomBox: () => zoomBox,
       getTickSizeE9: () => tickSizeE9,
@@ -3239,8 +3313,8 @@ export function ChartPanel({
         return {
           showIntegratedCountdown:
             s.scales.countdownToBarClose && s.scales.symbolPriceLabel !== "hidden",
-          upColor: s.symbol.bodyUpColor,
-          downColor: s.symbol.bodyDownColor,
+          upColor: hexToRgba(s.symbol.bodyUpColor),
+          downColor: hexToRgba(s.symbol.bodyDownColor),
         };
       },
       getDrawingCrosshair: () => {
@@ -3264,6 +3338,22 @@ export function ChartPanel({
     const historyLimit = 12_000;
     const barSecStep = Math.max(60, timeframeToSeconds(timeframe));
 
+    const fadeHistory = (times: number[]) => {
+      if (!times.length || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+      clearHistoryFade();
+      if (candleSeries.seriesType() !== "Candlestick" && candleSeries.seriesType() !== "Bar") return;
+      const canvas = document.createElement("canvas");
+      canvas.setAttribute("aria-hidden", "true");
+      canvas.style.cssText = "position:absolute;top:0;pointer-events:none";
+      chart.chartElement().appendChild(canvas);
+      fade = { times: new Set(times), canvas };
+      primitive.requestUpdate();
+    };
+
+    const dataset = JSON.stringify([symbol, timeframe, dataSource]);
+    if (lastHistoryDataset.current !== dataset) fadeHistory(activeCandles.map(bar => Number(bar.time)));
+    lastHistoryDataset.current = dataset;
+
     const prependOlderBars = (
       olderCandles: CandlestickData<UTCTimestamp>[],
       olderVolumes: HistogramData<UTCTimestamp>[],
@@ -3282,6 +3372,7 @@ export function ChartPanel({
           tpo.add(Number(bar.time), bar.low, bar.high);
         }
       }
+      fadeHistory(keepIdx.map(i => Number(olderCandles[i].time)));
       hasPagedHistory = true;
       const prevRange = chart.timeScale().getVisibleLogicalRange();
       activeCandles = [...keepIdx.map((i) => olderCandles[i]), ...activeCandles];
@@ -3545,6 +3636,8 @@ export function ChartPanel({
       })
         .then((bars) => {
           if (!bars || bars.length < 2 || backfillAbort.signal.aborted) return;
+          const existingTimes = new Set(activeCandles.map(bar => Number(bar.time)));
+          fadeHistory(bars.map(bar => Number(bar.time)).filter(time => !existingTimes.has(time)));
           activeCandles = bars.map((c) => ({
             time: c.time as UTCTimestamp,
             open: c.open,
@@ -3998,7 +4091,7 @@ export function ChartPanel({
       modifiers?: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; tool?: string; originAnchor?: AnchorPoint },
     ): AnchorPoint | null => {
       const rect = el.getBoundingClientRect();
-      let x = clientX - rect.left;
+      let x = clientX - rect.left - chart.priceScale("left").width();
       let y = clientY - rect.top;
 
       // Shift constrains line/ray/channel tools to crisp 0° / 45° / 90° angles
@@ -4063,8 +4156,23 @@ export function ChartPanel({
       return { timeSec, priceTick };
     };
 
+    let positionPress: { x: number; y: number; stop: boolean } | null = null;
+    let positionDefaults: Partial<Record<"long_position" | "short_position", ReturnType<typeof getInitialDrawingSettings>>> = {};
+    function positionPlacement(tool: PlacedDrawingKind, points: AnchorPoint[]) {
+      if (!isTradePosition(tool) || points.length < 2) return { kind: tool, anchors: points, settings: undefined };
+      const [entry, end, stop] = points;
+      const kind = end.priceTick < entry.priceTick ? "short_position" as const : "long_position" as const;
+      const anchors = [entry, end];
+      const settings = positionDefaults[kind] ??= getInitialDrawingSettings(kind);
+      if (!stop) return { kind, anchors, settings };
+      const adjusted = resizePosition({ ...settings, kind, anchors, id: "", symbol }, { side: "stop", timeAnchor: 1 },
+        { ...stop, timeSec: end.timeSec });
+      return { kind: adjusted.kind, anchors: adjusted.anchors, settings: { ...settings, position: adjusted.position, rrRatio: adjusted.rrRatio } };
+    }
+
     const finishDrawing = (toolKind: PlacedDrawingKind, anchors: AnchorPoint[], label?: string) => {
-      const created = drawingEngineRef.current!.add(toolKind, symbol, anchors, undefined, label);
+      const placed = positionPlacement(toolKind, anchors);
+      const created = drawingEngineRef.current!.add(placed.kind, symbol, placed.anchors, undefined, label, placed.settings);
       setSelectedDrawingId(created.id);
       setDrawingVersion((v) => v + 1);
       draftAnchors = [];
@@ -4081,7 +4189,7 @@ export function ChartPanel({
     const onPointerDown = (ev: PointerEvent) => {
       if (ev.button !== 0) return;
       const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
+      const px = ev.clientX - rect.left - chart.priceScale("left").width();
       const py = ev.clientY - rect.top;
       if (rulerPinned && activeToolRef.current === "cursor" && !ev.shiftKey) {
         rulerStart = null;
@@ -4149,6 +4257,7 @@ export function ChartPanel({
 
       const meta = getDrawingToolMeta(tool);
       if (draftAnchors.length === 0) {
+        positionDefaults = {};
         draftSettings = getInitialDrawingSettings(tool as PlacedDrawingKind);
       }
       if (meta.interaction === "freehand") {
@@ -4172,6 +4281,13 @@ export function ChartPanel({
         return;
       }
 
+      if (isTradePosition(tool)) {
+        positionPress = { x: ev.clientX, y: ev.clientY, stop: draftAnchors.length === 2 };
+        if (positionPress.stop) {
+          hoverAnchor = anchor;
+          return;
+        }
+      }
       draftAnchors.push(anchor);
       if (draftAnchors.length >= meta.requiredAnchors) {
         if (meta.interaction === "text") {
@@ -4199,7 +4315,7 @@ export function ChartPanel({
 
     const onPointerMove = (ev: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
+      const px = ev.clientX - rect.left - chart.priceScale("left").width();
       const py = ev.clientY - rect.top;
 
       // Keep living NESW dotted crosshair lines active whenever pointerSurface is handling hover
@@ -4285,6 +4401,21 @@ export function ChartPanel({
     };
 
     const onPointerUp = (ev: PointerEvent) => {
+      const tool = activeToolRef.current;
+      if (positionPress && isTradePosition(tool)) {
+        const moved = Math.hypot(ev.clientX - positionPress.x, ev.clientY - positionPress.y) > 6;
+        const thirdClick = positionPress.stop;
+        positionPress = null;
+        if (thirdClick || moved) {
+          const point = toAnchorFromPointer(ev.clientX, ev.clientY, { ctrlKey: ev.ctrlKey, metaKey: ev.metaKey });
+          if (point && (thirdClick || draftAnchors.length === 2)) finishDrawing(tool, [...draftAnchors, point]);
+          else if (point) draftAnchors.push(point);
+          hoverAnchor = null;
+          pendingPrimitiveDirty = true;
+          scheduleFlush();
+        }
+        return;
+      }
       if (zoomBox) {
         const x1 = Math.min(zoomBox.x1, zoomBox.x2);
         const x2 = Math.max(zoomBox.x1, zoomBox.x2);
@@ -4454,7 +4585,7 @@ export function ChartPanel({
       }
       if (lastDrawingPointerClient && !zoomBox) {
         const rect = el.getBoundingClientRect();
-        let cx = lastDrawingPointerClient.clientX - rect.left;
+        let cx = lastDrawingPointerClient.clientX - rect.left - chart.priceScale("left").width();
         let cy = lastDrawingPointerClient.clientY - rect.top;
         if (magnetRef.current) {
           const snapped = toAnchorFromPointer(
@@ -4494,6 +4625,8 @@ export function ChartPanel({
       drawingId: string;
       hitKind: "anchor" | "body";
       anchorIndex: number;
+      positionHandle?: PositionHandle;
+      original: DrawingObject;
       rectangleHandle?: RectangleHandle;
       startAnchor: AnchorPoint;
       origAnchors: AnchorPoint[];
@@ -4511,7 +4644,7 @@ export function ChartPanel({
       if (ev.button !== 0) return;
       if (activeToolRef.current !== "cursor" || shiftPressedRef.current) return;
       const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
+      const px = ev.clientX - rect.left - chart.priceScale("left").width();
       const py = ev.clientY - rect.top;
       const visibleDrawings = getVisibleDrawingsForHit();
       const selected = visibleDrawings.find((drawing) => drawing.id === selectedDrawingIdRef.current);
@@ -4542,6 +4675,8 @@ export function ChartPanel({
         drawingId: hit.drawing.id,
         hitKind: hit.hitKind,
         anchorIndex: hit.anchorIndex,
+        positionHandle: hit.positionHandle,
+        original: hit.drawing,
         rectangleHandle: hit.rectangleHandle,
         startAnchor,
         origAnchors: hit.drawing.anchors.map((a) => ({ ...a })),
@@ -4555,6 +4690,12 @@ export function ChartPanel({
       if (!cur) return;
       ev.preventDefault();
       let nextAnchors: AnchorPoint[];
+      if (dragState.positionHandle) {
+        previewDrawingRef.current = { ...dragState.original, ...resizePosition(dragState.original, dragState.positionHandle, cur) };
+        dragState.moved = true;
+        primitive.requestUpdate();
+        return;
+      }
       if (dragState.rectangleHandle) {
         nextAnchors = resizeRectangle(dragState.origAnchors, dragState.rectangleHandle, cur);
       } else if (dragState.hitKind === "anchor" && dragState.anchorIndex >= 0) {
@@ -4581,17 +4722,29 @@ export function ChartPanel({
       if (done.moved) {
         const current = drawingEngineRef.current!.getById(done.drawingId);
         if (current) {
-          drawingEngineRef.current!.commitMove(done.drawingId, done.origAnchors, current.anchors);
+          if (done.positionHandle && previewDrawingRef.current) {
+            const { kind, anchors, position, rrRatio } = previewDrawingRef.current;
+            drawingEngineRef.current!.update(done.drawingId, { kind, anchors, position, rrRatio });
+            previewDrawingRef.current = null;
+          } else drawingEngineRef.current!.commitMove(done.drawingId, done.origAnchors, current.anchors);
           syncHistoryMeta();
           setDrawingVersion((v) => v + 1);
         }
       }
     };
 
+    const cancelDrag = () => {
+      if (!dragState) return;
+      if (!dragState.positionHandle) drawingEngineRef.current!.setAnchorsSilent(dragState.drawingId, dragState.origAnchors);
+      dragState = null;
+      previewDrawingRef.current = null;
+      primitive.requestUpdate();
+    };
+
     const onHostDoubleClickCapture = (ev: MouseEvent) => {
       if (activeToolRef.current !== "cursor") return;
       const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left;
+      const px = ev.clientX - rect.left - chart.priceScale("left").width();
       const py = ev.clientY - rect.top;
       const hit = hitTestDrawing(getVisibleDrawingsForHit(), px, py, toPixel, rect.width, rect.height);
       if (hit) {
@@ -4631,6 +4784,7 @@ export function ChartPanel({
     el.addEventListener("dblclick", onHostDoubleClickCapture, { capture: true });
     window.addEventListener("pointermove", onHostPointerMoveWindow);
     window.addEventListener("pointerup", onHostPointerUpWindow);
+    window.addEventListener("pointercancel", cancelDrag);
     window.addEventListener("keydown", onDeleteSelectedKey);
 
     const onPointerLeave = () => {
@@ -4664,6 +4818,7 @@ export function ChartPanel({
     scheduleFlush();
 
     return () => {
+      clearHistoryFade();
       backfillAbort.abort();
       unsub();
       ro.disconnect();
@@ -4674,6 +4829,8 @@ export function ChartPanel({
       el.removeEventListener("dblclick", onHostDoubleClickCapture, { capture: true });
       window.removeEventListener("pointermove", onHostPointerMoveWindow);
       window.removeEventListener("pointerup", onHostPointerUpWindow);
+      window.removeEventListener("pointercancel", cancelDrag);
+      previewDrawingRef.current = null;
       window.removeEventListener("keydown", onDeleteSelectedKey);
       pointerSurface.removeEventListener("pointerdown", onPointerDown);
       pointerSurface.removeEventListener("pointermove", onPointerMove);
@@ -4738,9 +4895,10 @@ export function ChartPanel({
       const isOverlay = st.overlay !== false;
       let series = map.get(st.id);
       if (!series) {
+        const resolvedStudyColor = hexWithOpacity(st.color, st.opacity ?? 1);
         if (isOverlay) {
           series = chart.addSeries(LineSeries, {
-            color: st.color,
+            color: resolvedStudyColor,
             lineWidth: 2,
             priceLineVisible: false,
             lastValueVisible: true,
@@ -4751,7 +4909,7 @@ export function ChartPanel({
           const pane = chart.addPane();
           pane.setStretchFactor(0.28);
           series = pane.addSeries(LineSeries, {
-            color: st.color,
+            color: resolvedStudyColor,
             lineWidth: 2,
             priceLineVisible: false,
             lastValueVisible: true,
@@ -4807,7 +4965,7 @@ export function ChartPanel({
               bandSeries.set(key, line);
             }
             const style = band[`${direction}Style`];
-            line.applyOptions({ priceScaleId: scale, color: band[`${direction}Color`], lineWidth: 1,
+            line.applyOptions({ priceScaleId: scale, color: hexToRgba(band[`${direction}Color`]), lineWidth: 1,
               lineStyle: style === "dashed" ? LineStyle.Dashed : style === "dotted" ? LineStyle.Dotted : LineStyle.Solid });
             line.setData(vwapValues.map((point, i) => point ? {
               time: plotTimes[i], value: point.value + point.distance * band.multiplier * (direction === "upper" ? 1 : -1),
@@ -5444,7 +5602,7 @@ export function ChartPanel({
           }
         />
 
-        <IndicatorSettingsDialog open={volumeSettingsOpen} onOpenChange={setVolumeSettingsOpen} config={volumeConfig}
+        <IndicatorSettingsDialog open={volumeSettingsOpen} onOpenChange={open => { setVolumeSettingsOpen(open); if (!open) setVolumePreview(null); }} config={savedVolumeConfig} onPreview={setVolumePreview}
           onSave={(next) => {
             setVolumeConfig(next);
             try { localStorage.setItem("allegedly.volume.settings", JSON.stringify(next)); } catch { /* Storage can be unavailable. */ }
@@ -5691,7 +5849,7 @@ export function ChartPanel({
                 formatAlertConditionSummary(al.symbol, al.conditions, digits);
               const accent =
                 al.status === "active"
-                  ? (al.color || effectiveSettings.alerts.alertLineColor)
+                  ? hexToRgba(al.color || effectiveSettings.alerts.alertLineColor)
                   : "#787b86";
               return (
                 <div
@@ -5893,7 +6051,11 @@ export function ChartPanel({
           tickSizeE9={tickSizeE9}
           decimals={symMeta.decimals}
           barTimes={drawingSettingsOpen ? latestCandlesRef.current.map((c) => Number(c.time)) : undefined}
-          onOpenChange={setDrawingSettingsOpen}
+          onOpenChange={open => {
+            setDrawingSettingsOpen(open);
+            if (!open) { previewDrawingRef.current = null; requestOverlayRedrawRef.current?.(); }
+          }}
+          onPreview={drawing => { previewDrawingRef.current = drawing; requestOverlayRedrawRef.current?.(); }}
           onSave={(id, patch) => {
             drawingEngineRef.current!.update(id, patch);
             syncHistoryMeta();
@@ -5906,7 +6068,8 @@ export function ChartPanel({
           open={vpSettingsOpen}
           title="Session Volume Profile (VRVP)"
           config={sessionVpConfig}
-          onOpenChange={setVpSettingsOpen}
+          onOpenChange={open => { setVpSettingsOpen(open); if (!open) setVpPreview(null); }}
+          onPreview={setVpPreview}
           onSave={(nextCfg) => {
             setSessionVpConfig(nextCfg);
             try { localStorage.setItem("allegedly.session-vp.settings", JSON.stringify(nextCfg)); } catch { /* Storage may be unavailable. */ }

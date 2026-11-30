@@ -1,5 +1,5 @@
 import type { TimeframeVisibility } from "../components/indicator-settings-dialog";
-import { DEFAULT_POSITION_SETTINGS, loadPositionTemplate, resolvePositionStatsFields, type PositionSettings } from "./position-settings";
+import { DEFAULT_POSITION_SETTINGS, positionDistances, loadPositionTemplate, resolvePositionStatsFields, type PositionSettings } from "./position-settings";
 import {
   cloneVpConfig,
   DEFAULT_VOLUME_PROFILE_CONFIG,
@@ -216,10 +216,70 @@ export function resizeRectangle(
   }));
 }
 
+export type PositionSide = "target" | "entry" | "stop";
+export interface PositionHandle {
+  side: PositionSide;
+  timeAnchor: 0 | 1;
+}
+
+export function isTradePosition(kind: DrawingToolKind) {
+  return kind === "long_position" || kind === "short_position";
+}
+
+export function positionHandles(
+  kind: PlacedDrawingKind, anchors: readonly AnchorPoint[],
+  settings?: Partial<DrawingObject>,
+) {
+  if (!isTradePosition(kind) || anchors.length < 2) return [];
+  const [entry, end] = anchors;
+  const { targetTicks, stopTicks } = positionDistances(entry.priceTick, end.priceTick, settings?.position, settings?.rrRatio);
+  const direction = kind === "short_position" ? -1n : 1n;
+  const levels = { entry: entry.priceTick, target: entry.priceTick + direction * targetTicks, stop: entry.priceTick - direction * stopTicks };
+  return (["target", "entry", "stop"] as const).flatMap(side =>
+    ([0, 1] as const).map(timeAnchor => ({
+      side, timeAnchor, timeSec: anchors[timeAnchor].timeSec, priceTick: levels[side],
+    })));
+}
+
+export function resizePosition(drawing: DrawingObject, handle: PositionHandle, next: AnchorPoint) {
+  const [first, end] = drawing.anchors;
+  const distances = positionDistances(first.priceTick, end.priceTick, drawing.position, drawing.rrRatio);
+  let { targetTicks, stopTicks } = distances;
+  let direction = drawing.kind === "short_position" ? -1n : 1n;
+  const delta = next.priceTick - first.priceTick;
+  if (handle.side !== "entry") {
+    const magnitude = delta === 0n ? 1n : delta < 0n ? -delta : delta;
+    if (delta !== 0n) direction = (delta < 0n ? -1n : 1n) * (handle.side === "stop" ? -1n : 1n);
+    if (handle.side === "stop") stopTicks = magnitude;
+    else targetTicks = magnitude;
+  }
+  let entry = first.priceTick;
+  if (handle.side === "entry" && targetTicks + stopTicks >= 2n) {
+    const target = entry + direction * targetTicks;
+    const stop = entry - direction * stopTicks;
+    const low = (target < stop ? target : stop) + 1n;
+    const high = (target > stop ? target : stop) - 1n;
+    entry = next.priceTick < low ? low : next.priceTick > high ? high : next.priceTick;
+    targetTicks = direction * (target - entry);
+    stopTicks = direction * (entry - stop);
+  }
+  const kind: PlacedDrawingKind = direction < 0n ? "short_position" : "long_position";
+  return {
+    kind,
+    anchors: [
+      { timeSec: handle.timeAnchor === 0 ? next.timeSec : first.timeSec, priceTick: entry },
+      { timeSec: handle.timeAnchor === 1 ? next.timeSec : end.timeSec, priceTick: entry + direction * targetTicks },
+    ],
+    rrRatio: Number((targetTicks * 100n + stopTicks / 2n) / stopTicks) / 100,
+    position: { ...DEFAULT_POSITION_SETTINGS, ...drawing.position, stopTicks: String(stopTicks) },
+  };
+}
+
 export interface DrawingHitResult {
   drawing: DrawingObject;
   hitKind: "anchor" | "body";
   anchorIndex: number;
+  positionHandle?: PositionHandle;
   rectangleHandle?: RectangleHandle;
 }
 
@@ -254,7 +314,6 @@ export const DEFAULT_FAVORITE_TOOLS: readonly PlacedDrawingKind[] = [
   "horizontal_ray",
   "fixed_range_vp",
   "fib_retracement",
-  "short_position",
   "long_position",
   "anchored_vwap",
   "brush",
@@ -360,7 +419,7 @@ export const DRAWING_TOOL_META: ReadonlyArray<DrawingToolMeta> = [
   { kind: "sine_line", label: "Sine line", shortLabel: "Sine", slot: "patterns", section: "CYCLES", requiredAnchors: 2, interaction: "points", defaultColor: "#34d399" },
 
   // FORECASTING, VOLUME-BASED & MEASURERS
-  { kind: "long_position", label: "Long position", shortLabel: "Long", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#26a69a" },
+  { kind: "long_position", label: "Position", shortLabel: "Position", slot: "forecast", section: "FORECASTING", requiredAnchors: 3, interaction: "points", defaultColor: "#26a69a" },
   { kind: "short_position", label: "Short position", shortLabel: "Short", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#ef5350" },
   { kind: "position_forecast", label: "Position forecast", shortLabel: "Forecast", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#38bdf8" },
   { kind: "bars_pattern", label: "Bars pattern", shortLabel: "Bars Pat", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#818cf8" },
@@ -441,7 +500,7 @@ export function loadStoredFavorites(): PlacedDrawingKind[] {
     const filtered = parsed.filter(
       (k): k is PlacedDrawingKind => typeof k === "string" && valid.has(k as PlacedDrawingKind),
     );
-    return filtered;
+    return [...new Set(filtered.map(k => k === "short_position" ? "long_position" : k))];
   } catch {
     return [...DEFAULT_FAVORITE_TOOLS];
   }
@@ -693,8 +752,19 @@ function cloneDrawing(d: DrawingObject): DrawingObject {
   return {
     ...d,
     anchors: d.anchors.map((a) => ({ ...a })),
-    visibility: d.visibility ? { ...d.visibility } : undefined,
-    position: d.position ? { ...d.position } : undefined,
+    visibility: d.visibility
+      ? {
+          ...d.visibility,
+          limits: d.visibility.limits ? { ...d.visibility.limits } : undefined,
+        }
+      : undefined,
+    position: d.position
+      ? {
+          ...d.position,
+          statsFields: resolvePositionStatsFields(d.position),
+        }
+      : undefined,
+    vpConfig: d.vpConfig ? cloneVpConfig(d.vpConfig) : undefined,
   };
 }
 
@@ -726,10 +796,12 @@ export class DrawingEngine {
     anchors: AnchorPoint[],
     color?: string,
     label?: string,
+    placement?: Pick<DrawingObject, "position" | "rrRatio">,
   ): DrawingObject {
     const settings = getInitialDrawingSettings(kind);
     const drawing: DrawingObject = {
       ...settings,
+      ...placement,
       id: `drw-${++this.idCounter}`,
       kind,
       symbol,
@@ -777,7 +849,7 @@ export class DrawingEngine {
 
   public update(
     id: string,
-    patch: Partial<Omit<DrawingObject, "id" | "kind" | "symbol">>,
+    patch: Partial<Omit<DrawingObject, "id" | "symbol">>,
   ): DrawingObject | null {
     const idx = this.drawings.findIndex((d) => d.id === id);
     if (idx === -1) return null;
@@ -1150,6 +1222,24 @@ export function hitTestDrawing(
     const d = drawings[i];
     const pts = d.anchors.map(toPixel);
 
+    if (isTradePosition(d.kind)) {
+      const handles = positionHandles(d.kind, d.anchors, d).map(h => ({ ...h, ...toPixel(h) }));
+      let nearest: PositionHandle | undefined;
+      let distance = ANCHOR_TOL;
+      for (const h of handles) {
+        if (h.x === null || h.y === null) continue;
+        const dist = Math.hypot(px - h.x, py - h.y);
+        if (dist <= distance) { nearest = h; distance = dist; }
+      }
+      if (nearest) return { drawing: d, hitKind: "anchor", anchorIndex: -1, positionHandle: nearest };
+      const xs = handles.flatMap(h => h.x === null ? [] : [h.x]);
+      const ys = handles.flatMap(h => h.y === null ? [] : [h.y]);
+      if (px >= Math.min(...xs) - BODY_TOL && px <= Math.max(...xs) + BODY_TOL &&
+          py >= Math.min(...ys) - BODY_TOL && py <= Math.max(...ys) + BODY_TOL)
+        return { drawing: d, hitKind: "body", anchorIndex: -1 };
+      continue;
+    }
+
     if (d.kind === "box_zone") {
       let best: RectangleHandle | undefined;
       let distance = ANCHOR_TOL;
@@ -1257,8 +1347,6 @@ export function hitTestDrawing(
       (d.kind === "box_zone" ||
         d.kind === "fib_retracement" ||
         d.kind === "fib_extension" ||
-        d.kind === "long_position" ||
-        d.kind === "short_position" ||
         d.kind === "price_range" ||
         d.kind === "date_range" ||
         d.kind === "date_price_range" ||

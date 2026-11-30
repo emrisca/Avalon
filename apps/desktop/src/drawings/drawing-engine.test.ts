@@ -7,6 +7,8 @@ import {
   hitTestDrawing,
   rectangleHandles,
   resizeRectangle,
+  resizePosition,
+  positionHandles,
   computeRulerMetrics,
   snapPriceToCandleZone,
   snapTickToCandleZone,
@@ -192,7 +194,7 @@ describe("Clean-room Drawing Engine (E06 / SV-17)", () => {
     expect(metrics.isNegative).toBe(true);
   });
 
-  it("exposes all 7 categorized sidebar slots, 12 default favorites, and TOML round-trip for new tools", () => {
+  it("exposes all 7 categorized sidebar slots, 11 default favorites, and TOML round-trip for new tools", () => {
     expect(DRAWING_SLOTS).toHaveLength(7);
     expect(DEFAULT_FAVORITE_TOOLS).toEqual([
       "box_zone",
@@ -201,7 +203,6 @@ describe("Clean-room Drawing Engine (E06 / SV-17)", () => {
       "horizontal_ray",
       "fixed_range_vp",
       "fib_retracement",
-      "short_position",
       "long_position",
       "anchored_vwap",
       "brush",
@@ -329,4 +330,32 @@ it("resizes all rectangle handles while preserving the opposite sides", () => {
       });
     }
   }
+});
+
+it("edits a legacy short position through all six projected handles using exact ticks", () => {
+  const engine = new DrawingEngine();
+  const entry = 9_007_199_254_740_993n;
+  const drawing = engine.add("short_position", "ES", [
+    { timeSec: 10, priceTick: entry }, { timeSec: 20, priceTick: entry + 20n },
+  ]);
+  const handles = positionHandles(drawing.kind, drawing.anchors, drawing);
+  expect(handles).toHaveLength(6);
+  for (const h of handles) {
+    const project = (a: typeof drawing.anchors[number]) => ({ x: a.timeSec * 10, y: Number(a.priceTick - entry) * 2 });
+    const { x, y } = project(h);
+    expect(hitTestDrawing([drawing], x, y, project, 300, 200)?.positionHandle).toMatchObject(h);
+  }
+  const flip = resizePosition(drawing, { side: "stop", timeAnchor: 0 }, { timeSec: 8, priceTick: entry - 5n });
+  expect(flip).toMatchObject({ kind: "long_position", rrRatio: 4, position: { stopTicks: "5" } });
+  expect(flip.anchors[1].priceTick).toBe(entry + 20n);
+  engine.update(drawing.id, flip);
+  expect(engine.undo()).toBe(true);
+  expect(engine.getById(drawing.id)).toEqual(drawing);
+  expect(engine.redo()).toBe(true);
+  const reloaded = new DrawingEngine();
+  reloaded.loadFromAtAnalysisToml(engine.toAtAnalysisToml());
+  expect(reloaded.list("ES")[0]).toMatchObject(flip);
+  const moveEntry = resizePosition({ ...drawing, ...flip }, { side: "entry", timeAnchor: 1 }, { timeSec: 25, priceTick: entry + 5n });
+  expect(moveEntry.position.stopTicks).toBe("10");
+  expect(moveEntry.anchors[1].priceTick).toBe(entry + 20n);
 });

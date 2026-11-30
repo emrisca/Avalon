@@ -465,7 +465,7 @@ export function LeftDrawingRail({
           ) : (
             openSlotDef.sections.map((sectionName, sIdx) => {
               const toolsInSection = DRAWING_TOOL_META.filter(
-                (t) => t.slot === openSlotDef.id && t.section === sectionName,
+                (t) => t.kind !== "short_position" && t.slot === openSlotDef.id && t.section === sectionName,
               );
               if (toolsInSection.length === 0) return null;
               return (

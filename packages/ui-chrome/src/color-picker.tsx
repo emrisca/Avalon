@@ -47,6 +47,84 @@ type RecentListener = () => void;
 const recentListeners = new Set<RecentListener>();
 let cachedRecentColors: string[] | null = null;
 
+function clampOpacity(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+}
+
+function roundOpacity(value: number): number {
+  return Math.round(clampOpacity(value) * 100) / 100;
+}
+
+export function parseColorWithOpacity(
+  input: string,
+): { hex6: string; opacity: number } | null {
+  const trimmed = input.trim();
+  const raw = trimmed.replace(/^#/, "");
+  if (/^[0-9a-f]{3}$/i.test(raw)) {
+    const expanded = raw
+      .split("")
+      .map((c) => c + c)
+      .join("")
+      .toLowerCase();
+    return { hex6: `#${expanded}`, opacity: 1 };
+  }
+  if (/^[0-9a-f]{4}$/i.test(raw)) {
+    const [r, g, b, a] = raw.toLowerCase().split("");
+    return {
+      hex6: `#${r}${r}${g}${g}${b}${b}`,
+      opacity: roundOpacity(Number.parseInt(a + a, 16) / 255),
+    };
+  }
+  if (/^[0-9a-f]{6}$/i.test(raw)) {
+    return { hex6: `#${raw.toLowerCase()}`, opacity: 1 };
+  }
+  if (/^[0-9a-f]{8}$/i.test(raw)) {
+    const hex6 = `#${raw.slice(0, 6).toLowerCase()}`;
+    const alpha = Number.parseInt(raw.slice(6, 8), 16) / 255;
+    return { hex6, opacity: roundOpacity(alpha) };
+  }
+  const rgbMatch = /^rgba?\(\s*(\d{1,3})\s*[ ,]\s*(\d{1,3})\s*[ ,]\s*(\d{1,3})(?:\s*[,/]\s*([0-9]*\.?[0-9]+%?))?\s*\)$/i.exec(
+    trimmed,
+  );
+  if (rgbMatch) {
+    const r = Math.max(0, Math.min(255, Number.parseInt(rgbMatch[1], 10)));
+    const g = Math.max(0, Math.min(255, Number.parseInt(rgbMatch[2], 10)));
+    const b = Math.max(0, Math.min(255, Number.parseInt(rgbMatch[3], 10)));
+    let alpha = 1;
+    if (rgbMatch[4] !== undefined) {
+      alpha = rgbMatch[4].endsWith("%")
+        ? Number.parseFloat(rgbMatch[4]) / 100
+        : Number.parseFloat(rgbMatch[4]);
+    }
+    return { hex6: rgbToHex(r, g, b), opacity: roundOpacity(alpha) };
+  }
+  return null;
+}
+
+export function formatHexWithOpacity(hex: string, opacity: number): string {
+  const base = parseColorWithOpacity(hex)?.hex6 ?? "#2962ff";
+  const byte = Math.max(0, Math.min(255, Math.round(clampOpacity(opacity) * 255)));
+  if (byte >= 255) return base;
+  return `${base}${byte.toString(16).padStart(2, "0")}`;
+}
+
+export function colorWithOpacity(color: string, opacity = 1): string {
+  const parsed = parseColorWithOpacity(color);
+  const extra = clampOpacity(opacity);
+  if (!parsed) return color;
+  const combined = clampOpacity(parsed.opacity * extra);
+  if (combined >= 0.999) return parsed.hex6;
+  const { r, g, b } = hexToRgb(parsed.hex6);
+  return `rgba(${r}, ${g}, ${b}, ${Number(combined.toFixed(3))})`;
+}
+
+export function getColorLuminance(color: string): number | null {
+  const parsed = parseColorWithOpacity(color);
+  if (!parsed) return null;
+  const { r, g, b } = hexToRgb(parsed.hex6);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
 export function normalizeHexColor(input: string): string | null {
   const raw = input.trim().replace(/^#/, "");
   if (/^[0-9a-f]{3}$/i.test(raw)) {
@@ -57,8 +135,20 @@ export function normalizeHexColor(input: string): string | null {
       .toLowerCase();
     return `#${expanded}`;
   }
+  if (/^[0-9a-f]{4}$/i.test(raw)) {
+    const expanded = raw
+      .split("")
+      .map((c) => c + c)
+      .join("")
+      .toLowerCase();
+    return expanded.endsWith("ff") ? `#${expanded.slice(0, 6)}` : `#${expanded}`;
+  }
   if (/^[0-9a-f]{6}$/i.test(raw)) {
     return `#${raw.toLowerCase()}`;
+  }
+  if (/^[0-9a-f]{8}$/i.test(raw)) {
+    const lower = raw.toLowerCase();
+    return lower.endsWith("ff") ? `#${lower.slice(0, 6)}` : `#${lower}`;
   }
   return null;
 }
@@ -90,7 +180,7 @@ export function getRecentColors(): string[] {
 }
 
 export function addRecentColor(hex: string): string[] {
-  const norm = normalizeHexColor(hex);
+  const norm = parseColorWithOpacity(hex)?.hex6 ?? normalizeHexColor(hex);
   if (!norm) return getRecentColors();
   const prev = getRecentColors();
   const next = [norm, ...prev.filter((c) => c.toLowerCase() !== norm)].slice(0, MAX_RECENT_COLORS);
@@ -125,8 +215,8 @@ interface HsvColor {
 }
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const norm = normalizeHexColor(hex) ?? "#2962ff";
-  const num = Number.parseInt(norm.slice(1), 16);
+  const norm = normalizeHexColor(hex)?.slice(0, 7) ?? "#2962ff";
+  const num = Number.parseInt(norm.slice(1, 7), 16);
   return {
     r: (num >> 16) & 255,
     g: (num >> 8) & 255,
@@ -238,8 +328,8 @@ export interface ColorPickerButtonProps {
  * Hue & Opacity sliders, and Hex input).
  */
 export function ColorPickerButton({
-  value,
-  onChange,
+  value: storedColor,
+  onChange: changeColor,
   ariaLabel,
   opacity,
   onOpacityChange,
@@ -251,10 +341,27 @@ export function ColorPickerButton({
   triggerClassName,
   renderTriggerContent,
 }: ColorPickerButtonProps) {
+  const parsedStored = parseColorWithOpacity(storedColor);
+  const normalizedValue = parsedStored?.hex6 ?? "#2962ff";
+  const hasExplicitOpacity =
+    typeof opacity === "number" && typeof onOpacityChange === "function";
+  const effectiveOpacity = hasExplicitOpacity
+    ? clampOpacity(opacity)
+    : (parsedStored?.opacity ?? 1);
+
+  const emitColor = (hex6: string, nextOpacity?: number) => {
+    if (hasExplicitOpacity) {
+      changeColor(hex6);
+      if (nextOpacity !== undefined) onOpacityChange(nextOpacity);
+    } else {
+      changeColor(formatHexWithOpacity(hex6, nextOpacity ?? effectiveOpacity));
+    }
+  };
+
   const [open, setOpen] = useState(false);
   const [customMode, setCustomMode] = useState(false);
-  const [hsv, setHsv] = useState<HsvColor>(() => hexToHsv(value));
-  const [hexDraft, setHexDraft] = useState(() => normalizeHexColor(value) ?? "#2962ff");
+  const [hsv, setHsv] = useState<HsvColor>(() => hexToHsv(normalizedValue));
+  const [hexDraft, setHexDraft] = useState(() => normalizedValue);
   const [coords, setCoords] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
 
   const recentColors = useRecentColors();
@@ -263,18 +370,14 @@ export function ColorPickerButton({
   const areaRef = useRef<HTMLDivElement | null>(null);
   const hueRef = useRef<HTMLDivElement | null>(null);
 
-  const normalizedValue = normalizeHexColor(value) ?? "#2962ff";
-  const effectiveOpacity = typeof opacity === "number" ? Math.max(0, Math.min(1, opacity)) : 1;
-  const showOpacity = typeof opacity === "number" && typeof onOpacityChange === "function";
-
   // Sync internal HSV/hex when opening or external value changes
   useEffect(() => {
-    const norm = normalizeHexColor(value);
-    if (norm && norm !== hexDraft.toLowerCase()) {
-      setHexDraft(norm);
-      setHsv(hexToHsv(norm));
+    const draftHex6 = parseColorWithOpacity(hexDraft)?.hex6;
+    if (normalizedValue !== draftHex6) {
+      setHexDraft(normalizedValue);
+      setHsv(hexToHsv(normalizedValue));
     }
-  }, [value]);
+  }, [normalizedValue]);
 
   const computePosition = useCallback(() => {
     const btn = triggerRef.current;
@@ -282,9 +385,9 @@ export function ColorPickerButton({
     const rect = btn.getBoundingClientRect();
     const popW = 264;
     const estimatedPopH = customMode
-      ? 332 + (showOpacity ? 32 : 0)
+      ? 332 + 32
       : 340 +
-        (showOpacity ? 54 : 0) +
+        54 +
         (onLineWidthChange || onLineStyleChange ? 14 : 0) +
         (onLineWidthChange ? 36 : 0) +
         (onLineStyleChange ? 36 : 0);
@@ -302,7 +405,7 @@ export function ColorPickerButton({
     }
     top = Math.max(12, Math.min(top, Math.max(12, vh - popH - 12)));
     setCoords({ left: Math.round(left), top: Math.round(top) });
-  }, [customMode, showOpacity, onLineWidthChange, onLineStyleChange]);
+  }, [customMode, onLineWidthChange, onLineStyleChange]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -364,13 +467,15 @@ export function ColorPickerButton({
   }, [open, customMode, computePosition]);
 
   const commitColor = (hex: string, recordRecent = true) => {
-    const norm = normalizeHexColor(hex);
-    if (!norm) return;
-    setHexDraft(norm);
-    setHsv(hexToHsv(norm));
-    onChange(norm);
+    const parsed = parseColorWithOpacity(hex);
+    if (!parsed) return;
+    const rawClean = hex.trim().replace(/^#/, "");
+    const hasAlpha = /^[0-9a-f]{8}$/i.test(rawClean) || /^rgba\(/i.test(hex.trim());
+    setHexDraft(hasAlpha && parsed.opacity < 1 ? formatHexWithOpacity(parsed.hex6, parsed.opacity) : parsed.hex6);
+    setHsv(hexToHsv(parsed.hex6));
+    emitColor(parsed.hex6, hasAlpha ? parsed.opacity : undefined);
     if (recordRecent) {
-      addRecentColor(norm);
+      addRecentColor(parsed.hex6);
     }
   };
 
@@ -378,7 +483,7 @@ export function ColorPickerButton({
     setHsv(next);
     const hex = hsvToHex(next);
     setHexDraft(hex);
-    onChange(hex);
+    emitColor(hex);
   };
 
   const updateAreaFromClient = (clientX: number, clientY: number) => {
@@ -398,11 +503,11 @@ export function ColorPickerButton({
     applyHsvLive({ h, s: hsv.s, v: hsv.v });
   };
 
-  const opacitySlider = showOpacity && (
+  const opacitySlider = (
     <UiOpacitySlider
       label="Opacity"
       value={effectiveOpacity}
-      onChange={onOpacityChange}
+      onChange={onOpacityChange ?? ((next) => changeColor(formatHexWithOpacity(normalizedValue, next)))}
       track={
         <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-full ring-1 ring-inset ring-white/25" style={CHECKER_STYLE}>
           <span
@@ -547,8 +652,6 @@ export function ColorPickerButton({
             </button>
           </div>
 
-          {/* Optional Opacity Slider */}
-          {showOpacity && (
             <div className="mt-3 space-y-1.5 border-t border-[#2a2e39] pt-2.5">
               <div className="flex items-center justify-between text-[11px] text-[#868993]">
                 <span>Opacity</span>
@@ -558,7 +661,6 @@ export function ColorPickerButton({
               </div>
               {opacitySlider}
             </div>
-          )}
 
           {/* Optional Line Thickness & Style Controls */}
           {(onLineWidthChange || onLineStyleChange) && (
@@ -718,10 +820,19 @@ export function ColorPickerButton({
               onChange={(e) => {
                 const raw = e.target.value;
                 setHexDraft(raw);
-                const norm = normalizeHexColor(raw);
-                if (norm) {
-                  setHsv(hexToHsv(norm));
-                  onChange(norm);
+                const clean = raw.trim().replace(/^#/, "");
+                if (/^[0-9a-f]{3}$/i.test(clean) || /^[0-9a-f]{6}$/i.test(clean)) {
+                  const parsed = parseColorWithOpacity(raw);
+                  if (parsed) {
+                    setHsv(hexToHsv(parsed.hex6));
+                    emitColor(parsed.hex6);
+                  }
+                } else if (/^[0-9a-f]{8}$/i.test(clean)) {
+                  const parsed = parseColorWithOpacity(raw);
+                  if (parsed) {
+                    setHsv(hexToHsv(parsed.hex6));
+                    emitColor(parsed.hex6, parsed.opacity);
+                  }
                 }
               }}
               onKeyDown={(e) => {
@@ -732,11 +843,9 @@ export function ColorPickerButton({
               }}
               className="h-8 min-w-0 flex-1 rounded-md border border-[#363a45] bg-[#131722] px-2.5 font-mono text-[12px] uppercase text-[#f0f3fa] outline-none focus:border-[#2962ff]"
             />
-            {showOpacity && (
               <span className="w-10 text-right font-mono text-[11px] text-[#868993]">
                 {Math.round(effectiveOpacity * 100)}%
               </span>
-            )}
           </div>
         </div>
       )}

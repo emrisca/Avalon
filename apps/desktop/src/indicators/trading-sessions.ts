@@ -1,4 +1,5 @@
 import type { CandlestickData } from "lightweight-charts";
+import { colorWithOpacity } from "@allegedly/ui-chrome";
 import type { CoordinateBridge } from "../render/webgl2-orderflow-overlay";
 
 export type SessionTimezone =
@@ -231,20 +232,7 @@ export function computeTradingSessionBoxes(
 }
 
 function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "").trim();
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((ch) => ch + ch)
-          .join("")
-      : clean.slice(0, 6);
-  const num = Number.parseInt(full, 16);
-  if (!Number.isFinite(num)) return `rgba(48, 93, 208, ${alpha})`;
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+  return colorWithOpacity(hex, alpha);
 }
 
 export function drawTradingSessionsOverlay(
@@ -299,7 +287,7 @@ export function drawTradingSessionsOverlay(
     ctx.fillRect(clampedLeft, top, width, height);
 
     if (config.showSessionNames && xEnd !== null && xEnd >= 0 && xEnd <= w && top + height < h - 4) {
-      ctx.fillStyle = box.color;
+      ctx.fillStyle = colorWithOpacity(box.color, 1);
       ctx.fillText(box.name, Math.min(w - 4, right), top + height + 3);
     }
   }

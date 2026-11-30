@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BuiltinStudyKind } from "@allegedly/ipc-client";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -12,7 +12,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { DEFAULT_VWAP, type VwapSettings } from "../indicators/vwap-settings";
 import { DEFAULT_VOLUME, type VolumeSettings } from "../indicators/volume-settings";
-import { ColorPickerButton, UiInput, UiSelect, UiSwitch } from "@allegedly/ui-chrome";
+import { ColorPickerButton, colorWithOpacity, UiInput, UiSelect, UiSwitch } from "@allegedly/ui-chrome";
 
 export type IndicatorLineStyle = "solid" | "dashed" | "dotted";
 export type IndicatorPriceSource = "close" | "open" | "high" | "low" | "hl2" | "hlc3" | "ohlc4";
@@ -116,45 +116,52 @@ export function TimeframeVisibilityControls({ visibility, onChange, withLimits =
 }
 
 export function hexWithOpacity(color: string, opacity = 1): string {
-  const clamped = Math.max(0.05, Math.min(1, opacity));
-  if (clamped >= 0.999) return color;
-  const m = /^#([0-9a-f]{6})$/i.exec(color.trim());
-  if (!m) return color;
-  const intVal = Number.parseInt(m[1], 16);
-  const r = (intVal >> 16) & 255;
-  const g = (intVal >> 8) & 255;
-  const b = intVal & 255;
-  return `rgba(${r}, ${g}, ${b}, ${clamped.toFixed(2)})`;
+  return colorWithOpacity(color, opacity);
 }
 
 export interface IndicatorSettingsDialogProps {
   open: boolean;
   config: IndicatorConfig | null;
   onOpenChange: (open: boolean) => void;
+  onPreview?: (next: IndicatorConfig) => void;
+  onCancel?: () => void;
   onSave: (next: IndicatorConfig) => void;
   onResetDefaults?: (id: string) => IndicatorConfig | null;
 }
 
-export function IndicatorSettingsDialog({
+export function IndicatorSettingsDialog(props: IndicatorSettingsDialogProps) {
+  return props.open && props.config
+    ? <IndicatorSettingsEditor key={props.config.id} {...props} config={props.config} />
+    : null;
+}
+
+function IndicatorSettingsEditor({
   open,
   config,
   onOpenChange,
   onSave,
+  onPreview,
+  onCancel,
   onResetDefaults,
-}: IndicatorSettingsDialogProps) {
-  const [draft, setDraft] = useState<IndicatorConfig | null>(config);
-
+}: IndicatorSettingsDialogProps & { config: IndicatorConfig }) {
+  const [original] = useState(() => ({ ...config, visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY, ...config.visibility } }));
+  const [draft, setDraft] = useState<IndicatorConfig>(original);
+  const preview = useRef(onPreview);
+  preview.current = onPreview;
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  const didCommitRef = useRef(false);
   useEffect(() => {
-    if (open && config) {
-      setDraft({
-        ...config,
-        visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY, ...config.visibility },
-      });
+    if (draft !== original) preview.current?.(draft);
+  }, [draft]);
+
+  const dismiss = (nextOpen: boolean) => {
+    if (!nextOpen && !didCommitRef.current && draft !== original) {
+      if (cancelRef.current) cancelRef.current();
+      else preview.current?.(original);
     }
-  }, [open, config]);
-
-  if (!draft) return null;
-
+    onOpenChange(nextOpen);
+  };
   const volume = draft.volume;
   const vwap = draft.builtin === "vwap" ? draft.vwap ?? DEFAULT_VWAP : undefined;
   const patchVwap = (settings: Partial<VwapSettings>) => {
@@ -181,6 +188,7 @@ export function IndicatorSettingsDialog({
     draft.builtin === "vwap";
 
   const handleSave = () => {
+    didCommitRef.current = true;
     const cleanPeriod = Math.max(1, Math.min(500, Math.round(draft.period || 14)));
     onSave({
       ...draft,
@@ -222,7 +230,7 @@ export function IndicatorSettingsDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
+    <Dialog open={open} onOpenChange={dismiss} closeOnOutsidePress={false}>
       <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
       <DialogContent
         aria-label={`Indicator settings for ${draft.label}`}
@@ -403,7 +411,7 @@ export function IndicatorSettingsDialog({
                   value={draft.color}
                   opacity={draft.opacity}
                   onChange={(hex) => setDraft({ ...draft, color: hex })}
-                  onOpacityChange={(op) => setDraft({ ...draft, opacity: Math.max(0.1, op) })}
+                  onOpacityChange={(op) => setDraft({ ...draft, opacity: op })}
                   triggerClassName="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[#363a45] bg-[#181c27] p-1.5 transition-colors hover:border-[#4c5265]"
                 />
                 <span className="font-mono text-[11px] uppercase text-[#868993]">
@@ -460,12 +468,12 @@ export function IndicatorSettingsDialog({
                 <input
                   id="ind-opacity"
                   type="range"
-                  min={10}
+                  min={0}
                   max={100}
-                  step={5}
+                  step={1}
                   value={Math.round(draft.opacity * 100)}
                   onChange={(e) =>
-                    setDraft({ ...draft, opacity: Math.max(0.1, Number(e.target.value) / 100) })
+                    setDraft({ ...draft, opacity: Number(e.target.value) / 100 })
                   }
                   className="flex-1 accent-[#e4e4e7]"
                 />
@@ -513,7 +521,7 @@ export function IndicatorSettingsDialog({
           <div className="flex items-center gap-2">
             <Button
               type="button"
-              onClick={() => onOpenChange(false)}
+              onClick={() => dismiss(false)}
               className="h-8 rounded-md border border-[#363a45] bg-transparent px-4 text-[13px] font-medium text-[#d1d4dc] transition-colors hover:bg-white/[0.06] hover:text-white"
             >
               Cancel

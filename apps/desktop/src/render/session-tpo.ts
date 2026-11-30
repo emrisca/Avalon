@@ -1,3 +1,4 @@
+import { colorWithOpacity } from "@allegedly/ui-chrome";
 import { DEFAULT_TPO_SETTINGS, type TpoSettings } from "./tpo-settings";
 import type { TpoRow128 } from "@allegedly/ipc-client";
 
@@ -200,12 +201,15 @@ export function drawSessionTpo(
       let left = x;
       for (let bits = row.periodMask, period = 0; bits; bits >>= 1n, period++) {
         if (!(bits & 1n)) continue;
-        ctx.fillStyle = row.priceTick === profile.poc ? settings.pocColor
-          : row.priceTick >= profile.val && row.priceTick <= profile.vah ? settings.valueAreaColor : settings.outsideColor;
+        ctx.fillStyle = colorWithOpacity(
+          row.priceTick === profile.poc ? settings.pocColor
+            : row.priceTick >= profile.val && row.priceTick <= profile.vah ? settings.valueAreaColor : settings.outsideColor,
+          1,
+        );
         ctx.fillRect(left, rowTop, cellWidth, Math.max(0.5, rowHeight - 0.4));
         if (settings.letters && cellWidth >= 8 && rowHeight >= 7.5) {
           ctx.font = rowHeight >= 9 ? "9px system-ui" : "7px system-ui";
-          ctx.fillStyle = settings.letterColor;
+          ctx.fillStyle = colorWithOpacity(settings.letterColor, 1);
           ctx.textAlign = "center";
           ctx.fillText(String.fromCharCode(period % 52 < 26 ? 65 + period % 52 : 97 + period % 52 - 26),
             left + cellWidth / 2, rowTop + rowHeight / 2);
@@ -225,7 +229,7 @@ export function drawSessionTpo(
       const y = bridge.priceToY((Number(tick) + profile.rowTicks / 2) * tickSize);
       if (y === null || y < 0 || y > height) continue;
       const isPoc = labels.includes("POC");
-      ctx.strokeStyle = isPoc ? settings.pocLineColor : settings.valueAreaLineColor;
+      ctx.strokeStyle = colorWithOpacity(isPoc ? settings.pocLineColor : settings.valueAreaLineColor, 1);
       ctx.setLineDash(isPoc ? [] : [3, 3]);
       ctx.beginPath();
       ctx.moveTo(x, y);

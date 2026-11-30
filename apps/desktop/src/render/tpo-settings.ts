@@ -1,3 +1,5 @@
+import { parseColorWithOpacity } from "@allegedly/ui-chrome";
+
 export const DEFAULT_TPO_SETTINGS = {
   valueArea: 70,
   blockMinutes: 30,
@@ -29,7 +31,13 @@ export function loadTpoSettings(): TpoSettings {
     const saved = JSON.parse(localStorage.getItem("allegedly.tpo.settings") ?? "{}");
     if (!saved || typeof saved !== "object") return settings;
     for (const [key] of TPO_COLOR_FIELDS) {
-      if (typeof saved[key] === "string" && CSS.supports("color", saved[key])) settings[key] = saved[key];
+      if (
+        typeof saved[key] === "string" &&
+        (parseColorWithOpacity(saved[key]) !== null ||
+          (typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("color", saved[key])))
+      ) {
+        settings[key] = saved[key];
+      }
     }
     for (const key of ["letters", "pocLine", "valueAreaLines", "intradayOnly"] as const) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];

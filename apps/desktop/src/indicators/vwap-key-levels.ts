@@ -1,4 +1,5 @@
 import type { CandlestickData, HistogramData } from "lightweight-charts";
+import { colorWithOpacity } from "@allegedly/ui-chrome";
 import type { CoordinateBridge } from "../render/webgl2-orderflow-overlay";
 
 export type VwapSourceKind = "hlc3" | "close" | "open" | "high" | "low" | "hl2" | "ohlc4";
@@ -255,7 +256,7 @@ function strokeContinuousVwap(
   w: number,
 ): void {
   ctx.save();
-  ctx.strokeStyle = color;
+  ctx.strokeStyle = colorWithOpacity(color, 1);
   ctx.lineWidth = lineWidth;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -376,14 +377,15 @@ export function drawVwapKeyLevelsOverlay(
     const y = bridge.priceToY(lv.price);
     if (y === null || y < -16 || y > h + 16) continue;
     const py = Math.round(y) + 0.5;
-    ctx.strokeStyle = lv.color;
+    const resolvedColor = colorWithOpacity(lv.color, 1);
+    ctx.strokeStyle = resolvedColor;
     ctx.lineWidth = lv.tag.endsWith("VWAP") ? 1.5 : 1;
     ctx.beginPath();
     ctx.moveTo(x1, py);
     ctx.lineTo(x2, py);
     ctx.stroke();
 
-    ctx.fillStyle = lv.color;
+    ctx.fillStyle = resolvedColor;
     ctx.fillText(lv.tag, x2 + 4, py);
   }
   ctx.restore();

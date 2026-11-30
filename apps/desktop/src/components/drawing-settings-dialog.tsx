@@ -205,7 +205,7 @@ function VpColorOpacityRow({
         <input
           aria-label={`${label} opacity`}
           type="range"
-          min={5}
+          min={0}
           max={100}
           value={Math.round(opacity * 100)}
           onChange={(e) => onOpacityChange(Number(e.target.value) / 100)}
@@ -261,13 +261,15 @@ function VpLineRow({
           lineStyle={lineStyle}
           onLineStyleChange={onLineStyleChange}
           triggerClassName="flex h-8 items-center gap-2 rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-2 transition-colors hover:border-[#4c5265]"
-          renderTriggerContent={(hex) => (
+          renderTriggerContent={(hex, op = 1) => (
             <>
               <span
-                className="h-4 w-4 rounded-sm border border-white/15"
-                style={{ backgroundColor: hex }}
-              />
-              <StrokePreviewLine color={hex} width={width ?? 1} style={lineStyle ?? "solid"} />
+                className="relative h-4 w-4 overflow-hidden rounded-sm border border-white/15"
+                style={{ backgroundImage: "repeating-conic-gradient(#363a45 0% 25%, #1e222d 0% 50%)", backgroundSize: "6px 6px" }}
+              >
+                <span className="absolute inset-0" style={{ backgroundColor: hex, opacity: op }} />
+              </span>
+              <StrokePreviewLine color={hex} width={width ?? 1} style={lineStyle ?? "solid"} opacity={op} />
             </>
           )}
         />
@@ -480,10 +482,12 @@ function StrokePreviewLine({
   color,
   width,
   style,
+  opacity = 1,
 }: {
   color: string;
   width: number;
   style: DrawingLineStyle;
+  opacity?: number;
 }) {
   const dash = style === "dashed" ? "5 3" : style === "dotted" ? "2 3" : undefined;
   return (
@@ -494,6 +498,7 @@ function StrokePreviewLine({
         x2="35"
         y2="5"
         stroke={color}
+        strokeOpacity={opacity}
         strokeWidth={Math.min(3, Math.max(1.2, width))}
         strokeDasharray={dash}
         strokeLinecap="round"
@@ -573,6 +578,7 @@ export interface VolumeProfileSettingsDialogProps {
   title?: string;
   config: VolumeProfileConfig;
   onOpenChange: (open: boolean) => void;
+  onPreview?: (config: VolumeProfileConfig) => void;
   onSave: (config: VolumeProfileConfig) => void;
 }
 
@@ -582,15 +588,26 @@ export function VolumeProfileSettingsDialog({
   config,
   onOpenChange,
   onSave,
+  onPreview,
 }: VolumeProfileSettingsDialogProps) {
   const [draft, setDraft] = useState<VolumeProfileConfig>(() => cloneVpConfig(config));
   const [savedDefaultFlash, setSavedDefaultFlash] = useState(false);
+  const lastPreviewRef = useRef<VolumeProfileConfig | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setDraft(cloneVpConfig(config));
+    const initial = cloneVpConfig(config);
+    lastPreviewRef.current = initial;
+    setDraft(initial);
     setSavedDefaultFlash(false);
   }, [open, config]);
+
+  useEffect(() => {
+    if (open && draft !== lastPreviewRef.current) {
+      lastPreviewRef.current = draft;
+      onPreview?.(draft);
+    }
+  }, [open, draft, onPreview]);
 
   const patchDraft = (patch: Partial<VolumeProfileConfig>) =>
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -775,6 +792,7 @@ export interface DrawingSettingsDialogProps {
   decimals: number;
   barTimes?: readonly number[];
   onOpenChange: (open: boolean) => void;
+  onPreview?: (drawing: DrawingObject) => void;
   onSave: (id: string, patch: Partial<Omit<DrawingObject, "id" | "kind" | "symbol">>) => void;
 }
 
@@ -786,6 +804,7 @@ export function DrawingSettingsDialog({
   barTimes,
   onOpenChange,
   onSave,
+  onPreview,
 }: DrawingSettingsDialogProps) {
   const [color, setColor] = useState("#2962ff");
   const [lineWidth, setLineWidth] = useState<1 | 2 | 3 | 4>(2);
@@ -814,11 +833,17 @@ export function DrawingSettingsDialog({
   const [rrRatio, setRrRatio] = useState(2);
   const [position, setPosition] = useState(DEFAULT_POSITION_SETTINGS);
   const [savedDefaultFlash, setSavedDefaultFlash] = useState(false);
+  const [hydratedId, setHydratedId] = useState<string | null>(null);
+  const skipNextPreviewRef = useRef(false);
 
   const tickFloat = Math.max(1e-9, Number(tickSizeE9) / 1e9);
+  const pricePrecision = Math.max(decimals, (tickSizeE9 % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "").length);
 
   useEffect(() => {
-    if (!open || !drawing) return;
+    if (!open || !drawing) {
+      setHydratedId(null);
+      return;
+    }
     setColor(drawing.color);
     setLineWidth(drawing.lineWidth ?? 2);
     setLineStyle(drawing.lineStyle ?? "solid");
@@ -837,7 +862,7 @@ export function DrawingSettingsDialog({
     setLocked(Boolean(drawing.locked));
     setVisibility({ ...DEFAULT_DRAWING_VISIBILITY, ...(drawing.visibility ?? {}) });
     setAnchorPrices(
-      drawing.anchors.map((a) => (Number(a.priceTick) * tickFloat).toFixed(decimals)),
+      drawing.anchors.map((a) => formatFixedE9(a.priceTick * tickSizeE9, pricePrecision)),
     );
     setAnchorTimes(drawing.anchors.map((a) => a.timeSec));
     setVpConfig(drawing.kind === "anchored_vp" ? cloneAvpConfig(drawing.vpConfig) : cloneVpConfig(drawing.vpConfig));
@@ -846,7 +871,22 @@ export function DrawingSettingsDialog({
     setRrRatio(drawing.rrRatio ?? 2);
     setPosition({ ...DEFAULT_POSITION_SETTINGS, ...drawing.position, statsFields: resolvePositionStatsFields(drawing.position) });
     setSavedDefaultFlash(false);
-  }, [open, drawing, tickFloat, decimals]);
+    skipNextPreviewRef.current = true;
+    setHydratedId(drawing.id);
+  }, [open, drawing?.id, tickFloat, decimals]);
+
+  useEffect(() => {
+    if (!open || !drawing || hydratedId !== drawing.id || anchorPrices.length !== drawing.anchors.length) {
+      return;
+    }
+    if (skipNextPreviewRef.current) {
+      skipNextPreviewRef.current = false;
+      return;
+    }
+    onPreview?.({ ...drawing, ...draftPatch() });
+  }, [open, drawing, hydratedId, color, lineWidth, lineStyle, fillColor, fillOpacity, fillEnabled, showMiddleLine,
+    middleLineColor, middleLineStyle, extendLeft, extendRight, label, fontSize, textColor, locked,
+    visibility, anchorPrices, anchorTimes, vpConfig, avwapShowBands, avwapBandMult, rrRatio, position]);
 
   if (!drawing) return null;
 
@@ -865,7 +905,7 @@ export function DrawingSettingsDialog({
   const entry = toTicks(anchorPrices[0] ?? "");
   const target = toTicks(anchorPrices[1] ?? "");
   const distances = positionDistances(entry, target, position, rrRatio);
-  const priceText = (ticks: bigint) => formatFixedE9(ticks * tickSizeE9, Math.max(decimals, (tickSizeE9 % 1_000_000_000n).toString().padStart(9, "0").replace(/0+$/, "").length));
+  const priceText = (ticks: bigint) => formatFixedE9(ticks * tickSizeE9, pricePrecision);
   const positionRow = (label: string, control: React.ReactNode) =>
     <div className="flex min-h-8 items-center justify-between gap-3"><span>{label}</span>{control}</div>;
   const changeAnchorPrice = (index: number, value: string) =>
@@ -904,14 +944,10 @@ export function DrawingSettingsDialog({
     setExtendRight(mode === "right" || mode === "both");
   };
 
-  const handleSave = () => {
-    const nextAnchors: AnchorPoint[] = drawing.anchors.map((orig, idx) => {
-      const parsedPrice = Number.parseFloat(anchorPrices[idx] ?? "");
-      const exactPositionPrice = isTradePosition ? toTicks(anchorPrices[idx] ?? "") : 0n;
-      const priceTick = isTradePosition ? (exactPositionPrice > 0n ? exactPositionPrice : orig.priceTick) :
-        Number.isFinite(parsedPrice) && parsedPrice > 0
-          ? BigInt(Math.round(parsedPrice / tickFloat))
-          : orig.priceTick;
+  function draftPatch() {
+    const nextAnchors: AnchorPoint[] = drawing!.anchors.map((orig, idx) => {
+      const parsed = toTicks(anchorPrices[idx] ?? "");
+      const priceTick = parsed > 0n ? parsed : orig.priceTick;
       const parsedTime = anchorTimes[idx];
       const timeSec =
         typeof parsedTime === "number" && Number.isFinite(parsedTime) && parsedTime > 0
@@ -920,7 +956,7 @@ export function DrawingSettingsDialog({
       return { timeSec, priceTick };
     });
 
-    onSave(drawing.id, {
+    return {
       color,
       lineWidth,
       lineStyle,
@@ -942,7 +978,11 @@ export function DrawingSettingsDialog({
       ...(isAnchoredVwap ? { avwapShowBands, avwapBandMult } : {}),
       ...(isPositionTool ? { rrRatio } : {}),
       ...(isTradePosition ? { position } : {}),
-    });
+    };
+  }
+
+  const handleSave = () => {
+    onSave(drawing.id, draftPatch());
     onOpenChange(false);
   };
 
@@ -1148,13 +1188,15 @@ export function DrawingSettingsDialog({
                       lineStyle={lineStyle}
                       onLineStyleChange={setLineStyle}
                       triggerClassName="flex h-9 items-center gap-2.5 rounded-md border border-[#363a45] bg-[#181c27] px-2.5 transition-colors hover:border-[#4c5265]"
-                      renderTriggerContent={(hex) => (
+                      renderTriggerContent={(hex, op = 1) => (
                         <>
                           <span
-                            className="h-5 w-5 rounded border border-white/15"
-                            style={{ backgroundColor: hex }}
-                          />
-                          <StrokePreviewLine color={hex} width={lineWidth} style={lineStyle} />
+                            className="relative h-5 w-5 overflow-hidden rounded border border-white/15"
+                            style={{ backgroundImage: "repeating-conic-gradient(#363a45 0% 25%, #1e222d 0% 50%)", backgroundSize: "6px 6px" }}
+                          >
+                            <span className="absolute inset-0" style={{ backgroundColor: hex, opacity: op }} />
+                          </span>
+                          <StrokePreviewLine color={hex} width={lineWidth} style={lineStyle} opacity={op} />
                         </>
                       )}
                     />
@@ -1189,16 +1231,19 @@ export function DrawingSettingsDialog({
                         triggerClassName={`flex h-9 items-center gap-2.5 rounded-md border border-[#363a45] bg-[#181c27] px-2.5 transition-colors hover:border-[#4c5265] ${
                           showMiddleLine ? "opacity-100" : "opacity-60"
                         }`}
-                        renderTriggerContent={(hex) => (
+                        renderTriggerContent={(hex, op = 1) => (
                           <>
                             <span
-                              className="h-5 w-5 rounded border border-white/15"
-                              style={{ backgroundColor: hex }}
-                            />
+                              className="relative h-5 w-5 overflow-hidden rounded border border-white/15"
+                              style={{ backgroundImage: "repeating-conic-gradient(#363a45 0% 25%, #1e222d 0% 50%)", backgroundSize: "6px 6px" }}
+                            >
+                              <span className="absolute inset-0" style={{ backgroundColor: hex, opacity: op }} />
+                            </span>
                             <StrokePreviewLine
                               color={hex}
                               width={1.5}
                               style={middleLineStyle}
+                              opacity={op}
                             />
                           </>
                         )}
@@ -1614,11 +1659,13 @@ export function DrawingQuickStyleBar({
             value={drawing.color}
             onChange={(hex) => onUpdate({ color: hex, fillColor: hex })}
             triggerClassName="flex h-6 w-6 items-center justify-center rounded hover:bg-white/[0.06]"
-            renderTriggerContent={(hex) => (
+            renderTriggerContent={(hex, op = 1) => (
               <span
-                className="h-3.5 w-3.5 rounded-sm border border-white/25"
-                style={{ backgroundColor: hex }}
-              />
+                className="relative h-3.5 w-3.5 overflow-hidden rounded-sm border border-white/25"
+                style={{ backgroundImage: "repeating-conic-gradient(#363a45 0% 25%, #1e222d 0% 50%)", backgroundSize: "6px 6px" }}
+              >
+                <span className="absolute inset-0" style={{ backgroundColor: hex, opacity: op }} />
+              </span>
             )}
           />
 

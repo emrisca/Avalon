@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogBackdrop,
@@ -95,20 +95,29 @@ export function VwapKeyLevelsSettingsDialog({
     cloneVwapKeyLevelsConfig(config),
   );
   const [tab, setTab] = useState<"inputs" | "style" | "visibility">("inputs");
+  const didCommitRef = useRef(false);
 
   useEffect(() => {
     if (open) {
+      didCommitRef.current = false;
       setSnapshot(cloneVwapKeyLevelsConfig(config));
       setTab("inputs");
     }
   }, [open]);
+
+  const dismiss = (nextOpen: boolean) => {
+    if (!nextOpen && !didCommitRef.current) {
+      onChange(cloneVwapKeyLevelsConfig(snapshot));
+    }
+    onOpenChange(nextOpen);
+  };
 
   const patch = (partial: Partial<VwapKeyLevelsConfig>) => {
     onChange({ ...config, ...partial });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
+    <Dialog open={open} onOpenChange={dismiss} closeOnOutsidePress={false}>
       <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
       <DialogContent className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(430px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
         {/* Header */}
@@ -370,7 +379,10 @@ export function VwapKeyLevelsSettingsDialog({
             <UiButton
               variant="default"
               size="sm"
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                didCommitRef.current = true;
+                onOpenChange(false);
+              }}
               className="!bg-[#f0f3fa] !text-[#111318] hover:!bg-white"
             >
               Ok
@@ -400,19 +412,28 @@ export function TradingSessionsSettingsDialog({
   const [snapshot, setSnapshot] = useState<TradingSessionsConfig>(() =>
     cloneTradingSessionsConfig(config),
   );
+  const didCommitRef = useRef(false);
 
   useEffect(() => {
     if (open) {
+      didCommitRef.current = false;
       setSnapshot(cloneTradingSessionsConfig(config));
     }
   }, [open]);
+
+  const dismiss = (nextOpen: boolean) => {
+    if (!nextOpen && !didCommitRef.current) {
+      onChange(cloneTradingSessionsConfig(snapshot));
+    }
+    onOpenChange(nextOpen);
+  };
 
   const patch = (partial: Partial<TradingSessionsConfig>) => {
     onChange({ ...config, ...partial });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
+    <Dialog open={open} onOpenChange={dismiss} closeOnOutsidePress={false}>
       <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
       <DialogContent className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(450px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--app-border,#262a34)] px-5">
@@ -599,7 +620,10 @@ export function TradingSessionsSettingsDialog({
             <UiButton
               variant="default"
               size="sm"
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                didCommitRef.current = true;
+                onOpenChange(false);
+              }}
               className="!bg-[#f0f3fa] !text-[#111318] hover:!bg-white"
             >
               Ok

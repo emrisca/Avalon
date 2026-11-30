@@ -419,6 +419,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [replayStatus, setReplayStatus] = useState<ReplayStatusSnapshot>(DEFAULT_REPLAY_STATUS);
   const [activeStudies, setActiveStudies] = useState<StudyRunResponse[]>([]);
   const [studyConfigs, setStudyConfigs] = useState<Record<string, IndicatorConfig>>({});
+  const [studyPreview, setStudyPreview] = useState<IndicatorConfig | null>(null);
   const [editingStudyId, setEditingStudyId] = useState<string | null>(null);
   const [studyError, setStudyError] = useState<string | null>(null);
   const [settings, setSettings] = useState<ResolvedSetting[]>([]);
@@ -1154,10 +1155,43 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     [transport],
   );
 
-  const handleSaveStudyConfig = useCallback(
-    (nextCfg: IndicatorConfig) => {
-      saveLatestStudySettings(nextCfg);
-      setStudyConfigs((prev) => ({ ...prev, [nextCfg.id]: nextCfg }));
+  const lastStudyInputs = useRef(new Map<string, IndicatorConfig>());
+  const studyRevision = useRef(new Map<string, number>());
+  const studySnapshotRef = useRef<{
+    id: string;
+    config?: IndicatorConfig;
+    study?: StudyRunResponse;
+  } | null>(null);
+
+  const applyStudyConfig = useCallback(
+    (nextCfg: IndicatorConfig, mode: "preview" | "commit") => {
+      if (mode === "commit") {
+        saveLatestStudySettings(nextCfg);
+        setStudyPreview(null);
+        setStudyConfigs((prev) => ({ ...prev, [nextCfg.id]: nextCfg }));
+        studySnapshotRef.current = null;
+      } else {
+        setStudyPreview(nextCfg);
+      }
+      const last = lastStudyInputs.current.get(nextCfg.id);
+      lastStudyInputs.current.set(nextCfg.id, nextCfg);
+      if (
+        last &&
+        last.period === nextCfg.period &&
+        last.source === nextCfg.source &&
+        last.builtin === nextCfg.builtin &&
+        last.luauScript === nextCfg.luauScript
+      ) {
+        if (last.label !== nextCfg.label) {
+          setActiveStudies((prev) =>
+            prev.map((st) => (st.id === nextCfg.id ? { ...st, label: nextCfg.label } : st)),
+          );
+        }
+        return;
+      }
+      const revision = (studyRevision.current.get(nextCfg.id) ?? 0) + 1;
+      studyRevision.current.set(nextCfg.id, revision);
+      setStudyError(null);
       const snap = seriesSnapshotRef.current;
       const sourceSeries = extractPriceSource(snap, nextCfg.source);
       const req: StudyRunRequest = nextCfg.luauScript
@@ -1181,14 +1215,49 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
         .then((res) => {
-          const updated: StudyRunResponse = { ...res, label: nextCfg.label };
+          if (studyRevision.current.get(nextCfg.id) !== revision) return;
+          const updated: StudyRunResponse = {
+            ...res,
+            label: lastStudyInputs.current.get(nextCfg.id)?.label ?? nextCfg.label,
+          };
           setActiveStudies((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
         })
         .catch((err: unknown) => {
-          setStudyError(err instanceof Error ? err.message : String(err));
+          if (studyRevision.current.get(nextCfg.id) === revision) {
+            setStudyError(err instanceof Error ? err.message : String(err));
+          }
         });
     },
     [transport],
+  );
+
+  const handlePreviewStudyConfig = useCallback(
+    (nextCfg: IndicatorConfig) => applyStudyConfig(nextCfg, "preview"),
+    [applyStudyConfig],
+  );
+
+  const handleCancelStudyPreview = useCallback(() => {
+    setStudyPreview(null);
+    const snap = studySnapshotRef.current;
+    studySnapshotRef.current = null;
+    if (!snap) return;
+    studyRevision.current.set(snap.id, (studyRevision.current.get(snap.id) ?? 0) + 1);
+    if (snap.config) {
+      lastStudyInputs.current.set(snap.id, snap.config);
+    } else {
+      lastStudyInputs.current.delete(snap.id);
+    }
+    if (snap.study) {
+      const originalStudy = snap.study;
+      setActiveStudies((prev) =>
+        prev.map((s) => (s.id === snap.id ? originalStudy : s)),
+      );
+    }
+  }, []);
+
+  const handleSaveStudyConfig = useCallback(
+    (nextCfg: IndicatorConfig) => applyStudyConfig(nextCfg, "commit"),
+    [applyStudyConfig],
   );
 
   const handleToggleOverlayLayer = useCallback((layer: keyof IndicatorLayerState) => {
@@ -1208,10 +1277,51 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     setActiveStudies((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
+  const effectiveStudyConfigs = useMemo(
+    () => (studyPreview ? { ...studyConfigs, [studyPreview.id]: studyPreview } : studyConfigs),
+    [studyConfigs, studyPreview],
+  );
+
+  const editingStudyConfig = useMemo<IndicatorConfig | null>(() => {
+    if (!editingStudyId) return null;
+    if (studyConfigs[editingStudyId]) return studyConfigs[editingStudyId];
+    const st = activeStudies.find((s) => s.id === editingStudyId);
+    if (!st) return null;
+    const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
+    const parsedPeriod = Number.parseInt(st.id.split("-")[1] ?? "14", 10);
+    return {
+      id: st.id,
+      label: st.label,
+      builtin: st.id.startsWith("luau") ? null : kindPrefix,
+      period: Number.isFinite(parsedPeriod) ? parsedPeriod : 14,
+      source: "close" as const,
+      luauScript: null,
+      color: STUDY_COLORS[kindPrefix] ?? STUDY_COLORS.luau,
+      lineWidth: 2 as const,
+      lineStyle: "solid" as const,
+      opacity: 1,
+      showPriceLabel: true,
+      showPriceLine: false,
+      visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
+    };
+  }, [editingStudyId, studyConfigs, activeStudies]);
+
+  useEffect(() => {
+    if (!editingStudyId) return;
+    const st = activeStudiesRef.current.find((s) => s.id === editingStudyId);
+    const cfg = studyConfigsRef.current[editingStudyId] ?? editingStudyConfig ?? undefined;
+    studySnapshotRef.current = {
+      id: editingStudyId,
+      config: studyConfigsRef.current[editingStudyId],
+      study: st ? { ...st, values: [...st.values] } : undefined,
+    };
+    if (cfg) lastStudyInputs.current.set(editingStudyId, cfg);
+  }, [editingStudyId]);
+
   const activeStudiesRef = useRef(activeStudies);
   activeStudiesRef.current = activeStudies;
-  const studyConfigsRef = useRef(studyConfigs);
-  studyConfigsRef.current = studyConfigs;
+  const studyConfigsRef = useRef(effectiveStudyConfigs);
+  studyConfigsRef.current = effectiveStudyConfigs;
 
   const handleSeriesUpdated = useCallback(() => {
     const studies = activeStudiesRef.current;
@@ -1221,6 +1331,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     const configs = studyConfigsRef.current;
     for (const st of studies) {
       const cfg = configs[st.id];
+      const revision = studyRevision.current.get(st.id);
       const sourceSeries = extractPriceSource(snap, cfg?.source ?? "close");
       const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
       const parsedPeriod = Number.parseInt(st.id.split("-")[1] ?? "14", 10);
@@ -1245,6 +1356,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
         .then((res) => {
+          if (studyRevision.current.get(st.id) !== revision) return;
           const updated: StudyRunResponse = cfg?.label ? { ...res, label: cfg.label } : res;
           setActiveStudies((prev) =>
             prev.some((x) => x.id === updated.id)
@@ -1395,7 +1507,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const studyOverlays = useMemo<StudyOverlaySeries[]>(
     () =>
       activeStudies.map((s) => {
-        const cfg = studyConfigs[s.id];
+        const cfg = effectiveStudyConfigs[s.id];
         return {
           id: s.id,
           label: cfg?.label ?? s.label,
@@ -1418,7 +1530,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           showStatusInputs: cfg?.showStatusInputs,
         };
       }),
-    [activeStudies, studyConfigs],
+    [activeStudies, effectiveStudyConfigs],
   );
 
   const resolvedChartTabs = useMemo<ChartTabItem[]>(
@@ -1667,11 +1779,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         label: st.label,
         kind: "study",
         hidden: indicatorHiddenState.hiddenStudyIds.has(st.id),
-        color: studyConfigs[st.id]?.color ?? "#2962ff",
+        color: effectiveStudyConfigs[st.id]?.color ?? "#2962ff",
       });
     }
     return items;
-  }, [overlayVisibility, showVolume, activeStudies, studyConfigs, indicatorHiddenState]);
+  }, [overlayVisibility, showVolume, activeStudies, effectiveStudyConfigs, indicatorHiddenState]);
 
   const activeAlertSourceLabels = useMemo(
     () => objectTreeIndicators.map((it) => it.label),
@@ -2316,35 +2428,15 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
       <IndicatorSettingsDialog
         open={editingStudyId !== null}
-        config={
-          editingStudyId
-            ? (studyConfigs[editingStudyId] ??
-              (() => {
-                const st = activeStudies.find((s) => s.id === editingStudyId);
-                if (!st) return null;
-                const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
-                const parsedPeriod = Number.parseInt(st.id.split("-")[1] ?? "14", 10);
-                return {
-                  id: st.id,
-                  label: st.label,
-                  builtin: st.id.startsWith("luau") ? null : kindPrefix,
-                  period: Number.isFinite(parsedPeriod) ? parsedPeriod : 14,
-                  source: "close" as const,
-                  luauScript: null,
-                  color: STUDY_COLORS[kindPrefix] ?? STUDY_COLORS.luau,
-                  lineWidth: 2 as const,
-                  lineStyle: "solid" as const,
-                  opacity: 1,
-                  showPriceLabel: true,
-                  showPriceLine: false,
-                  visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
-                };
-              })())
-            : null
-        }
+        config={editingStudyConfig}
         onOpenChange={(open) => {
-          if (!open) setEditingStudyId(null);
+          if (!open) {
+            setStudyPreview(null);
+            setEditingStudyId(null);
+          }
         }}
+        onPreview={handlePreviewStudyConfig}
+        onCancel={handleCancelStudyPreview}
         onSave={handleSaveStudyConfig}
       />
 

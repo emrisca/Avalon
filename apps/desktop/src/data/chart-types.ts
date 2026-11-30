@@ -1,4 +1,5 @@
 import type { CandlestickData, HistogramData, UTCTimestamp } from "lightweight-charts";
+import { parseColorWithOpacity } from "@allegedly/ui-chrome";
 
 export interface KagiPoint {
   time: UTCTimestamp;
@@ -358,25 +359,27 @@ export function buildVolumeWeightedCandles(
   for (let i = 0; i < volumes.length; i++) {
     if (volumes[i].value > maxVol) maxVol = volumes[i].value;
   }
-  const parseRgb = (hex: string): [number, number, number] => {
-    const h = hex.replace("#", "");
-    if (h.length !== 6) return [120, 130, 150];
+  const parseRgba = (color: string): [number, number, number, number] => {
+    const parsed = parseColorWithOpacity(color);
+    if (!parsed) return [120, 130, 150, 1];
+    const h = parsed.hex6.slice(1);
     return [
       Number.parseInt(h.slice(0, 2), 16),
       Number.parseInt(h.slice(2, 4), 16),
       Number.parseInt(h.slice(4, 6), 16),
+      parsed.opacity,
     ];
   };
-  const [ur, ug, ub] = parseRgb(upHex);
-  const [dr, dg, db] = parseRgb(downHex);
+  const [ur, ug, ub, ua] = parseRgba(upHex);
+  const [dr, dg, db, da] = parseRgba(downHex);
 
   return bars.map((b, i) => {
     const vol = volumes[i]?.value ?? 0;
     const ratio = Math.min(1, Math.max(0.18, vol / maxVol));
     const isUp = b.close >= b.open;
-    const [r, g, bl] = isUp ? [ur, ug, ub] : [dr, dg, db];
-    const fill = `rgba(${r}, ${g}, ${bl}, ${ratio.toFixed(2)})`;
-    const border = `rgba(${r}, ${g}, ${bl}, ${Math.min(1, ratio + 0.28).toFixed(2)})`;
+    const [r, g, bl, baseAlpha] = isUp ? [ur, ug, ub, ua] : [dr, dg, db, da];
+    const fill = `rgba(${r}, ${g}, ${bl}, ${(ratio * baseAlpha).toFixed(2)})`;
+    const border = `rgba(${r}, ${g}, ${bl}, ${(Math.min(1, ratio + 0.28) * baseAlpha).toFixed(2)})`;
     return {
       ...b,
       color: fill,

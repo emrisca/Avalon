@@ -1,3 +1,5 @@
+import { parseColorWithOpacity } from "./color-picker";
+
 export type VisibilityMode = "hover" | "always" | "never";
 export type TitleDisplayMode = "symbol_and_name" | "symbol" | "description";
 export type ScalesPlacementMode = "auto" | "left" | "right";
@@ -148,8 +150,8 @@ export const MONOCHROME_CANDLE_COLORS = {
 } as const;
 
 export function inferCandleStyle(settings: ChartSettings): "classic" | "monochrome" {
-  const up = settings.symbol.bodyUpColor.toLowerCase();
-  const down = settings.symbol.bodyDownColor.toLowerCase();
+  const up = (parseColorWithOpacity(settings.symbol.bodyUpColor)?.hex6 ?? settings.symbol.bodyUpColor).toLowerCase();
+  const down = (parseColorWithOpacity(settings.symbol.bodyDownColor)?.hex6 ?? settings.symbol.bodyDownColor).toLowerCase();
   return up === MONOCHROME_CANDLE_COLORS.bodyUpColor.toLowerCase() &&
     down === MONOCHROME_CANDLE_COLORS.bodyDownColor.toLowerCase()
     ? "monochrome"

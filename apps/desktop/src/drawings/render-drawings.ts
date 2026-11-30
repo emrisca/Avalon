@@ -1,4 +1,5 @@
 import { formatFixedE9 } from "@allegedly/ipc-client";
+import { colorWithOpacity } from "@allegedly/ui-chrome";
 import { computePositionStatLines, DEFAULT_POSITION_SETTINGS, positionDistances } from "./position-settings";
 import type { CandlestickData, HistogramData, UTCTimestamp } from "lightweight-charts";
 import type { CoordinateBridge } from "../render/webgl2-orderflow-overlay";
@@ -7,6 +8,7 @@ import {
   FIB_LEVELS,
   computeRulerMetrics,
   rectangleHandles,
+  positionHandles,
   type AnchorPoint,
   type DrawingObject,
   type PlacedDrawingKind,
@@ -22,17 +24,7 @@ import {
 } from "./volume-profile";
 
 function colorWithAlpha(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "").trim();
-  if (clean.length === 6) {
-    const r = Number.parseInt(clean.slice(0, 2), 16);
-    const g = Number.parseInt(clean.slice(2, 4), 16);
-    const b = Number.parseInt(clean.slice(4, 6), 16);
-    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
-      const a = Math.max(0, Math.min(1, alpha));
-      return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
-    }
-  }
-  return hex;
+  return colorWithOpacity(hex, alpha);
 }
 
 interface PixelPoint {
@@ -243,7 +235,7 @@ export function drawVolumeHistogram(
             ? `${(bin.totalVol / 1000).toFixed(1)}K`
             : Math.round(bin.totalVol).toString();
         ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = cfg.valuesColor || "#d1d4dc";
+        ctx.fillStyle = colorWithAlpha(cfg.valuesColor || "#d1d4dc", 1);
         const tx = anchorRight ? Math.max(4, rightAnchorX - maxBarW - 34) : originX + 3;
         ctx.fillText(labelVal, tx, top + rawH * 0.72);
       }
@@ -288,7 +280,7 @@ export function drawVolumeHistogram(
       stroke: string,
       dash: number[],
     ) => {
-      ctx.strokeStyle = stroke;
+      ctx.strokeStyle = colorWithAlpha(stroke, 1);
       ctx.lineWidth = 1.25;
       ctx.setLineDash(dash);
       ctx.beginPath();
@@ -326,7 +318,8 @@ export function drawVolumeHistogram(
   ) => {
     const ly = bridge.priceToY(price);
     if (ly === null) return;
-    ctx.strokeStyle = stroke;
+    const resolved = colorWithAlpha(stroke, 1);
+    ctx.strokeStyle = resolved;
     ctx.lineWidth = widthPx;
     ctx.setLineDash(
       lineStyle === "dashed" ? [6, 4] : lineStyle === "dotted" ? [2, 3] : [],
@@ -338,7 +331,7 @@ export function drawVolumeHistogram(
     ctx.setLineDash([]);
     if (isSelected) {
       ctx.font = "bold 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = stroke;
+      ctx.fillStyle = resolved;
       ctx.fillText(tag, Math.min(boxEndX - 28, w - 34), ly - 4);
     }
   };
@@ -432,12 +425,14 @@ export function drawVectorDrawing(
   }));
 
   ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = style?.fillColor ?? color;
+  const resolvedStroke = colorWithAlpha(color, 1);
+  const resolvedFill = colorWithAlpha(style?.fillColor ?? color, 1);
+  ctx.strokeStyle = resolvedStroke;
+  ctx.fillStyle = resolvedFill;
   ctx.lineWidth = style?.lineWidth ?? 1.5;
   ctx.setLineDash(style?.lineStyle === "dashed" ? [6, 4] : style?.lineStyle === "dotted" ? [2, 3] : []);
   const fontSize = style?.fontSize ?? 12;
-  const textColor = style?.textColor ?? color;
+  const textColor = colorWithAlpha(style?.textColor ?? color, 1);
 
   const p0 = pts[0];
   const p1 = pts[1];
@@ -821,7 +816,7 @@ export function drawVectorDrawing(
         const slY = bridge.priceToY(Number(stop) * tickFloat);
         if (tpY === null || slY === null) break;
         const rx = Math.min(p0.x, p1.x);
-        const rw = Math.max(36, Math.abs(p1.x - p0.x));
+        const rw = Math.abs(p1.x - p0.x);
         const entryY = p0.y;
 
         for (const zone of [
@@ -832,7 +827,7 @@ export function drawVectorDrawing(
           const height = Math.abs(zone.y - entryY);
           ctx.fillStyle = colorWithAlpha(zone.fill, zone.opacity);
           ctx.fillRect(rx, top, rw, height);
-          ctx.strokeStyle = style?.color ?? color;
+          ctx.strokeStyle = colorWithAlpha(style?.color ?? color, 1);
           ctx.strokeRect(rx, top, rw, height);
         }
 
@@ -1062,7 +1057,7 @@ export function drawVectorDrawing(
         const rw = Math.abs(p1.x - p0.x);
         const rh = Math.abs(p1.y - p0.y);
         const isNeg = p1.anchor.priceTick < p0.anchor.priceTick;
-        const accent = kind === "date_price_range" ? (isNeg ? "#ef5350" : "#2962ff") : color;
+        const accent = colorWithAlpha(kind === "date_price_range" ? (isNeg ? "#ef5350" : "#2962ff") : color, 1);
         ctx.strokeStyle = accent;
         ctx.fillStyle = accent;
         ctx.save();
@@ -1161,8 +1156,7 @@ export function drawVectorDrawing(
         const rh = Math.abs(p1.y - p0.y);
         if (style?.fillEnabled !== false) {
           ctx.save();
-          ctx.fillStyle = style?.fillColor ?? color;
-          ctx.globalAlpha = style?.fillOpacity ?? 0.16;
+          ctx.fillStyle = colorWithAlpha(style?.fillColor ?? color, style?.fillOpacity ?? 0.16);
           ctx.fillRect(rx, ry, rw, rh);
           ctx.restore();
         }
@@ -1170,7 +1164,7 @@ export function drawVectorDrawing(
         if (style?.showMiddleLine) {
           const midY = ry + rh / 2;
           ctx.save();
-          ctx.strokeStyle = style.middleLineColor ?? color;
+          ctx.strokeStyle = colorWithAlpha(style.middleLineColor ?? color, 1);
           ctx.lineWidth = 1;
           const mStyle = style.middleLineStyle ?? "dashed";
           ctx.setLineDash(mStyle === "dashed" ? [5, 4] : mStyle === "dotted" ? [2, 3] : []);
@@ -1335,7 +1329,7 @@ export function drawVectorDrawing(
                 : kind === "signpost"
                   ? "★ "
                   : "";
-        drawBadge(ctx, p0.x + 6, p0.y - 12, `${prefix}${label || kind.replace("_annotation", "")}`, color);
+        drawBadge(ctx, p0.x + 6, p0.y - 12, `${prefix}${label || kind.replace("_annotation", "")}`, resolvedStroke);
       }
       break;
 
@@ -1353,14 +1347,14 @@ export function drawVectorDrawing(
           kind === "price_note"
             ? `${label ? `${label} · ` : ""}${priceStr}`
             : label || "Callout";
-        drawBadge(ctx, tx, ty, msg, color);
+        drawBadge(ctx, tx, ty, msg, resolvedStroke);
       }
       break;
 
     case "price_label":
       if (p0?.x != null && p0?.y != null) {
         const priceStr = (Number(p0.anchor.priceTick) * tickFloat).toFixed(2);
-        drawBadge(ctx, p0.x + 8, p0.y, priceStr, color, "#1e3a8a", "#ffffff");
+        drawBadge(ctx, p0.x + 8, p0.y, priceStr, resolvedStroke, "#1e3a8a", "#ffffff");
       }
       break;
 
@@ -1414,7 +1408,7 @@ export function drawVectorDrawing(
   }
 
   if (showHandles) {
-    drawDrawingHandles(ctx, kind, anchors, color, tickFloat, bridge, selected);
+    drawDrawingHandles(ctx, kind, anchors, color, tickFloat, bridge, selected, style);
   }
 
   ctx.restore();
@@ -1428,8 +1422,10 @@ export function drawDrawingHandles(
   tickFloat: number,
   bridge: CoordinateBridge,
   selected = false,
+  style?: Partial<DrawingObject>,
 ): void {
-  const points = anchors.map((anchor) => ({
+  const positionPoints = positionHandles(kind, anchors, style);
+  const points = (positionPoints.length ? positionPoints : anchors).map((anchor) => ({
     x: bridge.timeToX(anchor.timeSec),
     y: bridge.priceToY(Number(anchor.priceTick) * tickFloat),
     anchor,
@@ -1444,11 +1440,8 @@ export function drawDrawingHandles(
     ctx.roundRect(point.x - size / 2, point.y - size / 2, size, size, selected ? 3 : 2);
     ctx.fillStyle = "#131722";
     ctx.fill();
-    if (selected) {
-      ctx.lineWidth = 2;
-    }
     ctx.lineWidth = selected ? 2 : 1.5;
-    ctx.strokeStyle = selected ? "#2962ff" : color;
+    ctx.strokeStyle = selected ? "#2962ff" : colorWithAlpha(color, 1);
     ctx.stroke();
   }
   ctx.restore();

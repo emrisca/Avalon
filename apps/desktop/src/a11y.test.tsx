@@ -13,6 +13,7 @@ import axe from "axe-core";
 import { BookState, OfflineSimTransportAdapter, ProvenanceTier } from "@allegedly/ipc-client";
 import {
   ChartSettingsDialog,
+  ColorPickerButton,
   ChromeToolbar,
   DEFAULT_CHART_SETTINGS,
   DEFAULT_CHART_TEMPLATES,
@@ -35,7 +36,9 @@ import {
 import {
   DrawingQuickStyleBar,
   DrawingSettingsDialog,
+  VolumeProfileSettingsDialog,
 } from "./components/drawing-settings-dialog";
+import { DEFAULT_VOLUME_PROFILE_CONFIG } from "./drawings/volume-profile";
 import { ActiveIndicatorsLegend, ChartOverlayToolbar } from "./panels/chart-panel";
 import { PaperOmsPanel } from "./panels/paper-oms-panel";
 import { createDefaultAlertDraft } from "./alerts/alert-engine";
@@ -597,6 +600,7 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
 
   it("renders IndicatorSettingsDialog (Inputs/Style/Visibility), saves custom config, and passes axe-core", async () => {
     const onSave = vi.fn();
+    const onPreview = vi.fn();
     const { container } = render(
       <IndicatorSettingsDialog
         open={true}
@@ -615,12 +619,15 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
           visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
         }}
         onOpenChange={() => {}}
+        onPreview={onPreview}
         onSave={onSave}
       />,
     );
 
     expect(screen.getByText("SMA (20)")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Length"), { target: { value: "50" } });
+    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ period: 50 }));
+    expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Style" }));
     fireEvent.click(screen.getByRole("button", { name: "dashed" }));
     fireEvent.click(screen.getByRole("tab", { name: "Visibility" }));
@@ -641,6 +648,7 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     const onOpenSettings = vi.fn();
     const onDelete = vi.fn();
     const onSave = vi.fn();
+    const onPreview = vi.fn();
     const drawing = {
       id: "drw-1",
       kind: "trendline" as const,
@@ -668,7 +676,8 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
           tickSizeE9={500_000_000n}
           decimals={2}
           onOpenChange={() => {}}
-          onSave={onSave}
+          onPreview={onPreview}
+        onSave={onSave}
         />
       </div>,
     );
@@ -683,6 +692,8 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     fireEvent.change(screen.getByLabelText("Label / Annotation Text"), {
       target: { value: "Key Support" },
     });
+    expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Key Support" }));
+    expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Coordinates" }));
     fireEvent.click(screen.getByRole("tab", { name: "Visibility" }));
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
@@ -1256,6 +1267,83 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     });
 
     window.localStorage.removeItem(PROVIDERS_STORAGE_KEY);
+  });
+
+
+  it("previews VolumeProfileSettingsDialog edits immediately and rolls back IndicatorSettingsDialog on Cancel", async () => {
+    const onVpPreview = vi.fn();
+    const onVpSave = vi.fn();
+    const onVpOpenChange = vi.fn();
+    const { rerender } = render(
+      <VolumeProfileSettingsDialog
+        open={true}
+        config={DEFAULT_VOLUME_PROFILE_CONFIG}
+        onOpenChange={onVpOpenChange}
+        onPreview={onVpPreview}
+        onSave={onVpSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Row Size"), { target: { value: "48" } });
+    expect(onVpPreview).toHaveBeenLastCalledWith(expect.objectContaining({ rowSize: 48 }));
+    expect(onVpSave).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onVpOpenChange).toHaveBeenCalledWith(false);
+    expect(onVpSave).not.toHaveBeenCalled();
+
+    const onIndPreview = vi.fn();
+    const onIndCancel = vi.fn();
+    const onIndSave = vi.fn();
+    rerender(
+      <IndicatorSettingsDialog
+        open={true}
+        config={{
+          id: "sma-20",
+          label: "SMA (20)",
+          builtin: "sma",
+          period: 20,
+          source: "close",
+          luauScript: null,
+          color: "#2962ff",
+          lineWidth: 2,
+          lineStyle: "solid",
+          opacity: 1,
+          showPriceLabel: true,
+          showPriceLine: false,
+          visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
+        }}
+        onOpenChange={() => {}}
+        onPreview={onIndPreview}
+        onCancel={onIndCancel}
+        onSave={onIndSave}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Length"), { target: { value: "35" } });
+    expect(onIndPreview).toHaveBeenLastCalledWith(expect.objectContaining({ period: 35 }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onIndCancel).toHaveBeenCalledTimes(1);
+    expect(onIndSave).not.toHaveBeenCalled();
+  });
+
+  it("exposes an opacity slider on standalone ColorPickerButton popovers and formats hex8 alpha", () => {
+    const onColorChange = vi.fn();
+    render(
+      <ColorPickerButton
+        ariaLabel="Test swatch"
+        value="#2962ff"
+        onChange={onColorChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Test swatch" }));
+    const slider = screen.getByRole("slider", { name: "Opacity" });
+    expect(slider).toBeTruthy();
+    fireEvent.keyDown(slider, { key: "ArrowLeft" });
+    expect(onColorChange).toHaveBeenCalled();
+    const emitted = onColorChange.mock.calls.at(-1)?.[0];
+    expect(emitted).toMatch(/^#2962ff[0-9a-f]{2}$/);
   });
 
 });
