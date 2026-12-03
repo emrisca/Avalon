@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ColorPickerButton, UiButton, UiSelect, UiSettingRow, UiSwitch } from "@allegedly/ui-chrome";
+import { ColorPickerButton, UiButton, UiSelect, UiSettingRow, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
 import { TPO_COLOR_FIELDS, type TpoSettings } from "../render/tpo-settings";
 
 interface Props {
@@ -27,11 +27,18 @@ export function TpoSettingsDialog({ open, onOpenChange, settings, onChange, days
   const selectedDay = day !== undefined && candidates.includes(day) ? day : candidates[0];
   const isMerged = merges.includes(selectedDay);
   const patch = (change: Partial<TpoSettings>) => onChange({ ...settings, ...change });
+  const dialogDrag = useDraggableDialog(open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/65" />
-      <DialogContent className="fixed left-1/2 top-1/2 z-50 w-[min(460px,92vw)] max-h-[86vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#e6e8ee] shadow-xl">
-        <header className="flex items-center justify-between gap-3 px-5 py-3">
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
+      <DialogContent
+        style={dialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 w-[min(460px,92vw)] max-h-[86vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#e6e8ee] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
+      >
+        <header
+          {...dialogDrag.dragHandleProps}
+          className="flex items-center justify-between gap-3 px-5 py-3"
+        >
           <DialogTitle className="text-base font-semibold">TPO Market Profile settings</DialogTitle>
           <DialogDescription className="sr-only">Configure the calculation, session merges, colors and visibility.</DialogDescription>
           <DialogClose aria-label="Close TPO settings" render={<UiButton variant="ghost" />}>×</DialogClose>

@@ -36,6 +36,7 @@ import {
 import { ChartSettingsDialog } from "./chart-settings-dialog";
 import { type AppUpdateController } from "./app-updates";
 import { DEFAULT_APP_APPEARANCE, type AppAppearanceSettings } from "./app-appearance";
+import { useDraggableDialog } from "./draggable-dialog";
 import { type MarketProviderConfigMap, type MarketProviderId } from "./market-providers";
 
 export type CandleVisualStyle = "monochrome" | "classic";
@@ -328,6 +329,7 @@ export function ChromeToolbar({
   appUpdates,
 }: ChromeToolbarProps) {
   const [commandOpen, setCommandOpen] = useState(false);
+  const commandDrag = useDraggableDialog(commandOpen);
   const [tfMenuOpen, setTfMenuOpen] = useState(false);
   const [favoriteTimeframes, setFavoriteTimeframes] = useState<string[]>(() =>
     loadStoredStringArray(FAVORITE_TF_STORAGE_KEY, DEFAULT_FAVORITE_TIMEFRAMES),
@@ -631,9 +633,15 @@ export function ChromeToolbar({
                 </span>
               )}
             </DialogTrigger>
-            <DialogBackdrop className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px]" />
-            <DialogContent className="fixed left-1/2 top-20 z-50 flex w-full max-w-[460px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-2xl">
-              <div className="flex items-center justify-between border-b border-[#2a2e39] px-4 py-3">
+            <DialogBackdrop className="fixed inset-0 z-40 bg-transparent" />
+            <DialogContent
+              style={commandDrag.dialogStyle}
+              className="fixed left-1/2 top-20 z-50 flex w-full max-w-[460px] -translate-x-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-2xl"
+            >
+              <div
+                {...commandDrag.dragHandleProps}
+                className="flex items-center justify-between border-b border-[#2a2e39] px-4 py-3"
+              >
                 <DialogTitle className="text-[16px] font-semibold tracking-[-0.01em] text-[#f0f3fa]">
                   Symbol Search
                 </DialogTitle>

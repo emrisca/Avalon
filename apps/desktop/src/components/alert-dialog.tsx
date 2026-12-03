@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { UiButton, UiInput, UiSelect, UiSwitch } from "@allegedly/ui-chrome";
+import { UiButton, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
 import {
   ALERT_OPERATOR_LABELS,
   ALERT_TRIGGER_LABELS,
@@ -89,6 +89,8 @@ export function AlertDialog({
     }
   }, [open, initialAlert, mode]);
 
+  const dialogDrag = useDraggableDialog(open && Boolean(draft));
+
   if (!open || !draft) return null;
 
   const symbols = Array.from(new Set([draft.symbol, ...availableSymbols]));
@@ -151,14 +153,18 @@ export function AlertDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
       <DialogContent
         aria-label={mode === "edit" ? `Edit alert on ${draft.symbol}` : `Create alert on ${draft.symbol}`}
+        style={dialogDrag.dialogStyle}
         className="fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[10px] border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#1e222d)] text-[var(--app-text,#e6e8ee)] shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
       >
         <form onSubmit={handleSubmit} className="flex flex-col">
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-[var(--app-border,#2a2e39)] px-6 py-4">
+          {/* Header (drag handle) */}
+          <div
+            {...dialogDrag.dragHandleProps}
+            className="flex items-center justify-between border-b border-[var(--app-border,#2a2e39)] px-6 py-4"
+          >
             <div className="flex items-center gap-2.5">
               <DialogTitle className="text-[15px] font-semibold tracking-tight text-[var(--app-text-strong,#f0f3fa)]">
                 {mode === "edit" ? "Edit alert on" : "Create alert on"}

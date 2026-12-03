@@ -13,6 +13,7 @@ import {
   MARKET_DATA_PROVIDERS,
   type MarketProviderConfigMap,
   type MarketProviderId,
+  useDraggableDialog,
 } from "@allegedly/ui-chrome";
 import {
   SYMBOL_CATALOG,
@@ -270,13 +271,15 @@ export function SymbolSearchDialog({
 
   const activeProviderMeta =
     providerFilter === "all" ? null : getMarketProviderMeta(providerFilter);
+  const dialogDrag = useDraggableDialog(open);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
       <DialogContent
         onKeyDown={handleKeyDown}
-        className="fixed left-1/2 top-[8vh] z-50 flex max-h-[82vh] w-[min(800px,94vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#14161c)] text-[var(--app-text,#d1d4dc)] shadow-[0_28px_72px_rgba(0,0,0,0.48)]"
+        style={dialogDrag.dialogStyle}
+        className="fixed left-1/2 top-[8vh] z-50 flex max-h-[82vh] w-[min(800px,94vw)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#14161c)] text-[var(--app-text,#d1d4dc)] shadow-[0_28px_72px_rgba(0,0,0,0.58)]"
       >
         <DialogTitle className="sr-only">
           {mode === "watchlist" ? "Add Symbol to Watchlist" : "Symbol Search"}
@@ -285,8 +288,11 @@ export function SymbolSearchDialog({
           Search symbols across Crypto, Futures, Stocks, ETFs, Forex, Indices, Bonds, and Options with market data provider filter tabs.
         </DialogDescription>
 
-        {/* Search Input Row */}
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--app-border,#262a34)] px-4">
+        {/* Search Input Row (drag handle on empty bar area) */}
+        <div
+          {...dialogDrag.dragHandleProps}
+          className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--app-border,#262a34)] px-4"
+        >
           <svg
             aria-hidden="true"
             viewBox="0 0 20 20"

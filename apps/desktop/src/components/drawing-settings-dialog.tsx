@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ColorPickerButton, SettingsCogIcon, UiInput, UiSelect, UiSwitch } from "@allegedly/ui-chrome";
+import { ColorPickerButton, SettingsCogIcon, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
 import {
   DEFAULT_DRAWING_VISIBILITY,
   getDrawingToolMeta,
@@ -611,15 +611,20 @@ export function VolumeProfileSettingsDialog({
 
   const patchDraft = (patch: Partial<VolumeProfileConfig>) =>
     setDraft((prev) => ({ ...prev, ...patch }));
+  const vpDialogDrag = useDraggableDialog(open);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
       <DialogContent
         aria-label={`${title} settings`}
-        className="fixed left-1/2 top-1/2 z-50 flex w-[440px] max-w-[94vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+        style={vpDialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex w-[440px] max-w-[94vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
       >
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
+        <div
+          {...vpDialogDrag.dragHandleProps}
+          className="flex items-center justify-between px-5 pb-2 pt-4"
+        >
           <DialogTitle className="text-[17px] font-semibold tracking-[-0.01em] text-[#f0f3fa]">
             {title}
           </DialogTitle>
@@ -888,6 +893,8 @@ export function DrawingSettingsDialog({
     middleLineColor, middleLineStyle, extendLeft, extendRight, label, fontSize, textColor, locked,
     visibility, anchorPrices, anchorTimes, vpConfig, avwapShowBands, avwapBandMult, rrRatio, position]);
 
+  const drawingDialogDrag = useDraggableDialog(open && Boolean(drawing));
+
   if (!drawing) return null;
 
   const meta = getDrawingToolMeta(drawing.kind);
@@ -1013,13 +1020,17 @@ export function DrawingSettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
       <DialogContent
         aria-label={`${meta.label} settings`}
-        className="fixed left-1/2 top-1/2 z-50 flex w-[440px] max-w-[94vw] max-h-[92vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+        style={drawingDialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex w-[440px] max-w-[94vw] max-h-[92vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
       >
-        {/* Clean TradingView Header */}
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
+        {/* Clean TradingView Header (drag handle) */}
+        <div
+          {...drawingDialogDrag.dragHandleProps}
+          className="flex items-center justify-between px-5 pb-2 pt-4"
+        >
           <div className="flex min-w-0 items-center gap-2">
             {editingTitle ? (
               <input

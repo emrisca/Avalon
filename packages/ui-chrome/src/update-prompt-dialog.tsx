@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { UiButton } from "./primitives";
+import { useDraggableDialog } from "./draggable-dialog";
 import {
   formatReleaseDate,
   formatUpdateBytes,
@@ -20,6 +21,7 @@ export interface UpdatePromptDialogProps {
 export function UpdatePromptDialog({ updates }: UpdatePromptDialogProps) {
   const { available, status, progress, error, currentVersion, promptOpen, onPromptOpenChange } =
     updates;
+  const dialogDrag = useDraggableDialog(promptOpen && Boolean(available));
 
   if (!available) return null;
 
@@ -36,13 +38,17 @@ export function UpdatePromptDialog({ updates }: UpdatePromptDialogProps) {
         onPromptOpenChange(nextOpen);
       }}
     >
-      <DialogBackdrop className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-[70] bg-transparent" />
       <DialogContent
         aria-label="Update available"
+        style={dialogDrag.dialogStyle}
         className="fixed left-1/2 top-1/2 z-[70] flex w-[460px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#14171f)] text-[var(--app-text,#d1d4dc)] shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--app-border,#23262f)] px-5 py-4">
+        {/* Header (drag handle) */}
+        <div
+          {...dialogDrag.dragHandleProps}
+          className="flex items-start justify-between gap-3 border-b border-[var(--app-border,#23262f)] px-5 py-4"
+        >
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-500/25 bg-emerald-500/12 text-emerald-500">
               <svg

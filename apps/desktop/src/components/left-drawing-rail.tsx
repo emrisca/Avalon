@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   DRAWING_SLOTS,
   DRAWING_TOOL_META,
@@ -54,6 +54,9 @@ export function LeftDrawingRail({
   onClearDrawings,
 }: LeftDrawingRailProps) {
   const railRef = useRef<HTMLElement | null>(null);
+  const slotRefs = useRef<Partial<Record<ToolSlotId, HTMLDivElement | null>>>({});
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
+  const [flyoutTop, setFlyoutTop] = useState<number>(6);
   const [openSlot, setOpenSlot] = useState<ToolSlotId | null>(null);
   const [slotTools, setSlotTools] = useState<Record<ToolSlotId, PlacedDrawingKind>>(() => ({
     lines: "trendline",
@@ -100,6 +103,21 @@ export function LeftDrawingRail({
   const favSet = new Set<PlacedDrawingKind>(favoriteTools);
   const openSlotDef = openSlot ? DRAWING_SLOTS.find((s) => s.id === openSlot) ?? null : null;
 
+  useLayoutEffect(() => {
+    if (!openSlot) return;
+    const railEl = railRef.current;
+    const slotEl = slotRefs.current[openSlot];
+    if (!railEl || !slotEl) return;
+    const railRect = railEl.getBoundingClientRect();
+    const slotRect = slotEl.getBoundingClientRect();
+    const desiredTop = Math.round(slotRect.top - railRect.top);
+    const flyoutH = flyoutRef.current?.offsetHeight ?? 0;
+    const maxBottom = Math.max(railRect.height, window.innerHeight - railRect.top) - 12;
+    const clampedTop =
+      flyoutH > 0 ? Math.max(6, Math.min(desiredTop, maxBottom - flyoutH)) : Math.max(6, desiredTop);
+    setFlyoutTop(clampedTop);
+  }, [openSlot]);
+
   const handleSelectFromDrawer = (kind: PlacedDrawingKind, slotId: ToolSlotId) => {
     setSlotTools((prev) => ({ ...prev, [slotId]: kind }));
     onSelectTool(kind);
@@ -144,7 +162,13 @@ export function LeftDrawingRail({
           const isDrawerOpen = openSlot === slot.id;
 
           return (
-            <div key={slot.id} className="group relative flex w-full items-center justify-center">
+            <div
+              key={slot.id}
+              ref={(el) => {
+                slotRefs.current[slot.id] = el;
+              }}
+              className="group relative flex w-full items-center justify-center"
+            >
               <button
                 type="button"
                 title={`${currentMeta.label} (${slot.label})`}
@@ -425,12 +449,14 @@ export function LeftDrawingRail({
         </svg>
       </button>
 
-      {/* Right-side Category Flyout Drawer */}
+      {/* Right-side Category Flyout Drawer (aligned vertically with the clicked tool) */}
       {openSlotDef && (
         <div
+          ref={flyoutRef}
           role="dialog"
           aria-label={openSlotDef.label}
-          className="absolute left-full top-1.5 z-50 ml-1 w-[272px] max-h-[calc(100vh-112px)] overflow-y-auto rounded-lg border border-[var(--app-border,#2c3140)] bg-[var(--app-surface-bg,#14161d)] py-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.72)] backdrop-blur-md"
+          style={{ top: `${flyoutTop}px` }}
+          className="absolute left-full z-50 ml-1 w-[272px] max-h-[calc(100vh-112px)] overflow-y-auto rounded-lg border border-[var(--app-border,#2c3140)] bg-[var(--app-surface-bg,#14161d)] py-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.72)]"
         >
           {openSlotDef.id === "icons" ? (
             <div className="px-2.5 py-1.5">

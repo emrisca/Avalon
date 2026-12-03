@@ -1234,8 +1234,9 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
           // Low-profile vertical divider where stitched Coinbase history transitions to Vest perp data
           const historyStitch = this.source.getHistoryStitch();
           if (historyStitch && candles.length > 0) {
-            const boundaryX = bridge.timeToX(historyStitch.boundaryTimeSec);
-            if (boundaryX !== null) {
+            const rawX = scale.timeToCoordinate(historyStitch.boundaryTimeSec as UTCTimestamp);
+            const boundaryX = rawX !== null ? Number(rawX) : null;
+            if (boundaryX !== null && Number.isFinite(boundaryX)) {
               const dividerX = Math.round(boundaryX - bridge.barSpacing * 0.5) + 0.5;
               if (dividerX >= -2 && dividerX <= w + 2) {
                 context.save();
@@ -1916,7 +1917,8 @@ export function ChartPanel({
   });
   const [isDraggingBar, setIsDraggingBar] = useState<boolean>(false);
   const [loadingOlderHistoryUi, setLoadingOlderHistoryUi] = useState<boolean>(false);
-  const [stitchedHistoryPill, setStitchedHistoryPill] = useState<string | null>(null);
+  const stitchedPillRef = useRef<HTMLDivElement | null>(null);
+  const stitchedPillLabelRef = useRef<HTMLSpanElement | null>(null);
   const historyGenRef = useRef<number>(0);
   const barDragRef = useRef<{
     pointerId: number;
@@ -3357,7 +3359,9 @@ export function ChartPanel({
     let olderHistoryExhausted = false;
     let vestHistoryExhausted = false;
     let lastStitchedPill: string | null = null;
-    setStitchedHistoryPill(null);
+    if (stitchedPillRef.current) {
+      stitchedPillRef.current.style.display = "none";
+    }
     let hasPagedHistory = false;
     let olderHistoryUiTimer: ReturnType<typeof setTimeout> | null = null;
     const historyLimit = 25_000;
@@ -3375,7 +3379,13 @@ export function ChartPanel({
       }
       if (nextPill !== lastStitchedPill) {
         lastStitchedPill = nextPill;
-        setStitchedHistoryPill(nextPill);
+        const elPill = stitchedPillRef.current;
+        if (elPill) {
+          elPill.style.display = nextPill ? "flex" : "none";
+          if (nextPill && stitchedPillLabelRef.current) {
+            stitchedPillLabelRef.current.textContent = `${nextPill} history`;
+          }
+        }
       }
     };
 
@@ -3437,7 +3447,6 @@ export function ChartPanel({
           tpo.add(Number(bar.time), bar.low, bar.high);
         }
       }
-      fadeHistory(merged.keptTimes);
       hasPagedHistory = true;
       const prevRange = chart.timeScale().getVisibleLogicalRange();
       activeCandles = merged.candles;
@@ -3586,8 +3595,9 @@ export function ChartPanel({
       }
     };
     const syncAlertBadgePositions = () => {
-      const containerH = el.clientHeight || 0;
       const currentAlerts = alertsRef.current;
+      if (currentAlerts.length === 0) return;
+      const containerH = el.clientHeight || 0;
       for (const al of currentAlerts) {
         if (al.symbol !== symbol) continue;
         const badgeEl = alertBadgeRefs.current.get(al.id);
@@ -3765,7 +3775,7 @@ export function ChartPanel({
         source: dataSource,
         symbol,
         timeframe,
-        limit: dataSource === "vest_ws" ? 2500 : 1500,
+        limit: 1500,
         signal: backfillAbort.signal,
       })
         .then(({ bars, primaryExhausted, stitch }) => {
@@ -4873,6 +4883,15 @@ export function ChartPanel({
       if (isTyping) return;
 
       if (ev.key === "Escape") {
+        // Exit active drawing tool without deleting in-progress multipoint/freehand drawings
+        const tool = activeToolRef.current;
+        const meta = getDrawingToolMeta(tool);
+        if (
+          (meta.interaction === "multipoint" || meta.interaction === "freehand") &&
+          draftAnchors.length >= 2
+        ) {
+          finishDrawing(tool as PlacedDrawingKind, draftAnchors);
+        }
         draftAnchors = [];
         hoverAnchor = null;
         isFreehandDrawing = false;
@@ -5886,21 +5905,25 @@ export function ChartPanel({
           )}
         </div>
 
-        {/* Low-profile indicator when scrolled left into stitched Coinbase historical candles */}
-        {stitchedHistoryPill && !loadingOlderHistoryUi && (
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="stitched-history-indicator"
-            className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140]/80 bg-[#14171f]/80 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] backdrop-blur-xs select-none"
-          >
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-[#60a5fa]/80"
-            />
-            <span>{stitchedHistoryPill} history</span>
-          </div>
-        )}
+        {/* Low-profile indicator when scrolled left into stitched Coinbase historical candles (ref-driven, 0 React re-renders) */}
+        <div
+          ref={stitchedPillRef}
+          role="status"
+          aria-live="polite"
+          data-testid="stitched-history-indicator"
+          style={{ display: "none" }}
+          className={
+            loadingOlderHistoryUi
+              ? "pointer-events-none absolute bottom-16 left-3 z-20 items-center gap-1.5 rounded border border-[#2c3140]/80 bg-[#14171f]/85 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] select-none"
+              : "pointer-events-none absolute bottom-10 left-3 z-20 items-center gap-1.5 rounded border border-[#2c3140]/80 bg-[#14171f]/85 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] select-none"
+          }
+        >
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full bg-[#60a5fa]/80"
+          />
+          <span ref={stitchedPillLabelRef}>Coinbase history</span>
+        </div>
 
         {/* Subtle non-flickering status hint while fetching older scroll-back candles */}
         {loadingOlderHistoryUi && (

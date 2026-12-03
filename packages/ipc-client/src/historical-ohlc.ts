@@ -512,74 +512,140 @@ export async function fetchHistoricalOhlc(
   return [];
 }
 
+interface StitchCacheEntry {
+  result: FetchHistoricalOhlcWithStitchResult;
+  expiresAtMs: number;
+}
+
+const STITCH_CACHE_TTL_MS = 60_000;
+const STITCH_CACHE_MAX_ENTRIES = 48;
+const stitchCache = new Map<string, StitchCacheEntry>();
+const inflightStitchRequests = new Map<string, Promise<FetchHistoricalOhlcWithStitchResult>>();
+
+export function clearHistoricalOhlcCache(): void {
+  stitchCache.clear();
+  inflightStitchRequests.clear();
+}
+
+function getStitchCacheKey(params: FetchHistoricalOhlcParams): string | null {
+  // Never cache custom test fetchImpls or paginated scroll-back windows
+  if (params.fetchImpl || params.endTimeSec !== undefined || params.source === "paper_sim") {
+    return null;
+  }
+  return `${params.source}|${params.symbol}|${params.timeframe}|${params.limit ?? 1500}`;
+}
+
+function writeStitchCache(key: string, result: FetchHistoricalOhlcWithStitchResult): void {
+  if (stitchCache.size >= STITCH_CACHE_MAX_ENTRIES) {
+    const oldestKey = stitchCache.keys().next().value;
+    if (oldestKey !== undefined) stitchCache.delete(oldestKey);
+  }
+  stitchCache.set(key, {
+    result,
+    expiresAtMs: Date.now() + STITCH_CACHE_TTL_MS,
+  });
+}
+
 /**
  * Fetches initial historical OHLCV bars and, when on Vest Markets (`vest_ws`) for a
  * crypto symbol that Coinbase Exchange also lists, seamlessly stitches older Coinbase
  * bars strictly to the left of Vest's earliest perp candle once Vest history runs out.
+ *
+ * Uses an in-memory 60s LRU cache + in-flight request deduplication + parallel Coinbase
+ * window fetches so switching providers/timeframes is fast and never stalls.
  */
 export async function fetchHistoricalOhlcWithStitch(
   params: FetchHistoricalOhlcParams,
 ): Promise<FetchHistoricalOhlcWithStitchResult> {
-  const { source, symbol, timeframe, limit = 1500, endTimeSec, signal, fetchImpl } = params;
-  const primaryBars = await fetchHistoricalOhlc(params);
-
-  if (source !== "vest_ws" || endTimeSec !== undefined) {
-    return { bars: primaryBars, primaryExhausted: false, stitch: null };
+  const cacheKey = getStitchCacheKey(params);
+  if (cacheKey) {
+    const cached = stitchCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return cached.result;
+    }
+    const existingInflight = inflightStitchRequests.get(cacheKey);
+    if (existingInflight) {
+      return existingInflight;
+    }
   }
 
-  const primaryExhausted = primaryBars.length > 0 && primaryBars.length < limit;
-  if (!primaryExhausted || !canStitchCoinbaseBehindVest(symbol)) {
-    return { bars: primaryBars, primaryExhausted, stitch: null };
-  }
+  const run = async (): Promise<FetchHistoricalOhlcWithStitchResult> => {
+    const { source, symbol, timeframe, limit = 1500, endTimeSec, signal, fetchImpl } = params;
+    const primaryBars = await fetchHistoricalOhlc(params);
 
-  const boundaryTimeSec = primaryBars[0].time;
-  const remaining = Math.max(0, limit - primaryBars.length);
-  const maxFallbackPages = Math.min(3, Math.max(1, Math.ceil(remaining / 300)));
+    if (source !== "vest_ws" || endTimeSec !== undefined) {
+      return { bars: primaryBars, primaryExhausted: false, stitch: null };
+    }
 
-  const stitchedOlder: HistoricalOhlcBar[] = [];
-  let cursorSec = boundaryTimeSec;
+    const primaryExhausted = primaryBars.length > 0 && primaryBars.length < limit;
+    if (!primaryExhausted || !canStitchCoinbaseBehindVest(symbol)) {
+      return { bars: primaryBars, primaryExhausted, stitch: null };
+    }
 
-  for (let page = 0; page < maxFallbackPages; page++) {
-    if (signal?.aborted) break;
-    if (stitchedOlder.length >= remaining) break;
-    try {
-      const pageBars = await fetchHistoricalOhlc({
+    const boundaryTimeSec = primaryBars[0].time;
+    const remaining = Math.max(0, limit - primaryBars.length);
+    const maxFallbackPages = Math.min(3, Math.max(1, Math.ceil(remaining / 300)));
+
+    // Fetch Coinbase windows strictly before `boundaryTimeSec` in parallel (3x faster than sequential).
+    const granularity = mapTimeframeToCoinbaseGranularity(timeframe);
+    const windowSec = granularity * 300;
+    const pagePromises = Array.from({ length: maxFallbackPages }, (_, pageIdx) => {
+      const pageEndSec = boundaryTimeSec - pageIdx * windowSec;
+      if (pageEndSec <= 0) return Promise.resolve<HistoricalOhlcBar[]>([]);
+      return fetchHistoricalOhlc({
         source: "coinbase_ws",
         symbol,
         timeframe,
         limit: 300,
-        endTimeSec: cursorSec,
+        endTimeSec: pageEndSec,
         signal,
         fetchImpl,
-      });
-      const older = pageBars.filter((bar) => bar.time < cursorSec);
-      if (older.length === 0) break;
-      stitchedOlder.unshift(...older);
-      cursorSec = older[0].time;
-      if (pageBars.length < 150) break;
-    } catch {
-      break;
+      }).catch(() => [] as HistoricalOhlcBar[]);
+    });
+
+    const pages = await Promise.all(pagePromises);
+    const stitchedOlder = finalizeSortedBars(
+      pages.flat().filter((bar) => bar.time < boundaryTimeSec),
+      0,
+    );
+
+    if (stitchedOlder.length === 0) {
+      return { bars: primaryBars, primaryExhausted: true, stitch: null };
     }
-  }
 
-  if (stitchedOlder.length === 0) {
-    return { bars: primaryBars, primaryExhausted: true, stitch: null };
-  }
+    const trimmedOlder =
+      stitchedOlder.length > remaining
+        ? stitchedOlder.slice(stitchedOlder.length - remaining)
+        : stitchedOlder;
 
-  const trimmedOlder =
-    stitchedOlder.length > remaining
-      ? stitchedOlder.slice(stitchedOlder.length - remaining)
-      : stitchedOlder;
-
-  return {
-    bars: finalizeSortedBars([...trimmedOlder, ...primaryBars], 0),
-    primaryExhausted: true,
-    stitch: {
-      primarySource: "vest_ws",
-      fallbackSource: "coinbase_ws",
-      primaryLabel: "Vest",
-      fallbackLabel: "Coinbase",
-      boundaryTimeSec,
-    },
+    return {
+      bars: finalizeSortedBars([...trimmedOlder, ...primaryBars], 0),
+      primaryExhausted: true,
+      stitch: {
+        primarySource: "vest_ws",
+        fallbackSource: "coinbase_ws",
+        primaryLabel: "Vest",
+        fallbackLabel: "Coinbase",
+        boundaryTimeSec,
+      },
+    };
   };
+
+  if (!cacheKey) {
+    return run();
+  }
+
+  const promise = run()
+    .then((result) => {
+      if (result.bars.length > 0) {
+        writeStitchCache(cacheKey, result);
+      }
+      return result;
+    })
+    .finally(() => {
+      inflightStitchRequests.delete(cacheKey);
+    });
+
+  inflightStitchRequests.set(cacheKey, promise);
+  return promise;
 }

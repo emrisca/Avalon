@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { ColorPickerButton, UiButton, UiInput, UiSelect } from "@allegedly/ui-chrome";
+import { ColorPickerButton, UiButton, UiInput, UiSelect, useDraggableDialog } from "@allegedly/ui-chrome";
 import {
   cloneVwapKeyLevelsConfig,
   DEFAULT_VWAP_KEY_LEVELS_CONFIG,
@@ -115,13 +115,20 @@ export function VwapKeyLevelsSettingsDialog({
   const patch = (partial: Partial<VwapKeyLevelsConfig>) => {
     onChange({ ...config, ...partial });
   };
+  const dialogDrag = useDraggableDialog(open);
 
   return (
     <Dialog open={open} onOpenChange={dismiss} closeOnOutsidePress={false}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
-      <DialogContent className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(430px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
-        {/* Header */}
-        <div className="flex h-12 shrink-0 items-center justify-between px-5 pt-1">
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
+      <DialogContent
+        style={dialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(430px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]"
+      >
+        {/* Header (drag handle) */}
+        <div
+          {...dialogDrag.dragHandleProps}
+          className="flex h-12 shrink-0 items-center justify-between px-5 pt-1"
+        >
           <DialogTitle className="text-[16px] font-semibold tracking-tight text-[#f0f3fa]">
             VWAP Key Levels
           </DialogTitle>
@@ -431,12 +438,19 @@ export function TradingSessionsSettingsDialog({
   const patch = (partial: Partial<TradingSessionsConfig>) => {
     onChange({ ...config, ...partial });
   };
+  const dialogDrag = useDraggableDialog(open);
 
   return (
     <Dialog open={open} onOpenChange={dismiss} closeOnOutsidePress={false}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
-      <DialogContent className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(450px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
-        <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--app-border,#262a34)] px-5">
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
+      <DialogContent
+        style={dialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex max-h-[86vh] w-[min(450px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]"
+      >
+        <div
+          {...dialogDrag.dragHandleProps}
+          className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--app-border,#262a34)] px-5"
+        >
           <div>
             <DialogTitle className="text-[16px] font-semibold tracking-tight text-[#f0f3fa]">
               Trading Sessions

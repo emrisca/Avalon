@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { BuiltinStudyKind, StudyRunResponse } from "@allegedly/ipc-client";
+import { useDraggableDialog } from "@allegedly/ui-chrome";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -424,14 +425,21 @@ export function IndicatorsDialog({
 
   const sidebarTabCls =
     "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-[#b8becd] transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/50 data-selected:bg-[#2b2f3a] data-selected:font-medium data-selected:text-[#f4f6fa]";
+  const dialogDrag = useDraggableDialog(open);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
 
-      <DialogContent className="fixed left-1/2 top-1/2 z-50 flex h-[min(580px,84vh)] w-[min(840px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.72)]">
-        {/* Header */}
-        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#23262f] px-5">
+      <DialogContent
+        style={dialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex h-[min(580px,84vh)] w-[min(840px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.72)]"
+      >
+        {/* Header (drag handle) */}
+        <div
+          {...dialogDrag.dragHandleProps}
+          className="flex h-14 shrink-0 items-center justify-between border-b border-[#23262f] px-5"
+        >
           <div>
             <DialogTitle className="text-[17px] font-semibold tracking-tight text-[#f1f3f8]">
               Indicators, metrics, and strategies

@@ -6,6 +6,7 @@ export * from "./status-bar";
 export * from "./workspace-host";
 export * from "./color-picker";
 export * from "./app-appearance";
+export * from "./draggable-dialog";
 export * from "./market-providers";
 export * from "./primitives";
 export * from "./app-updates";

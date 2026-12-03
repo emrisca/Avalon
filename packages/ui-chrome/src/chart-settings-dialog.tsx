@@ -12,6 +12,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import { SettingsCogIcon, UiButton, UiInput, UiSettingRow, UiSwitch, UiSelect } from "./primitives";
 import { ColorPickerButton, type PickerLineStyle } from "./color-picker";
+import { useDraggableDialog } from "./draggable-dialog";
 import {
   APP_THEME_PRESETS,
   cloneAppAppearance,
@@ -199,6 +200,9 @@ export function ChartSettingsDialog({
     }
   }, [open, initialTab, highlightProviderId]);
 
+  const settingsDrag = useDraggableDialog(open);
+  const saveModalDrag = useDraggableDialog(saveModalOpen);
+
   const update = <K extends keyof ChartSettings>(
     section: K,
     patch: Partial<ChartSettings[K]>,
@@ -331,11 +335,17 @@ export function ChartSettingsDialog({
         )}
       </DialogTrigger>
 
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
 
-      <DialogContent className="fixed left-1/2 top-1/2 z-50 flex h-[min(620px,86vh)] w-[min(720px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
-        {/* Header */}
-        <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.06] px-5">
+      <DialogContent
+        style={settingsDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex h-[min(620px,86vh)] w-[min(720px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
+      >
+        {/* Header (drag handle) */}
+        <div
+          {...settingsDrag.dragHandleProps}
+          className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.06] px-5"
+        >
           <div>
             <DialogTitle className="text-[17px] font-semibold tracking-tight text-[#f1f3f8]">
               Settings
@@ -1578,14 +1588,14 @@ export function ChartSettingsDialog({
               </label>
             </TabsPanel>
 
-            {/* 7b. APPEARANCE (Single Theme: Dark / Light mode) */}
-            <TabsPanel value="appearance" className="space-y-4">
+            {/* 7b. APPEARANCE (Dark / Light / Custom theme colors) */}
+            <TabsPanel value="appearance" className="space-y-5">
               <div>
                 <div className={SECTION_HDR_CLS}>Appearance</div>
                 <p className="mb-3 text-[12px] leading-relaxed text-[#9598a1]">
-                  Switch between dark and light mode across the app workspace.
+                  Switch between dark, light, or your own custom colors across the app workspace.
                 </p>
-                <div role="radiogroup" aria-label="Theme mode" className="grid grid-cols-2 gap-2.5">
+                <div role="radiogroup" aria-label="Theme mode" className="grid grid-cols-3 gap-2.5">
                   {APP_THEME_PRESETS.map((preset) => {
                     const active = (appAppearance.mode ?? appAppearance.preset) === preset.id;
                     return (
@@ -1622,8 +1632,92 @@ export function ChartSettingsDialog({
                       </button>
                     );
                   })}
+                  {(() => {
+                    const customActive = (appAppearance.mode ?? appAppearance.preset) === "custom";
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={customActive}
+                        onClick={() =>
+                          onAppAppearanceChange?.(getAppAppearanceForMode("custom", appAppearance))
+                        }
+                        className={
+                          customActive
+                            ? "flex flex-col gap-2 rounded-lg border border-white/30 bg-white/[0.08] p-3 text-left transition-colors"
+                            : "flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#16181f] p-3 text-left transition-colors hover:border-white/20"
+                        }
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[12px] font-medium text-[#f4f4f5]">Custom</span>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-white/15"
+                              style={{ backgroundColor: appAppearance.chromeBg }}
+                            />
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-white/15"
+                              style={{ backgroundColor: appAppearance.accentColor }}
+                            />
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-[#8b8f9c]">Choose your own colors</span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
+
+              {(appAppearance.mode ?? appAppearance.preset) === "custom" && (
+                <div className="space-y-2.5 border-t border-white/[0.08] pt-4">
+                  <div className="flex items-center justify-between">
+                    <div className={SECTION_HDR_CLS + " !mb-0"}>Custom Colors</div>
+                    <UiButton
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() =>
+                        onAppAppearanceChange?.(
+                          getAppAppearanceForMode("custom", getAppAppearanceForMode("dark")),
+                        )
+                      }
+                    >
+                      Reset to dark defaults
+                    </UiButton>
+                  </div>
+                  {(
+                    [
+                      ["chromeBg", "Shell / Chrome background"],
+                      ["panelBg", "Panels & sidebars"],
+                      ["surfaceBg", "Modals & surfaces"],
+                      ["borderColor", "Borders & dividers"],
+                      ["accentColor", "Accent / highlight"],
+                      ["textStrongColor", "Primary text"],
+                      ["textColor", "Body text"],
+                      ["mutedColor", "Muted text"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key} className="flex items-center justify-between gap-3 py-1">
+                      <span className="text-[12.5px] text-[#d1d4dc]">{label}</span>
+                      <div className="flex items-center gap-2">
+                        <ColorSwatch
+                          label={label}
+                          value={appAppearance[key]}
+                          onChange={(nextHex) =>
+                            onAppAppearanceChange?.({
+                              ...getAppAppearanceForMode("custom", appAppearance),
+                              [key]: nextHex,
+                            })
+                          }
+                        />
+                        <span className="w-[62px] font-mono text-[11px] text-[#8b8f9c]">
+                          {appAppearance[key]}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </TabsPanel>
 
             {/* 7c. MARKET DATA PROVIDERS */}
@@ -2192,12 +2286,16 @@ export function ChartSettingsDialog({
             }
           }}
         >
-          <DialogBackdrop className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-[2px]" />
+          <DialogBackdrop className="fixed inset-0 z-[60] bg-transparent" />
           <DialogContent
             aria-label="Save chart template"
-            className="fixed left-1/2 top-1/2 z-[60] flex w-[380px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+            style={saveModalDrag.dialogStyle}
+            className="fixed left-1/2 top-1/2 z-[60] flex w-[380px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
           >
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+            <div
+              {...saveModalDrag.dragHandleProps}
+              className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5"
+            >
               <div>
                 <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#f1f3f8]">
                   Save Template

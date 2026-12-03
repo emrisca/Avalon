@@ -12,7 +12,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { DEFAULT_VWAP, type VwapSettings } from "../indicators/vwap-settings";
 import { DEFAULT_VOLUME, type VolumeSettings } from "../indicators/volume-settings";
-import { ColorPickerButton, colorWithOpacity, UiInput, UiSelect, UiSwitch } from "@allegedly/ui-chrome";
+import { ColorPickerButton, colorWithOpacity, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
 
 export type IndicatorLineStyle = "solid" | "dashed" | "dotted";
 export type IndicatorPriceSource = "close" | "open" | "high" | "low" | "hl2" | "hlc3" | "ohlc4";
@@ -229,14 +229,20 @@ function IndicatorSettingsEditor({
     );
   };
 
+  const dialogDrag = useDraggableDialog(open);
+
   return (
     <Dialog open={open} onOpenChange={dismiss} closeOnOutsidePress={false}>
-      <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
+      <DialogBackdrop className="fixed inset-0 z-50 bg-transparent" />
       <DialogContent
         aria-label={`Indicator settings for ${draft.label}`}
-        className="fixed left-1/2 top-1/2 z-50 flex w-[440px] max-w-[94vw] max-h-[92vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+        style={dialogDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-50 flex w-[440px] max-w-[94vw] max-h-[92vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
       >
-        <div className="flex items-center justify-between px-5 pb-2 pt-4">
+        <div
+          {...dialogDrag.dragHandleProps}
+          className="flex items-center justify-between px-5 pb-2 pt-4"
+        >
           <DialogTitle className="truncate text-[18px] font-semibold tracking-[-0.01em] text-[#f0f3fa]">
             {draft.label}
           </DialogTitle>
