@@ -3,6 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import {
+  computePerpSizing,
+  perpAmountFromMarginPercent,
+  type OrderSizingMode,
+  type PerpMarginMode,
+  type PerpSizeUnit,
+} from "./perp-sizing";
+import {
   BOOK_STATE_LABELS,
   BookState,
   formatFixedE9,
@@ -153,6 +160,19 @@ export function PaperOmsPanel({
   const [activeTab, setActiveTab] = useState<PaperOmsTabValue>(defaultTab);
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [orderType, setOrderType] = useState<"market" | "limit" | "stop">("market");
+  const [sizingMode, setSizingMode] = useState<OrderSizingMode>(() => {
+    try {
+      const saved = localStorage.getItem("allegedly.order.sizingMode");
+      if (saved === "perp" || saved === "contracts") return saved;
+    } catch {
+      // ignore
+    }
+    return symbol.toUpperCase().includes("PERP") ? "perp" : "contracts";
+  });
+  const [perpMarginMode, setPerpMarginMode] = useState<PerpMarginMode>("cross");
+  const [perpLeverage, setPerpLeverage] = useState<number>(10);
+  const [perpSizeUnit, setPerpSizeUnit] = useState<PerpSizeUnit>("usd");
+  const [perpAmountText, setPerpAmountText] = useState<string>("1000");
   const [qtyText, setQtyText] = useState<string>("0.50");
   const [priceText, setPriceText] = useState<string>("");
   const [exitsOpen, setExitsOpen] = useState<boolean>(true);
@@ -176,6 +196,7 @@ export function PaperOmsPanel({
   }, [symbol, decimals]);
 
   const parsedQty = Math.max(0.01, Number.parseFloat(qtyText) || 0.5);
+  const parsedPerpAmount = Math.max(0, Number.parseFloat(perpAmountText) || 0);
   const parsedPrice = Number.parseFloat(priceText);
   const effectivePrice =
     orderType === "market"
@@ -188,9 +209,33 @@ export function PaperOmsPanel({
           ? askPrice
           : bidPrice;
 
-  const notionalUsd = parsedQty * effectivePrice;
   const availableMargin = 50000;
-  const tickValueUsd = tickSize * parsedQty;
+  const perpSizing = useMemo(
+    () =>
+      computePerpSizing({
+        side,
+        price: effectivePrice,
+        amount: parsedPerpAmount,
+        sizeUnit: perpSizeUnit,
+        leverage: perpLeverage,
+        availableMargin,
+      }),
+    [side, effectivePrice, parsedPerpAmount, perpSizeUnit, perpLeverage],
+  );
+
+  const effectiveOrderQty = sizingMode === "perp" ? Math.max(0.0001, perpSizing.baseQty) : parsedQty;
+  const notionalUsd = sizingMode === "perp" ? perpSizing.notionalUsd : parsedQty * effectivePrice;
+  const tickValueUsd = tickSize * effectiveOrderQty;
+  const baseAsset = symbol.split("/")[0].replace(/-USD-PERP$|-PERP$|-USD$/i, "");
+
+  const switchSizingMode = (mode: OrderSizingMode) => {
+    setSizingMode(mode);
+    try {
+      localStorage.setItem("allegedly.order.sizingMode", mode);
+    } catch {
+      // ignore
+    }
+  };
 
   const tpPrice =
     side === "buy" ? effectivePrice + tpTicks * tickSize : Math.max(tickSize, effectivePrice - tpTicks * tickSize);
@@ -225,7 +270,7 @@ export function PaperOmsPanel({
       side,
       mappedType,
       mappedType === "limit" ? effectivePrice : undefined,
-      parsedQty,
+      effectiveOrderQty,
     );
   };
 
@@ -489,53 +534,255 @@ export function PaperOmsPanel({
               </div>
             )}
 
-            {/* Units / Quantity Input + Quick Size Presets */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-[#9598a1]">
-                <label htmlFor="order-qty-input">Units</label>
-                <span className="font-mono text-[11px] tabular-nums text-[#787b86]">
-                  ≈ ${formatMoney(notionalUsd, 2)} USD
-                </span>
-              </div>
-              <div className="flex h-9 items-center rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] px-2.5 focus-within:border-white/30">
-                <input
-                  id="order-qty-input"
-                  type="text"
-                  inputMode="decimal"
-                  value={qtyText}
-                  onChange={(e) => setQtyText(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent font-mono text-[13px] tabular-nums text-[#f0f3fa] outline-none"
-                />
-                <span className="ml-2 shrink-0 font-mono text-[11px] text-[#787b86]">
-                  {symbol.split("/")[0]}
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-1">
-                {["0.10", "0.25", "0.50", "1.00"].map((preset) => (
+            {/* Sizing Mode Switch: Contracts | Perp */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#9598a1]">Sizing mode</span>
+              <div
+                role="radiogroup"
+                aria-label="Order sizing mode"
+                className="grid grid-cols-2 rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] p-0.5 text-[11px]"
+              >
+                {(
+                  [
+                    ["contracts", "Contracts"],
+                    ["perp", "Perp"],
+                  ] as const
+                ).map(([mode, label]) => (
                   <button
-                    key={preset}
+                    key={mode}
                     type="button"
-                    onClick={() => setQtyText(preset)}
-                    className={`h-6 rounded border font-mono text-[10.5px] tabular-nums transition-colors ${
-                      qtyText === preset
-                        ? "border-white/20 bg-white/[0.10] text-[#f0f3fa]"
-                        : "border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] text-[#9598a1] hover:border-[#363a45] hover:text-[#f0f3fa]"
+                    role="radio"
+                    aria-checked={sizingMode === mode}
+                    onClick={() => switchSizingMode(mode)}
+                    className={`rounded px-2.5 py-0.5 font-medium transition-colors ${
+                      sizingMode === mode
+                        ? "bg-[#2a2e39] text-[#f0f3fa]"
+                        : "text-[#787b86] hover:text-[#d1d4dc]"
                     }`}
                   >
-                    {preset}
+                    {label}
                   </button>
                 ))}
               </div>
             </div>
 
+            {sizingMode === "contracts" ? (
+              /* Normal Contracts: Units / Quantity Input + Quick Size Presets */
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-[#9598a1]">
+                  <label htmlFor="order-qty-input">Units</label>
+                  <span className="font-mono text-[11px] tabular-nums text-[#787b86]">
+                    ≈ ${formatMoney(notionalUsd, 2)} USD
+                  </span>
+                </div>
+                <div className="flex h-9 items-center rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] px-2.5 focus-within:border-white/30">
+                  <input
+                    id="order-qty-input"
+                    type="text"
+                    inputMode="decimal"
+                    value={qtyText}
+                    onChange={(e) => setQtyText(e.target.value)}
+                    className="min-w-0 flex-1 bg-transparent font-mono text-[13px] tabular-nums text-[#f0f3fa] outline-none"
+                  />
+                  <span className="ml-2 shrink-0 font-mono text-[11px] text-[#787b86]">
+                    {baseAsset}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {["0.10", "0.25", "0.50", "1.00"].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setQtyText(preset)}
+                      className={`h-6 rounded border font-mono text-[10.5px] tabular-nums transition-colors ${
+                        qtyText === preset
+                          ? "border-white/20 bg-white/[0.10] text-[#f0f3fa]"
+                          : "border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] text-[#9598a1] hover:border-[#363a45] hover:text-[#f0f3fa]"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* Perpetual Futures Sizing: Cross/Isolated, Leverage, USD/Margin/Base unit, % of Margin */
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="grid grid-cols-2 rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] p-0.5 text-[10.5px]">
+                    {(["cross", "isolated"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setPerpMarginMode(m)}
+                        className={`rounded px-2 py-0.5 capitalize transition-colors ${
+                          perpMarginMode === m
+                            ? "bg-[#2a2e39] text-[#f0f3fa]"
+                            : "text-[#787b86] hover:text-[#d1d4dc]"
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {[1, 5, 10, 20, 50].map((lev) => (
+                      <button
+                        key={lev}
+                        type="button"
+                        onClick={() => setPerpLeverage(lev)}
+                        className={`h-6 rounded border px-1.5 font-mono text-[10px] transition-colors ${
+                          perpLeverage === lev
+                            ? "border-[#2962ff]/60 bg-[#2962ff]/20 text-[#8ab4ff]"
+                            : "border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] text-[#9598a1] hover:text-[#f0f3fa]"
+                        }`}
+                      >
+                        {lev}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[10.5px] text-[#787b86]">Leverage</span>
+                  <input
+                    type="range"
+                    aria-label="Perp leverage"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={perpLeverage}
+                    onChange={(e) => setPerpLeverage(Number.parseInt(e.target.value, 10) || 1)}
+                    className="h-1 flex-1 cursor-pointer accent-[#2962ff]"
+                  />
+                  <span className="w-9 text-right font-mono text-[11px] font-semibold tabular-nums text-[#f0f3fa]">
+                    {perpLeverage}x
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#9598a1]">
+                    <label htmlFor="order-perp-size-input">
+                      {perpSizeUnit === "usd"
+                        ? "Order Value"
+                        : perpSizeUnit === "margin"
+                          ? "Margin Cost"
+                          : "Size"}
+                    </label>
+                    <span className="font-mono text-[10.5px] tabular-nums text-[#787b86]">
+                      {perpSizeUnit === "base"
+                        ? `≈ $${formatMoney(perpSizing.notionalUsd, 2)}`
+                        : `≈ ${perpSizing.baseQty.toFixed(4)} ${baseAsset}`}
+                    </span>
+                  </div>
+                  <div className="flex h-9 items-center rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] pl-2.5 pr-1 focus-within:border-white/30">
+                    <input
+                      id="order-perp-size-input"
+                      type="text"
+                      inputMode="decimal"
+                      value={perpAmountText}
+                      onChange={(e) => setPerpAmountText(e.target.value)}
+                      className="min-w-0 flex-1 bg-transparent font-mono text-[13px] tabular-nums text-[#f0f3fa] outline-none"
+                    />
+                    <div className="ml-1 flex shrink-0 items-center gap-0.5 rounded bg-white/[0.04] p-0.5 text-[10px]">
+                      {(
+                        [
+                          ["usd", "USD"],
+                          ["margin", "Margin"],
+                          ["base", baseAsset],
+                        ] as const
+                      ).map(([unit, label]) => (
+                        <button
+                          key={unit}
+                          type="button"
+                          onClick={() => {
+                            const converted =
+                              unit === "usd"
+                                ? perpSizing.notionalUsd
+                                : unit === "margin"
+                                  ? perpSizing.requiredMarginUsd
+                                  : perpSizing.baseQty;
+                            setPerpSizeUnit(unit);
+                            if (converted > 0) {
+                              setPerpAmountText(unit === "base" ? converted.toFixed(4) : converted.toFixed(2));
+                            }
+                          }}
+                          className={`rounded px-1.5 py-0.5 font-mono transition-colors ${
+                            perpSizeUnit === unit
+                              ? "bg-[#2a2e39] text-[#f0f3fa]"
+                              : "text-[#787b86] hover:text-[#d1d4dc]"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {[10, 25, 50, 75, 100].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => {
+                          const nextVal = perpAmountFromMarginPercent({
+                            percent: pct,
+                            availableMargin,
+                            leverage: perpLeverage,
+                            price: effectivePrice,
+                            sizeUnit: perpSizeUnit,
+                          });
+                          setPerpAmountText(
+                            perpSizeUnit === "base" ? nextVal.toFixed(4) : nextVal.toFixed(2),
+                          );
+                        }}
+                        className="h-6 rounded border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] font-mono text-[10px] tabular-nums text-[#9598a1] transition-colors hover:border-[#363a45] hover:text-[#f0f3fa]"
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Compact Account & Margin Summary Card */}
             <div className="space-y-1.5 rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] px-3 py-2.5 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-[#787b86]">Trade value</span>
+                <span className="text-[#787b86]">
+                  {sizingMode === "perp" ? "Position value" : "Trade value"}
+                </span>
                 <span className="font-mono tabular-nums text-[#d1d4dc]">
                   {formatMoney(notionalUsd, 2)} <span className="text-[10px] text-[#787b86]">USD</span>
                 </span>
               </div>
+              {sizingMode === "perp" && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#787b86]">Required margin ({perpLeverage}x)</span>
+                    <span className="font-mono tabular-nums text-[#d1d4dc]">
+                      {formatMoney(perpSizing.requiredMarginUsd, 2)}{" "}
+                      <span className="text-[10px] text-[#787b86]">
+                        USD ({perpSizing.marginUtilizationPct.toFixed(1)}%)
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#787b86]">Est. Liq. price</span>
+                    <span className="font-mono font-medium tabular-nums text-amber-300">
+                      {perpSizing.estLiquidationPrice !== null
+                        ? formatMoney(perpSizing.estLiquidationPrice, decimals)
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#787b86]">Est. fee (4 bps)</span>
+                    <span className="font-mono tabular-nums text-[#d1d4dc]">
+                      {formatMoney(perpSizing.estFeeUsd, 2)}{" "}
+                      <span className="text-[10px] text-[#787b86]">USD</span>
+                    </span>
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-[#787b86]">Available margin</span>
                 <span className="font-mono tabular-nums text-[#d1d4dc]">
@@ -545,15 +792,17 @@ export function PaperOmsPanel({
               <div className="flex items-center justify-between">
                 <span className="text-[#787b86]">Net position</span>
                 <span className={`font-mono font-semibold tabular-nums ${posColor}`}>
-                  {netPos} <span className="text-[10px] font-normal text-[#787b86]">{symbol.split("/")[0]}</span>
+                  {netPos} <span className="text-[10px] font-normal text-[#787b86]">{baseAsset}</span>
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#787b86]">Tick value</span>
-                <span className="font-mono tabular-nums text-[#d1d4dc]">
-                  {formatMoney(tickValueUsd, 2)} <span className="text-[10px] text-[#787b86]">USD</span>
-                </span>
-              </div>
+              {sizingMode === "contracts" && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[#787b86]">Tick value</span>
+                  <span className="font-mono tabular-nums text-[#d1d4dc]">
+                    {formatMoney(tickValueUsd, 2)} <span className="text-[10px] text-[#787b86]">USD</span>
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Collapsible Exits (Bracket / ATM — Take Profit & Stop Loss) */}
@@ -721,8 +970,17 @@ export function PaperOmsPanel({
                   : "bg-[#ad454b] hover:bg-[#c4565b]"
               }`}
             >
-              {side === "buy" ? "Buy" : "Sell"} {parsedQty.toFixed(2)} {symbol.split("/")[0]} @{" "}
-              {orderType === "market" ? "MKT" : formatMoney(effectivePrice, decimals)}
+              {sizingMode === "perp" ? (
+                <>
+                  {side === "buy" ? "Long" : "Short"} ${formatMoney(perpSizing.notionalUsd, 0)} ({perpLeverage}x) @{" "}
+                  {orderType === "market" ? "MKT" : formatMoney(effectivePrice, decimals)}
+                </>
+              ) : (
+                <>
+                  {side === "buy" ? "Buy" : "Sell"} {parsedQty.toFixed(2)} {baseAsset} @{" "}
+                  {orderType === "market" ? "MKT" : formatMoney(effectivePrice, decimals)}
+                </>
+              )}
             </Button>
 
             {/* Quiet Paper Safety Footer */}
