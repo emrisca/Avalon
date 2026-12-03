@@ -16,12 +16,19 @@ interface Session {
 export interface TpoProfile {
   time: number;
   endTime: number;
+  days: readonly number[];
   rows: TpoRow128[];
   rowTicks: number;
   maxStack: number;
   poc: bigint;
   vah: bigint;
   val: bigint;
+}
+
+export function unmergeTpoDays(merges: readonly number[], profileDays: readonly number[]): number[] {
+  if (profileDays.length <= 1) return [...merges];
+  const toRemove = new Set(profileDays.slice(1));
+  return merges.filter((day) => !toRemove.has(day));
 }
 
 export class SessionTpo {
@@ -66,13 +73,13 @@ export class SessionTpo {
       if (endTime <= from || first.firstTime > to) continue;
       const key = JSON.stringify([valueArea, blockMinutes, group, sessions.map((session) => session.revision)]);
       if (first.cached?.key !== key) {
-        first.cached = { key, profile: this.buildProfile(sessions, endTime, valueArea, blockMinutes) };
+        first.cached = { key, profile: this.buildProfile(sessions, group, endTime, valueArea, blockMinutes) };
       }
       yield first.cached.profile;
     }
   }
 
-  private buildProfile(sessions: Session[], endTime: number, valueArea: number, blockMinutes: number): TpoProfile {
+  private buildProfile(sessions: Session[], days: readonly number[], endTime: number, valueArea: number, blockMinutes: number): TpoProfile {
     const tickSize = this.tickSize;
     const buckets = new Map<number, { period: number; low: number; high: number }>();
     for (const [index, session] of sessions.entries()) {
@@ -124,6 +131,7 @@ export class SessionTpo {
     return {
       time: sessions[0].firstTime,
       endTime,
+      days,
       rows,
       rowTicks,
       maxStack: counts[poc],

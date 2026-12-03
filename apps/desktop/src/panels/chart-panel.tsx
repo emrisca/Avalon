@@ -173,7 +173,7 @@ import {
   ChartContextMenu,
   type ChartContextMenuState,
 } from "../components/chart-context-menu";
-import { drawSessionTpo, hitTestTpoProfile, SessionTpo } from "../render/session-tpo";
+import { drawSessionTpo, hitTestTpoProfile, SessionTpo, unmergeTpoDays } from "../render/session-tpo";
 import { loadTpoMerges, loadTpoSettings, saveTpoPreference, type TpoSettings } from "../render/tpo-settings";
 import { TpoSettingsDialog } from "../components/tpo-settings-dialog";
 import { TradeFootprints } from "../render/trade-footprints";
@@ -5470,6 +5470,7 @@ export function ChartPanel({
     const el = hostRef.current;
     const cs = candleSeriesRef.current;
     let tpoMergeDay: number | undefined;
+    let tpoUnmergeDays: readonly number[] | undefined;
     let price = latestCandlesRef.current[latestCandlesRef.current.length - 1]?.close ?? symMeta.basePrice;
     if (el && cs) {
       const rect = el.getBoundingClientRect();
@@ -5500,12 +5501,14 @@ export function ChartPanel({
         e.clientY - rect.top,
       );
       if (profile) {
-        const day = alignTimeSecToTimeframe(profile.time, "D");
+        const day = profile.days[0] ?? alignTimeSecToTimeframe(profile.time, "D");
         if (tpo.days().some((previous) => previous < day)) tpoMergeDay = day;
+        if (profile.days.length > 1) tpoUnmergeDays = profile.days;
       }
     }
     const menuWidth = 296;
-    const menuHeight = tpoMergeDay === undefined ? 464 : 498;
+    const tpoMenuItems = (tpoMergeDay !== undefined ? 1 : 0) + (tpoUnmergeDays ? 1 : 0);
+    const menuHeight = 464 + (tpoMenuItems > 0 ? 6 + tpoMenuItems * 28 : 0);
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuWidth));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuHeight));
     setContextMenu({
@@ -5514,6 +5517,7 @@ export function ChartPanel({
       price,
       formattedPrice: formatPriceValue(price),
       tpoMergeDay,
+      tpoUnmergeDays,
     });
   };
 
@@ -6430,6 +6434,7 @@ export function ChartPanel({
             templates={chartTemplates}
             onClose={() => setContextMenu(null)}
             onMergeTpoProfile={(day) => updateTpoMerges([...new Set([...tpoMerges, day])])}
+            onUnmergeTpoProfile={(days) => updateTpoMerges(unmergeTpoDays(tpoMerges, days))}
             onResetView={handleResetView}
             onCopyPrice={(priceText) => {
               if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {

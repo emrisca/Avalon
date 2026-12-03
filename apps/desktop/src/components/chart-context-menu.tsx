@@ -7,6 +7,7 @@ export interface ChartContextMenuState {
   price: number;
   formattedPrice: string;
   tpoMergeDay?: number;
+  tpoUnmergeDays?: readonly number[];
 }
 
 export interface ChartContextMenuProps {
@@ -20,6 +21,7 @@ export interface ChartContextMenuProps {
   onClose: () => void;
   onResetView: () => void;
   onMergeTpoProfile?: (day: number) => void;
+  onUnmergeTpoProfile?: (days: readonly number[]) => void;
   onCopyPrice: (priceText: string) => void;
   onPaste: () => void;
   onAddAlert: (price: number) => void;
@@ -52,6 +54,7 @@ export function ChartContextMenu({
   onClose,
   onResetView,
   onMergeTpoProfile,
+  onUnmergeTpoProfile,
   onCopyPrice,
   onPaste,
   onAddAlert,
@@ -86,19 +89,35 @@ export function ChartContextMenu({
         style={{ left: menu.x, top: menu.y }}
         className="fixed z-50 w-72 rounded-xl border border-[var(--app-border,#2a2d38)] bg-[var(--app-surface-bg,#16181f)] py-1.5 text-[var(--app-text,#d6dae6)] shadow-2xl select-none"
       >
-        {menu.tpoMergeDay !== undefined && onMergeTpoProfile && (
+        {((menu.tpoMergeDay !== undefined && onMergeTpoProfile) ||
+          (menu.tpoUnmergeDays && menu.tpoUnmergeDays.length > 1 && onUnmergeTpoProfile)) && (
           <>
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLS}
-              onClick={() => {
-                onMergeTpoProfile(menu.tpoMergeDay!);
-                onClose();
-              }}
-            >
-              Merge with previous profile
-            </button>
+            {menu.tpoMergeDay !== undefined && onMergeTpoProfile && (
+              <button
+                type="button"
+                role="menuitem"
+                className={ITEM_CLS}
+                onClick={() => {
+                  onMergeTpoProfile(menu.tpoMergeDay!);
+                  onClose();
+                }}
+              >
+                Merge with previous profile
+              </button>
+            )}
+            {menu.tpoUnmergeDays && menu.tpoUnmergeDays.length > 1 && onUnmergeTpoProfile && (
+              <button
+                type="button"
+                role="menuitem"
+                className={ITEM_CLS}
+                onClick={() => {
+                  onUnmergeTpoProfile(menu.tpoUnmergeDays!);
+                  onClose();
+                }}
+              >
+                Unmerge TPO profile
+              </button>
+            )}
             <div className={SEP_CLS} />
           </>
         )}
