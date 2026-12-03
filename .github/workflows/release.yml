@@ -102,6 +102,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           RELEASE_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          RELEASE_NOTES: |
+            ## Allegedly ${{ steps.meta.outputs.tag }}
+
+            Cross-platform desktop release for **macOS** (Apple Silicon & Intel) and **Windows** (x64).
+            Includes signed Tauri in-app updater metadata (`latest.json`) so existing installations can update automatically from inside the app.
+
+            ### First-Launch Note (Unsigned / Ad-Hoc Signed Builds)
+            This release is built without paid Apple Developer or Windows Authenticode certificates (macOS bundles are ad-hoc signed so the bundle signature and sealed resources are valid):
+            - **macOS:** After dragging **Allegedly.app** to `/Applications`, open it once. If Gatekeeper blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Allegedly.app`.
+            - **Windows:** If SmartScreen appears, click **More info** → **Run anyway**.
         run: |
           set -euo pipefail
           if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
@@ -115,7 +125,7 @@ jobs:
               --title "Allegedly ${RELEASE_TAG}" \
               --draft \
               "${EXTRA_ARGS[@]}" \
-              --notes "Building macOS (Apple Silicon & Intel) and Windows (x64) release artifacts…"
+              --notes "${RELEASE_NOTES}"
           fi
 
   build:
@@ -182,12 +192,27 @@ jobs:
 
             ### First-Launch Note (Unsigned Builds)
             This release is built without paid Apple Developer or Windows Authenticode certificates:
-            - **macOS:** If Gatekeeper blocks first launch, right-click **Allegedly.app** → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Allegedly.app`).
+            - **macOS:** After dragging **Allegedly.app** to `/Applications`, open it once. If Gatekeeper blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Allegedly.app`.
             - **Windows:** If SmartScreen appears, click **More info** → **Run anyway**.
           releaseDraft: true
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           includeUpdaterJson: true
           args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+
+      - name: Verify macOS ad-hoc bundle signature & sealed resources
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/Allegedly.app"
+          test -d "${APP_PATH}"
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+          SIGN_INFO="$(codesign -dv --verbose=4 "${APP_PATH}" 2>&1)"
+          echo "${SIGN_INFO}"
+          if echo "${SIGN_INFO}" | grep -q "Sealed Resources=none"; then
+            echo "::error::Allegedly.app is missing sealed resources (linker-signed only)"
+            exit 1
+          fi
 
   publish:
     name: Checksums & Publish GitHub Release
