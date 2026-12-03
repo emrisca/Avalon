@@ -1,4 +1,5 @@
 import { futureGridOffsets } from "../render/future-grid";
+import type { BacktestMarker, BacktestPosition } from "../replay/backtest-engine";
 import { calculateVwap, type VwapSettings } from "../indicators/vwap-settings";
 import {
   createDefaultAlertDraft,
@@ -73,6 +74,7 @@ import {
   decodeLiveTradeBatch,
   decodeFrameHeader,
   decodeLiveBarUpdateBatch,
+  type HistoricalOhlcBar,
   decodeLiveL2BookBatch,
   decodeVolumeProfile,
   canStitchCoinbaseBehindVest,
@@ -290,6 +292,12 @@ export interface ChartPanelProps {
   /** Live Chart Settings + Templates + Context Menu actions */
   chartSettings?: ChartSettings;
   replayOpen?: boolean;
+  replayCutoffIndex?: number | null;
+  replayCutMode?: boolean;
+  onReplayPickBarIndex?: (barIndex: number) => void;
+  onReplayDatasetChange?: (bars: readonly HistoricalOhlcBar[], sourceLabel: string) => void;
+  replayMarkers?: readonly BacktestMarker[];
+  replayPosition?: BacktestPosition | null;
   chartTemplates?: readonly ChartSettingsTemplate[];
   onApplyChartTemplate?: (template: ChartSettingsTemplate) => void;
   onDeleteChartTemplate?: (templateId: string) => void;
@@ -1160,6 +1168,10 @@ interface PrimitiveDrawContext {
     labelBg: string;
   } | null;
   getHistoryStitch: () => HistoricalOhlcStitchInfo | null;
+  getReplayOverlay: () => {
+    markers: readonly BacktestMarker[];
+    position: BacktestPosition | null;
+  };
 }
 
 class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
@@ -1295,6 +1307,99 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
                 context.restore();
               }
             }
+          }
+
+          // Replay & Backtest trade markers and active position lines
+          const replayOverlay = this.source.getReplayOverlay();
+          if (replayOverlay.position && candles.length > 0) {
+            const pos = replayOverlay.position;
+            const entryY = bridge.priceToY(pos.entryPrice);
+            context.save();
+            context.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            const drawLevel = (price: number | undefined, color: string, label: string, dash: number[]) => {
+              if (price === undefined || !Number.isFinite(price)) return;
+              const ly = bridge.priceToY(price);
+              if (ly === null || ly < 0 || ly > h) return;
+              context.strokeStyle = color;
+              context.lineWidth = 1.25;
+              context.setLineDash(dash);
+              context.beginPath();
+              context.moveTo(0, Math.round(ly) + 0.5);
+              context.lineTo(w, Math.round(ly) + 0.5);
+              context.stroke();
+              context.setLineDash([]);
+              const tw = context.measureText(label).width + 12;
+              const px = Math.max(8, w - tw - 8);
+              const py = Math.round(ly) - 9;
+              context.fillStyle = color;
+              context.fillRect(px, py, tw, 18);
+              context.fillStyle = "#ffffff";
+              context.textAlign = "left";
+              context.textBaseline = "middle";
+              context.fillText(label, px + 6, Math.round(ly) + 0.5);
+            };
+            const sideColor = pos.side === "long" ? "#089981" : "#f23645";
+            drawLevel(
+              pos.entryPrice,
+              sideColor,
+              `REPLAY ${pos.side.toUpperCase()} ${pos.qty} @ ${pos.entryPrice.toFixed(2)}`,
+              [4, 3],
+            );
+            drawLevel(pos.stopLoss, "#f23645", `SL ${pos.stopLoss?.toFixed(2) ?? ""}`, [2, 3]);
+            drawLevel(pos.takeProfit, "#089981", `TP ${pos.takeProfit?.toFixed(2) ?? ""}`, [2, 3]);
+            if (entryY !== null) {
+              const ex = bridge.timeToX(pos.entryTime);
+              if (ex !== null && ex >= 0 && ex <= w) {
+                context.fillStyle = sideColor;
+                context.beginPath();
+                context.arc(ex, entryY, 3.5, 0, Math.PI * 2);
+                context.fill();
+              }
+            }
+            context.restore();
+          }
+
+          if (replayOverlay.markers.length > 0 && candles.length > 0) {
+            const lastVisibleTime = Number(candles[candles.length - 1]?.time ?? Infinity);
+            context.save();
+            context.font = "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+            context.textAlign = "center";
+            for (const m of replayOverlay.markers) {
+              if (m.time > lastVisibleTime) continue;
+              const mx = bridge.timeToX(m.time);
+              const my = bridge.priceToY(m.price);
+              if (mx === null || my === null || mx < -10 || mx > w + 10 || my < -10 || my > h + 10) continue;
+              const isBuyArrow = m.side === "long";
+              const fill =
+                m.action === "exit"
+                  ? (m.pnl ?? 0) >= 0
+                    ? "#10b981"
+                    : "#f43f5e"
+                  : isBuyArrow
+                    ? "#089981"
+                    : "#f23645";
+              const offsetY = isBuyArrow ? 12 : -12;
+              const tipY = my + (isBuyArrow ? 4 : -4);
+              context.fillStyle = fill;
+              context.beginPath();
+              if (isBuyArrow) {
+                context.moveTo(mx, tipY);
+                context.lineTo(mx - 5, tipY + 8);
+                context.lineTo(mx + 5, tipY + 8);
+              } else {
+                context.moveTo(mx, tipY);
+                context.lineTo(mx - 5, tipY - 8);
+                context.lineTo(mx + 5, tipY - 8);
+              }
+              context.closePath();
+              context.fill();
+              if (bridge.barSpacing >= 5) {
+                context.fillStyle = fill;
+                context.textBaseline = isBuyArrow ? "top" : "bottom";
+                context.fillText(m.label, mx, my + offsetY + (isBuyArrow ? 3 : -3));
+              }
+            }
+            context.restore();
           }
 
           // 0. Special Bar Type visual layers (HLC Area ribbon, Point & Figure X/O columns)
@@ -1858,6 +1963,12 @@ export function ChartPanel({
   onLivePriceSample,
   chartSettings,
   replayOpen = false,
+  replayCutoffIndex = null,
+  replayCutMode = false,
+  onReplayPickBarIndex,
+  onReplayDatasetChange,
+  replayMarkers = [],
+  replayPosition = null,
   chartTemplates = DEFAULT_CHART_TEMPLATES,
   onApplyChartTemplate,
   onDeleteChartTemplate,
@@ -1889,6 +2000,29 @@ export function ChartPanel({
 }: ChartPanelProps) {
   const keyboardActiveRef = useRef(keyboardActive);
   keyboardActiveRef.current = keyboardActive;
+  const replayOpenRef = useRef(replayOpen);
+  replayOpenRef.current = replayOpen;
+  const replayCutoffIndexRef = useRef(replayCutoffIndex);
+  replayCutoffIndexRef.current = replayCutoffIndex;
+  const replayCutModeRef = useRef(replayCutMode);
+  replayCutModeRef.current = replayCutMode;
+  const onReplayPickBarIndexRef = useRef(onReplayPickBarIndex);
+  onReplayPickBarIndexRef.current = onReplayPickBarIndex;
+  const onReplayDatasetChangeRef = useRef(onReplayDatasetChange);
+  onReplayDatasetChangeRef.current = onReplayDatasetChange;
+  const replayMarkersRef = useRef(replayMarkers);
+  replayMarkersRef.current = replayMarkers;
+  const replayPositionRef = useRef(replayPosition);
+  replayPositionRef.current = replayPosition;
+  const applyReplayCutoffRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    applyReplayCutoffRef.current?.();
+  }, [replayOpen, replayCutoffIndex]);
+
+  useEffect(() => {
+    requestOverlayRedrawRef.current?.();
+  }, [replayMarkers, replayPosition]);
   const drawingStorageKey = paneId === 1 ? "allegedly.drawings.toml.v1" : `allegedly.drawings.pane.${paneId}.v1`;
   const effectiveSettings = chartSettings ?? DEFAULT_CHART_SETTINGS;
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
@@ -2991,6 +3125,32 @@ export function ChartPanel({
     let activeVolumes: HistogramData<UTCTimestamp>[] = [...seeded.volumes];
     let activeBuyVolumes: number[] = [...seeded.buyVolumes];
     let activeSellVolumes: number[] = [...seeded.sellVolumes];
+    let fullCandles: CandlestickData<UTCTimestamp>[] = [...seeded.candles];
+    let fullVolumes: HistogramData<UTCTimestamp>[] = [...seeded.volumes];
+    let fullBuyVolumes: number[] = [...seeded.buyVolumes];
+    let fullSellVolumes: number[] = [...seeded.sellVolumes];
+
+    const getSourceLabel = () => {
+      if (dataSource === "vest_ws") {
+        return historyStitch ? "Vest + Coinbase" : "Vest Markets";
+      }
+      if (dataSource === "coinbase_ws") return "Coinbase";
+      if (dataSource === "kraken_ws_v2") return "Kraken";
+      return "Paper Sim";
+    };
+
+    const notifyReplayDataset = () => {
+      if (!onReplayDatasetChangeRef.current) return;
+      const bars: HistoricalOhlcBar[] = fullCandles.map((c, idx) => ({
+        time: Number(c.time),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: fullVolumes[idx]?.value ?? 0,
+      }));
+      onReplayDatasetChangeRef.current(bars, getSourceLabel());
+    };
 
     const volumeColor = (bar: CandlestickData<UTCTimestamp>, previous?: CandlestickData<UTCTimestamp>) => {
       const cfg = volumeConfigRef.current.volume ?? DEFAULT_VOLUME;
@@ -3349,8 +3509,39 @@ export function ChartPanel({
         };
       },
       getHistoryStitch: () => historyStitch,
+      getReplayOverlay: () => ({
+        markers: replayMarkersRef.current,
+        position: replayPositionRef.current,
+      }),
     });
     candleSeries.attachPrimitive(primitive);
+
+    const applyReplayCutoff = () => {
+      if (fullCandles.length === 0) return;
+      const isReplaying = replayOpenRef.current;
+      const cutoff = replayCutoffIndexRef.current;
+      if (isReplaying && typeof cutoff === "number" && Number.isFinite(cutoff)) {
+        const endIdx = Math.max(0, Math.min(fullCandles.length - 1, Math.floor(cutoff)));
+        activeCandles = fullCandles.slice(0, endIdx + 1);
+        activeVolumes = fullVolumes.slice(0, endIdx + 1);
+        activeBuyVolumes = fullBuyVolumes.slice(0, endIdx + 1);
+        activeSellVolumes = fullSellVolumes.slice(0, endIdx + 1);
+      } else {
+        activeCandles = [...fullCandles];
+        activeVolumes = [...fullVolumes];
+        activeBuyVolumes = [...fullBuyVolumes];
+        activeSellVolumes = [...fullSellVolumes];
+      }
+      const lastBar = activeCandles[activeCandles.length - 1];
+      if (lastBar) activeBarTimeSec = Number(lastBar.time);
+      applyMainSeriesData(activeCandles, activeVolumes);
+      refreshVolume();
+      publishSeriesSnapshot();
+      primitive.requestUpdate();
+      onSeriesUpdatedRef.current?.();
+    };
+    applyReplayCutoffRef.current = applyReplayCutoff;
+    notifyReplayDataset();
 
     // Real historical OHLCV backfill when the user has explicitly opted into a live exchange feed.
     // Strictly skipped in `paper_sim` mode (SV-01 zero network calls at boot).
@@ -3449,10 +3640,15 @@ export function ChartPanel({
       }
       hasPagedHistory = true;
       const prevRange = chart.timeScale().getVisibleLogicalRange();
+      fullCandles = merged.candles;
+      fullVolumes = merged.volumes;
+      fullBuyVolumes = merged.buyVolumes;
+      fullSellVolumes = merged.sellVolumes;
       activeCandles = merged.candles;
       activeVolumes = merged.volumes;
       activeBuyVolumes = merged.buyVolumes;
       activeSellVolumes = merged.sellVolumes;
+      notifyReplayDataset();
       applyMainSeriesData(activeCandles, activeVolumes);
       refreshVolume();
       publishSeriesSnapshot();
@@ -3800,6 +3996,11 @@ export function ChartPanel({
           activeSellVolumes = bars.map((c, idx) =>
             Math.max(0, c.volume - activeBuyVolumes[idx]),
           );
+          fullCandles = [...activeCandles];
+          fullVolumes = [...activeVolumes];
+          fullBuyVolumes = [...activeBuyVolumes];
+          fullSellVolumes = [...activeSellVolumes];
+          notifyReplayDataset();
           historicalLoaded = true;
           pendingBar = null;
           pendingVol = null;
@@ -3837,9 +4038,10 @@ export function ChartPanel({
       if (rafId !== 0) return;
       rafId = requestAnimationFrame(() => {
         rafId = 0;
-        if (pendingBar && pendingVol) {
+        if (pendingBar && pendingVol && !replayOpenRef.current) {
           const res = applyBarHysteresis(activeCandles, pendingBar, hasPagedHistory);
           activeCandles = res.bars;
+          fullCandles = activeCandles;
           activeBarTimeSec = Number(pendingBar.time);
           if (!res.trimmed) {
             if (
@@ -5046,6 +5248,18 @@ export function ChartPanel({
 
     const onHostPointerDownCapture = (ev: PointerEvent) => {
       if (ev.button !== 0) return;
+      if (replayCutModeRef.current && fullCandles.length > 0) {
+        const rect = el.getBoundingClientRect();
+        const px = ev.clientX - rect.left - chart.priceScale("left").width();
+        const logical = chart.timeScale().coordinateToLogical(px);
+        if (logical !== null && Number.isFinite(Number(logical))) {
+          const idx = Math.max(0, Math.min(fullCandles.length - 1, Math.round(Number(logical))));
+          onReplayPickBarIndexRef.current?.(idx);
+          ev.stopPropagation();
+          ev.preventDefault();
+          return;
+        }
+      }
       if (activeToolRef.current !== "cursor" || shiftPressedRef.current) return;
       const rect = el.getBoundingClientRect();
       const px = ev.clientX - rect.left - chart.priceScale("left").width();

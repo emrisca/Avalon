@@ -17,6 +17,7 @@ import {
   mapVestSymbolToCanonical,
   type BootConfig,
   type BuiltinStudyKind,
+  type HistoricalOhlcBar,
   type MarketDataSourceId,
   type MarketDataSourceRequest,
   type MarketDataStatusDto,
@@ -75,6 +76,20 @@ import {
 } from "./components/indicators-dialog";
 import { LeftDrawingRail } from "./components/left-drawing-rail";
 import { ReplayBar } from "./components/replay-bar";
+import { BacktestPanel } from "./components/backtest-panel";
+import {
+  closeOpenPosition,
+  createBacktestState,
+  evaluateReplayBar,
+  executeMarketOrder,
+  findBarIndexAtOrBefore,
+  runStrategyBacktest,
+  summarizeBacktest,
+  updatePositionBracket,
+  type BacktestConfig,
+  type BacktestState,
+  type BuiltinStrategyParams,
+} from "./replay/backtest-engine";
 import {
   createDefaultAlertDraft,
   evaluateAlertsOnPrice,
@@ -592,6 +607,14 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     }
   }, [rightTab]);
   const [replayOpen, setReplayOpen] = useState<boolean>(false);
+  const [replayBars, setReplayBars] = useState<readonly HistoricalOhlcBar[]>([]);
+  const [replaySourceLabel, setReplaySourceLabel] = useState<string>("Paper Sim");
+  const [replayCursor, setReplayCursor] = useState<number>(0);
+  const [replayCutMode, setReplayCutMode] = useState<boolean>(false);
+  const [replayQty, setReplayQty] = useState<number>(0.1);
+  const [backtestDrawerOpen, setBacktestDrawerOpen] = useState<boolean>(false);
+  const [backtestState, setBacktestState] = useState<BacktestState>(() => createBacktestState());
+  const replayStartCursorRef = useRef<number>(0);
   const [chartSettings, setChartSettings] = useState<ChartSettings>(loadStoredChartSettings);
   const [chartTemplates, setChartTemplates] = useState<ChartSettingsTemplate[]>(
     loadStoredChartTemplates,
@@ -1264,14 +1287,207 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       .catch(() => {});
   }, [transport]);
 
+  const handleReplayDatasetChange = useCallback(
+    (bars: readonly HistoricalOhlcBar[], sourceLabel: string) => {
+      setReplayBars(bars);
+      setReplaySourceLabel(sourceLabel);
+      setReplayCursor((prev) => {
+        if (bars.length === 0) return 0;
+        if (prev > 0 && prev < bars.length) return prev;
+        const start = Math.max(0, bars.length - Math.min(100, Math.floor(bars.length / 3)));
+        replayStartCursorRef.current = start;
+        return start;
+      });
+    },
+    [],
+  );
+
+  const advanceReplayCursor = useCallback(
+    (nextIndex: number) => {
+      if (replayBars.length === 0) return;
+      const clamped = Math.max(0, Math.min(replayBars.length - 1, nextIndex));
+      setReplayCursor(clamped);
+      const bar = replayBars[clamped];
+      if (bar) {
+        setBacktestState((prev) => evaluateReplayBar(prev, bar, clamped));
+      }
+      if (clamped >= replayBars.length - 1) {
+        setReplayStatus((prev) => ({ ...prev, playing: false, cursor: clamped, bars_sealed: clamped + 1 }));
+      } else {
+        setReplayStatus((prev) => ({ ...prev, cursor: clamped, bars_sealed: clamped + 1 }));
+      }
+    },
+    [replayBars],
+  );
+
   const handleReplayControl = useCallback(
     (action: ReplayControlAction) => {
+      if (replayBars.length > 0) {
+        if (action.action === "play") {
+          setReplayCutMode(false);
+          setReplayStatus((prev) => ({ ...prev, playing: true }));
+          return;
+        }
+        if (action.action === "pause") {
+          setReplayStatus((prev) => ({ ...prev, playing: false }));
+          return;
+        }
+        if (action.action === "step") {
+          setReplayCutMode(false);
+          advanceReplayCursor(replayCursor + 1);
+          return;
+        }
+        if (action.action === "reset") {
+          setReplayCutMode(false);
+          const resetIdx = Math.max(0, Math.min(replayBars.length - 1, replayStartCursorRef.current));
+          setReplayCursor(resetIdx);
+          setReplayStatus((prev) => ({ ...prev, playing: false, cursor: resetIdx, bars_sealed: resetIdx + 1 }));
+          setBacktestState((prev) => createBacktestState(prev.config));
+          return;
+        }
+        if (action.action === "set_speed" && action.speed) {
+          setReplayStatus((prev) => ({ ...prev, speed: action.speed! }));
+          return;
+        }
+        if (action.action === "seek" && typeof action.cursor === "number") {
+          setReplayCutMode(false);
+          const target = Math.max(0, Math.min(replayBars.length - 1, action.cursor));
+          if (target > replayCursor) {
+            let nextBt = backtestState;
+            for (let i = replayCursor + 1; i <= target; i++) {
+              nextBt = evaluateReplayBar(nextBt, replayBars[i], i);
+            }
+            setBacktestState(nextBt);
+          }
+          setReplayCursor(target);
+          setReplayStatus((prev) => ({ ...prev, playing: false, cursor: target, bars_sealed: target + 1 }));
+          return;
+        }
+      }
       void transport
         .invokeJson<ReplayControlAction, ReplayStatusSnapshot>("control_replay", action)
         .then(setReplayStatus)
         .catch(() => {});
     },
-    [transport],
+    [advanceReplayCursor, backtestState, replayBars, replayCursor, transport],
+  );
+
+  const handleReplayStepBack = useCallback(() => {
+    if (replayBars.length === 0) return;
+    setReplayStatus((prev) => ({ ...prev, playing: false }));
+    setReplayCursor((prev) => Math.max(0, prev - 1));
+  }, [replayBars.length]);
+
+  const handleReplayPickBarIndex = useCallback(
+    (barIndex: number) => {
+      if (replayBars.length === 0) return;
+      const clamped = Math.max(0, Math.min(replayBars.length - 1, barIndex));
+      replayStartCursorRef.current = clamped;
+      setReplayCursor(clamped);
+      setReplayCutMode(false);
+      setReplayStatus((prev) => ({ ...prev, playing: false, cursor: clamped, bars_sealed: clamped + 1 }));
+      setBacktestState((prev) => createBacktestState(prev.config));
+    },
+    [replayBars.length],
+  );
+
+  const handleReplayJumpToDate = useCallback(
+    (isoDate: string) => {
+      if (replayBars.length === 0) return;
+      const targetSec = Math.floor(Date.parse(`${isoDate}T23:59:59Z`) / 1000);
+      if (!Number.isFinite(targetSec)) return;
+      const idx = findBarIndexAtOrBefore(replayBars, targetSec);
+      handleReplayPickBarIndex(idx);
+    },
+    [handleReplayPickBarIndex, replayBars],
+  );
+
+  const handleReplayMarketOrder = useCallback(
+    (side: "long" | "short") => {
+      const bar = replayBars[replayCursor];
+      if (!bar) return;
+      setBacktestState((prev) =>
+        executeMarketOrder(prev, {
+          side,
+          qty: replayQty,
+          bar,
+          barIndex: replayCursor,
+        }),
+      );
+    },
+    [replayBars, replayCursor, replayQty],
+  );
+
+  const handleReplayFlatten = useCallback(() => {
+    const bar = replayBars[replayCursor];
+    if (!bar) return;
+    setBacktestState((prev) => closeOpenPosition(prev, bar, replayCursor, "manual"));
+  }, [replayBars, replayCursor]);
+
+  const handleReplayResetAccount = useCallback((cfg?: Partial<BacktestConfig>) => {
+    setBacktestState((prev) => createBacktestState({ ...prev.config, ...cfg }));
+  }, []);
+
+  const handleReplayUpdateBracket = useCallback((sl?: number, tp?: number) => {
+    setBacktestState((prev) => updatePositionBracket(prev, sl, tp));
+  }, []);
+
+  const handleRunAutoBacktest = useCallback(
+    (params: BuiltinStrategyParams, cfg: Partial<BacktestConfig>) => {
+      if (replayBars.length < 3) return;
+      const { state } = runStrategyBacktest(replayBars, params, cfg);
+      setBacktestState(state);
+      const endIdx = replayBars.length - 1;
+      setReplayCursor(endIdx);
+      setReplayStatus((prev) => ({ ...prev, playing: false, cursor: endIdx, bars_sealed: replayBars.length }));
+    },
+    [replayBars],
+  );
+
+  useEffect(() => {
+    if (!replayOpen || !replayStatus.playing || replayBars.length === 0) return;
+    const intervalMs =
+      replayStatus.speed === "1x"
+        ? 900
+        : replayStatus.speed === "5x"
+          ? 220
+          : replayStatus.speed === "50x"
+            ? 55
+            : 16;
+    const id = window.setInterval(() => {
+      setReplayCursor((curr) => {
+        const next = curr + 1;
+        if (next >= replayBars.length) {
+          setReplayStatus((prev) => ({ ...prev, playing: false }));
+          return curr;
+        }
+        const bar = replayBars[next];
+        if (bar) {
+          setBacktestState((prev) => evaluateReplayBar(prev, bar, next));
+        }
+        setReplayStatus((prev) => ({ ...prev, cursor: next, bars_sealed: next + 1 }));
+        return next;
+      });
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [replayOpen, replayStatus.playing, replayStatus.speed, replayBars]);
+
+  const activeReplayBar = replayBars[replayCursor] ?? null;
+  const effectiveReplayStatus: ReplayStatusSnapshot = useMemo(
+    () =>
+      replayBars.length > 0
+        ? {
+            ...replayStatus,
+            cursor: replayCursor,
+            total_ticks: replayBars.length,
+            bars_sealed: replayCursor + 1,
+          }
+        : replayStatus,
+    [replayBars.length, replayCursor, replayStatus],
+  );
+  const backtestSummary = useMemo(
+    () => summarizeBacktest(backtestState, activeReplayBar?.close ?? 0),
+    [backtestState, activeReplayBar?.close],
   );
 
   const handleRunBuiltinStudy = useCallback(
@@ -2093,7 +2309,22 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           }
         }}
         replayOpen={replayOpen}
-        onToggleReplay={() => setReplayOpen((v) => !v)}
+        onToggleReplay={() => {
+          setReplayOpen((prev) => {
+            const next = !prev;
+            if (next && replayBars.length > 0) {
+              const start = Math.max(0, replayBars.length - Math.min(100, Math.floor(replayBars.length / 3)));
+              replayStartCursorRef.current = start;
+              setReplayCursor(start);
+              setReplayCutMode(false);
+              setReplayStatus((s) => ({ ...s, playing: false, cursor: start, bars_sealed: start + 1 }));
+            } else if (!next) {
+              setReplayCutMode(false);
+              setReplayStatus((s) => ({ ...s, playing: false }));
+            }
+            return next;
+          });
+        }}
         studiesActiveCount={
           activeStudies.length +
           Number(overlayVisibility.vrvp) +
@@ -2209,6 +2440,12 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                 onLivePriceSample={handleLivePriceSample}
                 chartSettings={chartSettings}
                 replayOpen={replayOpen}
+                replayCutoffIndex={replayOpen && replayBars.length > 0 ? replayCursor : null}
+                replayCutMode={replayOpen && replayCutMode}
+                onReplayPickBarIndex={handleReplayPickBarIndex}
+                onReplayDatasetChange={handleReplayDatasetChange}
+                replayMarkers={replayOpen ? backtestState.markers : []}
+                replayPosition={replayOpen ? backtestState.position : null}
                 chartTemplates={chartTemplates}
                 onApplyChartTemplate={handleApplyChartTemplate}
                 onDeleteChartTemplate={handleDeleteChartTemplate}
@@ -2612,6 +2849,12 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   onLivePriceSample={handleLivePriceSample}
                   chartSettings={chartSettings}
                   replayOpen={replayOpen}
+                  replayCutoffIndex={replayOpen && replayBars.length > 0 ? replayCursor : null}
+                  replayCutMode={replayOpen && replayCutMode}
+                  onReplayPickBarIndex={handleReplayPickBarIndex}
+                  onReplayDatasetChange={handleReplayDatasetChange}
+                  replayMarkers={replayOpen ? backtestState.markers : []}
+                  replayPosition={replayOpen ? backtestState.position : null}
                   chartTemplates={chartTemplates}
                   onApplyChartTemplate={handleApplyChartTemplate}
                   onDeleteChartTemplate={handleDeleteChartTemplate}
@@ -2690,11 +2933,46 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         )}
       </main>
 
+      {replayOpen && backtestDrawerOpen && (
+        <BacktestPanel
+          symbol={symbol}
+          timeframe={timeframe}
+          sourceLabel={replaySourceLabel}
+          barCount={replayBars.length}
+          state={backtestState}
+          summary={backtestSummary}
+          onResetAccount={handleReplayResetAccount}
+          onUpdateBracket={handleReplayUpdateBracket}
+          onRunStrategy={handleRunAutoBacktest}
+          onClose={() => setBacktestDrawerOpen(false)}
+        />
+      )}
+
       {replayOpen && (
         <ReplayBar
-          status={replayStatus}
+          status={effectiveReplayStatus}
           onControl={handleReplayControl}
-          onClose={() => setReplayOpen(false)}
+          onClose={() => {
+            setReplayOpen(false);
+            setReplayCutMode(false);
+            setReplayStatus((s) => ({ ...s, playing: false }));
+          }}
+          sourceLabel={replaySourceLabel}
+          currentBarTimeSec={activeReplayBar?.time ?? null}
+          currentBarClose={activeReplayBar?.close ?? null}
+          cutMode={replayCutMode}
+          onToggleCutMode={() => setReplayCutMode((v) => !v)}
+          onStepBack={handleReplayStepBack}
+          onJumpToDate={handleReplayJumpToDate}
+          qty={replayQty}
+          onQtyChange={setReplayQty}
+          onBuy={() => handleReplayMarketOrder("long")}
+          onSell={() => handleReplayMarketOrder("short")}
+          onFlatten={handleReplayFlatten}
+          position={backtestState.position}
+          summary={backtestSummary}
+          backtestDrawerOpen={backtestDrawerOpen}
+          onToggleBacktestDrawer={() => setBacktestDrawerOpen((v) => !v)}
         />
       )}
 
