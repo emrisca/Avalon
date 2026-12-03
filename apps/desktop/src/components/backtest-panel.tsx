@@ -8,6 +8,22 @@ import {
   type BuiltinStrategyId,
   type BuiltinStrategyParams,
 } from "../replay/backtest-engine";
+import {
+  DEFAULT_STRATEGY_SCRIPT,
+  STRATEGY_SCRIPT_TEMPLATES,
+} from "../replay/strategy-script";
+
+const SCRIPT_STORAGE_KEY = "allegedly.backtest.script.v1";
+
+function loadSavedScript(): string {
+  try {
+    const saved = localStorage.getItem(SCRIPT_STORAGE_KEY);
+    if (saved && saved.trim().length > 0) return saved;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_STRATEGY_SCRIPT;
+}
 
 export interface BacktestPanelProps {
   symbol: string;
@@ -19,10 +35,11 @@ export interface BacktestPanelProps {
   onResetAccount: (config?: Partial<BacktestConfig>) => void;
   onUpdateBracket: (stopLoss?: number, takeProfit?: number) => void;
   onRunStrategy: (params: BuiltinStrategyParams, config: Partial<BacktestConfig>) => void;
+  onRunScript: (script: string, config: Partial<BacktestConfig>) => { ok: true } | { ok: false; error: string };
   onClose: () => void;
 }
 
-type DrawerTab = "overview" | "trades" | "strategy";
+type DrawerTab = "overview" | "trades" | "strategy" | "script";
 
 function formatUsd(val: number, signed = false): string {
   const abs = Math.abs(val).toLocaleString("en-US", {
@@ -90,6 +107,7 @@ export function BacktestPanel({
   onResetAccount,
   onUpdateBracket,
   onRunStrategy,
+  onRunScript,
   onClose,
 }: BacktestPanelProps) {
   const [tab, setTab] = useState<DrawerTab>("overview");
@@ -103,6 +121,8 @@ export function BacktestPanel({
   const [feeBps, setFeeBps] = useState<number>(state.config.feeBps);
   const [slInput, setSlInput] = useState<string>(state.position?.stopLoss?.toString() ?? "");
   const [tpInput, setTpInput] = useState<string>(state.position?.takeProfit?.toString() ?? "");
+  const [scriptText, setScriptText] = useState<string>(loadSavedScript);
+  const [scriptError, setScriptError] = useState<string | null>(null);
 
   const pfLabel = Number.isFinite(summary.profitFactor)
     ? summary.profitFactor.toFixed(2)
@@ -130,6 +150,7 @@ export function BacktestPanel({
                 ["overview", "Overview"],
                 ["trades", `Trades (${summary.totalTrades})`],
                 ["strategy", "Auto Backtest"],
+                ["script", "Script"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -473,6 +494,83 @@ export function BacktestPanel({
             >
               Run Backtest ({barCount} bars)
             </UiButton>
+          </div>
+        )}
+
+        {tab === "script" && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <UiSelect
+                  aria-label="Load strategy script template"
+                  value=""
+                  onChange={(e) => {
+                    const tpl = STRATEGY_SCRIPT_TEMPLATES.find((t) => t.id === e.target.value);
+                    if (tpl) {
+                      setScriptText(tpl.code);
+                      setScriptError(null);
+                      try {
+                        localStorage.setItem(SCRIPT_STORAGE_KEY, tpl.code);
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }}
+                  className="h-7 text-[11px]"
+                >
+                  <option value="" disabled>
+                    Load template…
+                  </option>
+                  {STRATEGY_SCRIPT_TEMPLATES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name}
+                    </option>
+                  ))}
+                </UiSelect>
+                <span className="font-mono text-[10px] text-[var(--app-muted,#787b86)]">
+                  ema · sma · rsi · vwap · atr · highest · lowest · crossover · crossunder · buy(qty, sl=2%, tp=4%) · sell() · close()
+                </span>
+              </div>
+              <UiButton
+                variant="default"
+                className="h-7 px-3 text-[11px]"
+                onClick={() => {
+                  try {
+                    localStorage.setItem(SCRIPT_STORAGE_KEY, scriptText);
+                  } catch {
+                    // ignore
+                  }
+                  const res = onRunScript(scriptText, { initialCapital: capital, feeBps });
+                  if (res.ok) {
+                    setScriptError(null);
+                    setTab("overview");
+                  } else {
+                    setScriptError(res.error);
+                  }
+                }}
+              >
+                Run Script ({barCount} bars)
+              </UiButton>
+            </div>
+            <textarea
+              aria-label="Strategy backtest script editor"
+              value={scriptText}
+              onChange={(e) => {
+                setScriptText(e.target.value);
+                if (scriptError) setScriptError(null);
+              }}
+              spellCheck={false}
+              rows={7}
+              className="w-full resize-y rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#11141c)] p-2.5 font-mono text-[11.5px] leading-relaxed text-[var(--app-text-strong,#f1f5f9)] outline-none focus:border-[#2962ff]"
+            />
+            {scriptError && (
+              <div
+                role="alert"
+                className="rounded border border-[#f23645]/40 bg-[#f23645]/10 px-2.5 py-1.5 font-mono text-[11px] text-[#f87171]"
+              >
+                {scriptError}
+              </div>
+            )}
           </div>
         )}
       </div>

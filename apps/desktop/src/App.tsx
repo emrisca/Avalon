@@ -90,6 +90,7 @@ import {
   type BacktestState,
   type BuiltinStrategyParams,
 } from "./replay/backtest-engine";
+import { runCustomStrategyScript } from "./replay/strategy-script";
 import {
   createDefaultAlertDraft,
   evaluateAlertsOnPrice,
@@ -1440,6 +1441,21 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       const endIdx = replayBars.length - 1;
       setReplayCursor(endIdx);
       setReplayStatus((prev) => ({ ...prev, playing: false, cursor: endIdx, bars_sealed: replayBars.length }));
+    },
+    [replayBars],
+  );
+
+  const handleRunScriptBacktest = useCallback(
+    (script: string, cfg: Partial<BacktestConfig>): { ok: true } | { ok: false; error: string } => {
+      const outcome = runCustomStrategyScript(replayBars, script, cfg);
+      if (!outcome.ok) {
+        return { ok: false, error: outcome.error };
+      }
+      setBacktestState(outcome.state);
+      const endIdx = replayBars.length - 1;
+      setReplayCursor(endIdx);
+      setReplayStatus((prev) => ({ ...prev, playing: false, cursor: endIdx, bars_sealed: replayBars.length }));
+      return { ok: true };
     },
     [replayBars],
   );
@@ -2944,6 +2960,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           onResetAccount={handleReplayResetAccount}
           onUpdateBracket={handleReplayUpdateBracket}
           onRunStrategy={handleRunAutoBacktest}
+          onRunScript={handleRunScriptBacktest}
           onClose={() => setBacktestDrawerOpen(false)}
         />
       )}
