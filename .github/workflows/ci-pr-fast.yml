@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-pr-fast-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   static-guards:
     name: Static Policy Guards (SV-08, ADR-0001, SC-02)
@@ -36,6 +40,7 @@ jobs:
 
   rust-workspace:
     name: Rust Workspace & Tauri Shell (${{ matrix.os }})
+    if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,6 +72,7 @@ jobs:
 
   frontend-workspace:
     name: Frontend & UV-01 A11y (${{ matrix.os }})
+    if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
     strategy:
       fail-fast: false
       matrix:

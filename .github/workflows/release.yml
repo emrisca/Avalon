@@ -39,9 +39,13 @@ jobs:
       draft: ${{ steps.meta.outputs.draft }}
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "pnpm"
 
       - name: Zero-float financial crate gate (SV-08)
         run: bash scripts/ci/check-no-floats.sh
@@ -128,6 +132,18 @@ jobs:
               --notes "${RELEASE_NOTES}"
           fi
 
+      - name: Install frontend dependencies & build dist once (Ubuntu)
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @allegedly/desktop build
+
+      - name: Upload prebuilt frontend dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-dist
+          path: apps/desktop/dist
+          retention-days: 1
+
   build:
     name: Build ${{ matrix.label }}
     needs: prepare
@@ -148,14 +164,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - name: Download prebuilt frontend dist artifact
+        uses: actions/download-artifact@v4
         with:
-          version: 11
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "pnpm"
+          name: desktop-dist
+          path: apps/desktop/dist
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -163,12 +176,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ matrix.target }}
+          shared-key: tauri-release-${{ matrix.target }}
           workspaces: |
             . -> target
             apps/desktop/src-tauri -> target
-
-      - name: Install frontend dependencies (frozen lockfile)
-        run: pnpm install --frozen-lockfile
 
       - name: Sync version for workflow_dispatch releases
         if: github.event_name == 'workflow_dispatch'
@@ -197,7 +209,7 @@ jobs:
           releaseDraft: true
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           includeUpdaterJson: true
-          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.ci.conf.json
 
       - name: Verify macOS ad-hoc bundle signature & sealed resources
         if: runner.os == 'macOS'
