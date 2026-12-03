@@ -1,6 +1,8 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod updater;
+
 use allegedly_app::{
     AllegedlyRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto,
     PaperOrderSubmission,
@@ -648,6 +650,8 @@ fn report_ui_ready(state: State<'_, DesktopState>, payload: Option<UiReadyPayloa
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updater::UpdaterState::default())
         .setup(|app| {
             let data_dir = if let Ok(override_dir) = std::env::var("ALLEGEDLY_DATA_DIR") {
                 PathBuf::from(override_dir)
@@ -748,6 +752,10 @@ fn main() {
             reveal_launch_window,
             set_traffic_lights_visible,
             report_ui_ready,
+            updater::get_app_update_info,
+            updater::check_for_app_update,
+            updater::get_app_update_progress,
+            updater::install_app_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Allegedly desktop shell")

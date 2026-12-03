@@ -9,18 +9,13 @@ use std::time::Duration;
 pub const RESEND_EMAILS_URL: &str = "https://api.resend.com/emails";
 const EMAIL_CONFIG_FILE: &str = "alert_email_config.json";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EmailProviderKind {
+    #[default]
     Resend,
     Webhook,
     Smtp,
-}
-
-impl Default for EmailProviderKind {
-    fn default() -> Self {
-        Self::Resend
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,8 +102,7 @@ pub fn load_alert_email_config(data_dir: &Path) -> AlertEmailConfig {
 }
 
 pub fn save_alert_email_config(data_dir: &Path, cfg: &AlertEmailConfig) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir)
-        .map_err(|e| format!("failed to create config dir: {e}"))?;
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("failed to create config dir: {e}"))?;
     let path = email_config_path(data_dir);
     let tmp = data_dir.join(format!("{EMAIL_CONFIG_FILE}.tmp"));
     let json = serde_json::to_string_pretty(cfg)
@@ -251,7 +245,10 @@ pub fn dispatch_alert_email(
             Ok(AlertEmailSendResult {
                 ok: true,
                 provider: "webhook".to_string(),
-                message: format!("Alert email dispatched to {} via webhook", cfg.to_email.trim()),
+                message: format!(
+                    "Alert email dispatched to {} via webhook",
+                    cfg.to_email.trim()
+                ),
             })
         }
         EmailProviderKind::Smtp => {
@@ -318,7 +315,9 @@ fn send_smtp_blocking(
     rt.block_on(send_smtp_async(cfg, from, subject, body))
 }
 
-async fn read_smtp_reply<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Result<(u16, String), String> {
+async fn read_smtp_reply<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+) -> Result<(u16, String), String> {
     use tokio::io::AsyncBufReadExt;
     let mut full = String::new();
     let mut code = 0u16;
@@ -392,12 +391,7 @@ async fn smtp_session_over<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unp
             3,
         )
         .await?;
-        smtp_cmd(
-            &mut stream,
-            &base64_encode(cfg.smtp_password.as_bytes()),
-            2,
-        )
-        .await?;
+        smtp_cmd(&mut stream, &base64_encode(cfg.smtp_password.as_bytes()), 2).await?;
     }
     let clean_from = from
         .split('<')
@@ -406,7 +400,12 @@ async fn smtp_session_over<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unp
         .trim_end_matches('>')
         .trim();
     smtp_cmd(&mut stream, &format!("MAIL FROM:<{clean_from}>"), 2).await?;
-    smtp_cmd(&mut stream, &format!("RCPT TO:<{}>", cfg.to_email.trim()), 2).await?;
+    smtp_cmd(
+        &mut stream,
+        &format!("RCPT TO:<{}>", cfg.to_email.trim()),
+        2,
+    )
+    .await?;
     smtp_cmd(&mut stream, "DATA", 3).await?;
     let msg = format!(
         "From: {from}\r\nTo: {}\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{}\r\n.",
@@ -425,10 +424,13 @@ async fn send_smtp_async(
     body: &str,
 ) -> Result<(), String> {
     let addr = format!("{}:{}", cfg.smtp_host.trim(), cfg.smtp_port);
-    let tcp = tokio::time::timeout(Duration::from_secs(10), tokio::net::TcpStream::connect(&addr))
-        .await
-        .map_err(|_| format!("SMTP connect timeout to {addr}"))?
-        .map_err(|e| format!("SMTP connect error to {addr}: {e}"))?;
+    let tcp = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::net::TcpStream::connect(&addr),
+    )
+    .await
+    .map_err(|_| format!("SMTP connect timeout to {addr}"))?
+    .map_err(|e| format!("SMTP connect error to {addr}: {e}"))?;
 
     if !cfg.smtp_use_tls {
         let stream = tokio::io::BufStream::new(tcp);
@@ -446,10 +448,11 @@ async fn send_smtp_async(
         .map_err(|_| format!("invalid SMTP TLS host: {}", cfg.smtp_host))?;
 
     if cfg.smtp_port == 465 {
-        let tls = tokio::time::timeout(Duration::from_secs(10), connector.connect(server_name, tcp))
-            .await
-            .map_err(|_| "SMTP TLS handshake timeout".to_string())?
-            .map_err(|e| format!("SMTP TLS handshake failed: {e}"))?;
+        let tls =
+            tokio::time::timeout(Duration::from_secs(10), connector.connect(server_name, tcp))
+                .await
+                .map_err(|_| "SMTP TLS handshake timeout".to_string())?
+                .map_err(|e| format!("SMTP TLS handshake failed: {e}"))?;
         let stream = tokio::io::BufStream::new(tls);
         smtp_session_over(stream, cfg, from, subject, body, false).await
     } else {

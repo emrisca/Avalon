@@ -28,5 +28,35 @@
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* https://api.kraken.com https://api.exchange.coinbase.com wss://ws.kraken.com wss://advanced-trade-ws.coinbase.com"
     }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIzNDAzM0Y4QUE4NENFMTMKUldRVHpvU3ErRE5Bc3gyVU8xbFVQdXErcGdzaDhwMGZUNzQzSmdQL3daR3pEaEc5R2o5WVhEL3UK",
+      "endpoints": [
+        "https://github.com/emrisca/allegedly/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

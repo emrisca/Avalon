@@ -96,7 +96,9 @@ fn parse_http_response(raw: &[u8]) -> Result<HttpJsonResponse, String> {
     let head_str = std::str::from_utf8(&raw[..header_end])
         .map_err(|e| format!("invalid HTTP header utf8: {e}"))?;
     let mut lines = head_str.split("\r\n");
-    let status_line = lines.next().ok_or_else(|| "empty HTTP response".to_string())?;
+    let status_line = lines
+        .next()
+        .ok_or_else(|| "empty HTTP response".to_string())?;
     let status = status_line
         .split_whitespace()
         .nth(1)

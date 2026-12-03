@@ -34,6 +34,7 @@ import {
   type ChartBarType,
 } from "./chart-bar-types";
 import { ChartSettingsDialog } from "./chart-settings-dialog";
+import { type AppUpdateController } from "./app-updates";
 import { DEFAULT_APP_APPEARANCE, type AppAppearanceSettings } from "./app-appearance";
 import { type MarketProviderConfigMap, type MarketProviderId } from "./market-providers";
 
@@ -122,6 +123,8 @@ export interface ChromeToolbarProps {
   onOpenProviderSettings?: (providerId?: MarketProviderId) => void;
   /** Optional active provider badge shown next to top-bar symbol */
   activeProviderTag?: string;
+  /** In-app updater state and actions */
+  appUpdates?: AppUpdateController;
 }
 
 const SYMBOLS = [
@@ -322,6 +325,7 @@ export function ChromeToolbar({
   highlightProviderId = null,
   onOpenProviderSettings,
   activeProviderTag,
+  appUpdates,
 }: ChromeToolbarProps) {
   const [commandOpen, setCommandOpen] = useState(false);
   const [tfMenuOpen, setTfMenuOpen] = useState(false);
@@ -1242,6 +1246,7 @@ export function ChromeToolbar({
             onProviderConfigsChange={onProviderConfigsChange}
             initialTab={settingsInitialTab}
             highlightProviderId={highlightProviderId}
+            appUpdates={appUpdates}
           />
 
           {/* Fullscreen */}

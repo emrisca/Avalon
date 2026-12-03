@@ -1,4 +1,5 @@
 import { ComparisonChart, LayoutPicker, initialSelection, layouts, readLayout, type ChartLayout } from "./components/chart-layout";
+import { useAppUpdater } from "./updates/app-updater";
 import { DEFAULT_VWAP } from "./indicators/vwap-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -38,6 +39,7 @@ import {
   MONOCHROME_CANDLE_COLORS,
   inferCandleStyle,
   StatusBar,
+  UpdatePromptDialog,
   WorkspaceHost,
   type CandleVisualStyle,
   type ChartBarType,
@@ -604,6 +606,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   );
   const [watchlistItems, setWatchlistItems] = useState<WatchlistItemEntry[]>(loadStoredWatchlist);
   const [activeProviderId, setActiveProviderId] = useState<MarketProviderId>("paper_sim");
+  const appUpdates = useAppUpdater();
   const [symbolSearchOpen, setSymbolSearchOpen] = useState<boolean>(false);
   const [symbolSearchQuery, setSymbolSearchQuery] = useState<string>("");
   const [symbolSearchMode, setSymbolSearchMode] = useState<SymbolSearchMode>("switch");
@@ -2134,6 +2137,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         settingsInitialTab={settingsInitialTab}
         highlightProviderId={highlightProviderId}
         onOpenProviderSettings={(pid) => openSettingsAtTab("providers", pid)}
+        appUpdates={appUpdates}
         activeProviderTag={getMarketProviderMeta(activeProviderId).shortTag}
       />
 
@@ -2775,6 +2779,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         onSave={handleSaveAlert}
         onDelete={handleDeleteAlert}
       />
+
+      <UpdatePromptDialog updates={appUpdates} />
 
       <AlertToastStack
         toasts={alertToasts}

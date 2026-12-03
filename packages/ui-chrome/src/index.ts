@@ -8,3 +8,5 @@ export * from "./color-picker";
 export * from "./app-appearance";
 export * from "./market-providers";
 export * from "./primitives";
+export * from "./app-updates";
+export * from "./update-prompt-dialog";

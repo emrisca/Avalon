@@ -1,0 +1,219 @@
+name: Release (macOS + Windows)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0). Leave blank to use tauri.conf.json version."
+        required: false
+        type: string
+      prerelease:
+        description: "Mark GitHub Release as pre-release"
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: "Keep GitHub Release as draft after upload"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Release & Static Policy Guards
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      draft: ${{ steps.meta.outputs.draft }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Zero-float financial crate gate (SV-08)
+        run: bash scripts/ci/check-no-floats.sh
+
+      - name: Zero retired legacy prefix gate (ADR-0001)
+        run: bash scripts/ci/check-no-legacy-prefix.sh
+
+      - name: npm SPDX, dockview-enterprise ban & exact pins gate
+        run: node scripts/ci/check-npm-policy.mjs
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          CONF_VERSION="$(node -p 'JSON.parse(require("fs").readFileSync("apps/desktop/src-tauri/tauri.conf.json","utf8")).version')"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="v${CONF_VERSION}"
+          fi
+
+          if [[ "${TAG}" != v* ]]; then
+            TAG="v${TAG}"
+          fi
+          VERSION="${TAG#v}"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${CONF_VERSION}" != "${VERSION}" ]]; then
+            echo "::error::Tag ${TAG} does not match apps/desktop/src-tauri/tauri.conf.json version (${CONF_VERSION}). Run: pnpm release:version ${VERSION}"
+            exit 1
+          fi
+
+          PRERELEASE="false"
+          if [[ "${INPUT_PRERELEASE}" == "true" || "${VERSION}" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+
+          DRAFT="false"
+          if [[ "${INPUT_DRAFT}" == "true" ]]; then
+            DRAFT="true"
+          fi
+
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "draft=${DRAFT}" >> "${GITHUB_OUTPUT}"
+          echo "Prepared release ${TAG} (version=${VERSION}, prerelease=${PRERELEASE}, draft=${DRAFT})"
+
+      - name: Ensure draft GitHub Release exists before parallel matrix uploads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            EXTRA_ARGS=()
+            if [[ "${RELEASE_PRERELEASE}" == "true" ]]; then
+              EXTRA_ARGS+=(--prerelease)
+            fi
+            gh release create "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "Allegedly ${RELEASE_TAG}" \
+              --draft \
+              "${EXTRA_ARGS[@]}" \
+              --notes "Building macOS (Apple Silicon & Intel) and Windows (x64) release artifacts…"
+          fi
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            label: macOS Apple Silicon (arm64)
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            label: macOS Intel (x64)
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: Windows (x64)
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+
+      - name: Install frontend dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync version for workflow_dispatch releases
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/release/bump-version.mjs "${{ needs.prepare.outputs.version }}"
+
+      - name: Build Tauri bundle & updater artifacts (unsigned / no paid OS cert)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: "Allegedly ${{ needs.prepare.outputs.tag }}"
+          releaseBody: |
+            ## Allegedly ${{ needs.prepare.outputs.tag }}
+
+            Cross-platform desktop release for **macOS** (Apple Silicon & Intel) and **Windows** (x64).
+            Includes signed Tauri in-app updater metadata (`latest.json`) so existing installations can update automatically from inside the app.
+
+            ### First-Launch Note (Unsigned Builds)
+            This release is built without paid Apple Developer or Windows Authenticode certificates:
+            - **macOS:** If Gatekeeper blocks first launch, right-click **Allegedly.app** → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Allegedly.app`).
+            - **Windows:** If SmartScreen appears, click **More info** → **Run anyway**.
+          releaseDraft: true
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          includeUpdaterJson: true
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+
+  publish:
+    name: Checksums & Publish GitHub Release
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release assets & generate SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_DRAFT: ${{ needs.prepare.outputs.draft }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh release download "${RELEASE_TAG}" --dir release-assets --repo "${GITHUB_REPOSITORY}"
+          (
+            cd release-assets
+            rm -f SHA256SUMS.txt
+            sha256sum * | sort -k 2 > SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+          gh release upload "${RELEASE_TAG}" release-assets/SHA256SUMS.txt --clobber --repo "${GITHUB_REPOSITORY}"
+
+          if [[ "${RELEASE_DRAFT}" != "true" ]]; then
+            gh release edit "${RELEASE_TAG}" --draft=false --repo "${GITHUB_REPOSITORY}"
+            echo "Published release ${RELEASE_TAG}"
+          else
+            echo "Kept release ${RELEASE_TAG} as draft (draft=true)"
+          fi

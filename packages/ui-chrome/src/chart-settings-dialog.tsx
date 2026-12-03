@@ -20,6 +20,14 @@ import {
   type AppAppearanceSettings,
 } from "./app-appearance";
 import {
+  ALLEGEDLY_RELEASES_URL,
+  formatLastChecked,
+  formatReleaseDate,
+  formatUpdateBytes,
+  isUpdateBusy,
+  type AppUpdateController,
+} from "./app-updates";
+import {
   isProviderConfigured,
   MARKET_DATA_PROVIDERS,
   type MarketProviderConfigMap,
@@ -71,6 +79,8 @@ export interface ChartSettingsDialogProps {
   initialTab?: string;
   /** Optional provider ID to auto-expand on the Data Providers tab */
   highlightProviderId?: MarketProviderId | null;
+  /** In-app updater state and actions */
+  appUpdates?: AppUpdateController;
 }
 
 const SELECT_CLS =
@@ -156,6 +166,7 @@ export function ChartSettingsDialog({
   onProviderConfigsChange,
   initialTab = "symbol",
   highlightProviderId = null,
+  appUpdates,
 }: ChartSettingsDialogProps) {
   const snapshotRef = useRef<ChartSettings>(cloneChartSettings(settings));
   const appearanceSnapshotRef = useRef<AppAppearanceSettings>(cloneAppAppearance(appAppearance));
@@ -303,10 +314,21 @@ export function ChartSettingsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger
         aria-label="Settings"
-        title="Chart & Terminal Settings"
-        className="flex h-7 w-7 items-center justify-center rounded-md text-[#959baa] hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/50"
+        title={
+          appUpdates?.status === "available" && appUpdates.available
+            ? `Chart & Terminal Settings (Update v${appUpdates.available.version} available)`
+            : "Chart & Terminal Settings"
+        }
+        className="relative flex h-7 w-7 items-center justify-center rounded-md text-[#959baa] hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/50"
       >
         <SettingsCogIcon className="h-[17px] w-[17px]" />
+        {appUpdates?.status === "available" && (
+          <span
+            data-testid="settings-update-dot"
+            aria-hidden="true"
+            className="absolute right-1 top-1 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[var(--app-chrome-bg,#131722)]"
+          />
+        )}
       </DialogTrigger>
 
       <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
@@ -411,6 +433,21 @@ export function ChartSettingsDialog({
                 <path d="M8 3.5v11" />
               </svg>
               <span>Workspace Display</span>
+            </TabsTab>
+            <TabsTab value="updates" className={tabCls}>
+              <svg aria-hidden="true" viewBox="0 0 18 18" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <path d="M9 3.25v7.5m0 0-2.75-2.75M9 10.75l2.75-2.75" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M3.75 12.25v1.5a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-1.5" strokeLinecap="round" />
+              </svg>
+              <span className="flex flex-1 items-center justify-between gap-2">
+                <span>Updates</span>
+                {appUpdates?.status === "available" && (
+                  <span
+                    aria-label="Update available"
+                    className="h-2 w-2 rounded-full bg-emerald-400"
+                  />
+                )}
+              </span>
             </TabsTab>
             <TabsTab value="safety" className={tabCls}>
               <svg aria-hidden="true" viewBox="0 0 18 18" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.4">
@@ -1757,6 +1794,245 @@ export function ChartSettingsDialog({
                   />
                 }
               />
+            </TabsPanel>
+
+            {/* 8b. UPDATES */}
+            <TabsPanel value="updates" className="space-y-4">
+              <div className={SECTION_HDR_CLS}>Application Updates</div>
+
+              {(() => {
+                const version = appUpdates?.currentVersion ?? "0.1.0";
+                const platformLabel = appUpdates?.platformLabel ?? "Desktop";
+                const releasesUrl = appUpdates?.releasesUrl ?? ALLEGEDLY_RELEASES_URL;
+                const status = appUpdates?.status ?? "idle";
+                const available = appUpdates?.available ?? null;
+                const progress = appUpdates?.progress ?? null;
+                const busy = isUpdateBusy(status);
+                const isInstalling =
+                  status === "downloading" || status === "installing" || status === "restarting";
+                const pct = progress?.percent ?? null;
+                const publishedLabel = formatReleaseDate(available?.publishedAt ?? null);
+                const lastCheckedLabel = formatLastChecked(
+                  appUpdates?.preferences.lastCheckedAt ?? null,
+                );
+
+                return (
+                  <>
+                    {/* Version & Check Card */}
+                    <div className="rounded-lg border border-[var(--app-border,#252830)] bg-[var(--app-panel-bg,#12141a)] p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[14px] font-semibold text-[var(--app-text-strong,#f4f4f5)]">
+                              Allegedly
+                            </span>
+                            <span className="rounded bg-[var(--app-hover-bg,#1f222a)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--app-text-strong,#f4f4f5)]">
+                              v{version}
+                            </span>
+                            <span className="text-[11px] text-[var(--app-muted,#9ca3af)]">
+                              {platformLabel}
+                            </span>
+                          </div>
+                          <div className="text-[11.5px] text-[var(--app-muted,#9ca3af)]">
+                            Last checked: {lastCheckedLabel} · Channel: GitHub Releases (macOS &amp; Windows)
+                          </div>
+                        </div>
+
+                        <UiButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy || !appUpdates}
+                          onClick={() => {
+                            void appUpdates?.onCheckForUpdates();
+                          }}
+                        >
+                          {status === "checking" ? "Checking…" : "Check for Updates"}
+                        </UiButton>
+                      </div>
+
+                      {/* Status Banner: Up to date */}
+                      {status === "up_to_date" && (
+                        <div
+                          role="status"
+                          className="mt-3.5 flex items-center gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[12px] text-emerald-500"
+                        >
+                          <svg
+                            aria-hidden="true"
+                            viewBox="0 0 16 16"
+                            className="h-3.5 w-3.5 shrink-0"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                          >
+                            <path d="M3.2 8.4 6.4 11.5 12.8 4.8" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                          <span>
+                            {appUpdates?.message || "You are running the latest version of Allegedly."}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Status Banner: Update Available / Downloading / Installing */}
+                      {available && (status === "available" || isInstalling) && (
+                        <div className="mt-3.5 space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[13px] font-semibold text-[var(--app-text-strong,#f4f4f5)]">
+                                Update Available
+                              </span>
+                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-500">
+                                v{version} → v{available.version}
+                              </span>
+                              {publishedLabel && (
+                                <span className="text-[11px] text-[var(--app-muted,#9ca3af)]">
+                                  {publishedLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {!isInstalling && (
+                                <UiButton
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => appUpdates?.onSkipVersion(available.version)}
+                                >
+                                  Skip
+                                </UiButton>
+                              )}
+                              <UiButton
+                                variant="default"
+                                size="sm"
+                                disabled={isInstalling}
+                                onClick={() => {
+                                  void appUpdates?.onInstallUpdate();
+                                }}
+                              >
+                                {status === "restarting"
+                                  ? "Restarting…"
+                                  : status === "installing"
+                                    ? "Installing…"
+                                    : status === "downloading"
+                                      ? "Downloading…"
+                                      : "Update & Restart"}
+                              </UiButton>
+                            </div>
+                          </div>
+
+                          <div className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--app-border,#23262f)] bg-[var(--app-input-bg,#0d0f14)] px-3 py-2 text-[12px] leading-relaxed text-[var(--app-text,#d1d4dc)]">
+                            {available.releaseNotes?.trim() ||
+                              `Allegedly v${available.version} is ready to download and install.`}
+                          </div>
+
+                          {isInstalling && (
+                            <div role="status" aria-live="polite" className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[11.5px]">
+                                <span className="text-[var(--app-text-strong,#f4f4f5)]">
+                                  {progress?.message || "Downloading update…"}
+                                </span>
+                                <span className="font-mono tabular-nums text-[var(--app-muted,#9ca3af)]">
+                                  {pct !== null
+                                    ? `${pct}%`
+                                    : progress && progress.downloadedBytes > 0
+                                      ? formatUpdateBytes(progress.downloadedBytes)
+                                      : "Working…"}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-border,#252830)]">
+                                <div
+                                  className={
+                                    pct !== null
+                                      ? "h-full rounded-full bg-emerald-500 transition-[width] duration-150"
+                                      : "h-full w-2/5 animate-pulse rounded-full bg-emerald-500"
+                                  }
+                                  style={
+                                    pct !== null
+                                      ? { width: `${Math.max(4, Math.min(100, pct))}%` }
+                                      : undefined
+                                  }
+                                />
+                              </div>
+                              {progress && progress.downloadedBytes > 0 && progress.totalBytes && (
+                                <div className="text-[11px] tabular-nums text-[var(--app-muted,#9ca3af)]">
+                                  {formatUpdateBytes(progress.downloadedBytes)} /{" "}
+                                  {formatUpdateBytes(progress.totalBytes)}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Status Banner: Error */}
+                      {appUpdates?.error && (
+                        <div
+                          role="alert"
+                          className="mt-3.5 rounded-md border border-[var(--app-destructive-border,#47252c)] bg-[var(--app-destructive-bg,#2a151a)] px-3 py-2 text-[12px] text-[var(--app-destructive-text,#f27983)]"
+                        >
+                          {appUpdates.error}
+                        </div>
+                      )}
+
+                      {/* Browser preview note */}
+                      {appUpdates && !appUpdates.isDesktopApp && status === "idle" && (
+                        <div className="mt-3.5 rounded-md border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-3 py-2 text-[11.5px] text-[var(--app-muted,#9ca3af)]">
+                          Automatic in-app downloads and restarts run inside the Allegedly desktop app for macOS and Windows.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Update Preferences */}
+                    <div className="space-y-0">
+                      <div className={`${SECTION_HDR_CLS} pb-1`}>Preferences</div>
+                      <UiSettingRow
+                        labelId="auto-check-updates-label"
+                        label="Check for updates automatically"
+                        description="Automatically check GitHub Releases on launch and prompt when a new macOS or Windows release is available."
+                        control={
+                          <UiSwitch
+                            checked={appUpdates?.preferences.autoCheckOnStartup ?? true}
+                            onCheckedChange={(checked) => appUpdates?.onSetAutoCheck(checked)}
+                            aria-labelledby="auto-check-updates-label"
+                            disabled={!appUpdates}
+                          />
+                        }
+                      />
+
+                      {appUpdates?.preferences.skippedVersion && (
+                        <UiSettingRow
+                          labelId="skipped-update-version-label"
+                          label={`Skipped version v${appUpdates.preferences.skippedVersion}`}
+                          description="Startup prompts are paused for this version. Reset to be notified again."
+                          control={
+                            <UiButton
+                              variant="outline"
+                              size="sm"
+                              onClick={() => appUpdates.onClearSkippedVersion()}
+                            >
+                              Reset
+                            </UiButton>
+                          }
+                        />
+                      )}
+                    </div>
+
+                    {/* Release Links */}
+                    <div className="flex items-center justify-between rounded-lg border border-[var(--app-border,#252830)] bg-[var(--app-panel-bg,#12141a)] px-3.5 py-2.5 text-[12px]">
+                      <span className="text-[var(--app-muted,#9ca3af)]">
+                        Download installers &amp; release notes directly
+                      </span>
+                      <a
+                        href={releasesUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-[var(--app-text-strong,#f4f4f5)] underline decoration-[var(--app-border,#3c414f)] underline-offset-4 hover:decoration-current"
+                      >
+                        GitHub Releases →
+                      </a>
+                    </div>
+                  </>
+                );
+              })()}
             </TabsPanel>
 
             {/* 9. SAFETY & OFFLINE BOOT */}

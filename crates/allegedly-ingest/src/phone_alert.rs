@@ -11,19 +11,14 @@ pub const PUSHOVER_MESSAGES_URL: &str = "https://api.pushover.net/1/messages.jso
 pub const TELEGRAM_API_BASE_URL: &str = "https://api.telegram.org";
 const PHONE_CONFIG_FILE: &str = "alert_phone_config.json";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PhoneProviderKind {
+    #[default]
     Ntfy,
     Pushover,
     Telegram,
     Webhook,
-}
-
-impl Default for PhoneProviderKind {
-    fn default() -> Self {
-        Self::Ntfy
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,14 +119,12 @@ pub fn load_alert_phone_config(data_dir: &Path) -> AlertPhoneConfig {
 }
 
 pub fn save_alert_phone_config(data_dir: &Path, cfg: &AlertPhoneConfig) -> Result<(), String> {
-    std::fs::create_dir_all(data_dir)
-        .map_err(|e| format!("failed to create config dir: {e}"))?;
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("failed to create config dir: {e}"))?;
     let path = phone_config_path(data_dir);
     let tmp = data_dir.join(format!("{PHONE_CONFIG_FILE}.tmp"));
     let json = serde_json::to_string_pretty(cfg)
         .map_err(|e| format!("failed to serialize phone alert config: {e}"))?;
-    std::fs::write(&tmp, json)
-        .map_err(|e| format!("failed to write phone alert config: {e}"))?;
+    std::fs::write(&tmp, json).map_err(|e| format!("failed to write phone alert config: {e}"))?;
     std::fs::rename(&tmp, &path)
         .map_err(|e| format!("failed to commit phone alert config: {e}"))?;
     Ok(())
@@ -443,7 +436,10 @@ mod tests {
         assert_eq!(ntfy_req.url, "https://ntfy.example.org/");
         assert_eq!(
             ntfy_req.headers,
-            vec![("Authorization".to_string(), "Bearer tk_secret_123".to_string())]
+            vec![(
+                "Authorization".to_string(),
+                "Bearer tk_secret_123".to_string()
+            )]
         );
         let ntfy_json: serde_json::Value = serde_json::from_str(&ntfy_req.json_body).unwrap();
         assert_eq!(ntfy_json["topic"], "my-alerts");
@@ -482,7 +478,12 @@ mod tests {
         );
         let tg_json: serde_json::Value = serde_json::from_str(&tg_req.json_body).unwrap();
         assert_eq!(tg_json["chat_id"], "987654321");
-        assert!(tg_json["text"].as_str().unwrap().contains("BTC/USD Alert Triggered"));
+        assert!(
+            tg_json["text"]
+                .as_str()
+                .unwrap()
+                .contains("BTC/USD Alert Triggered")
+        );
 
         // 4. Custom Webhook
         let wh_cfg = AlertPhoneConfig {
@@ -507,10 +508,8 @@ mod tests {
 
     #[test]
     fn persists_and_reloads_phone_config() {
-        let dir = std::env::temp_dir().join(format!(
-            "allegedly-phone-cfg-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("allegedly-phone-cfg-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
         let cfg = AlertPhoneConfig {
@@ -567,12 +566,8 @@ mod tests {
             ntfy_token: "tk_live".to_string(),
             ..Default::default()
         };
-        let ntfy_res = dispatch_alert_phone(
-            &ntfy_cfg,
-            &payload,
-            Some(&format!("http://{addr}/")),
-        )
-        .expect("mock ntfy dispatch should succeed");
+        let ntfy_res = dispatch_alert_phone(&ntfy_cfg, &payload, Some(&format!("http://{addr}/")))
+            .expect("mock ntfy dispatch should succeed");
         assert!(ntfy_res.ok);
         assert_eq!(ntfy_res.provider, "ntfy");
 

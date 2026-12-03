@@ -957,7 +957,8 @@ fn handle_vest_message(
             vec![data]
         };
         for item in items {
-            let (p_str, q_str, raw_ts_ns, is_buyer_maker, seq) = if let Some(arr) = item.as_array() {
+            let (p_str, q_str, raw_ts_ns, is_buyer_maker, seq) = if let Some(arr) = item.as_array()
+            {
                 if arr.len() < 4 {
                     continue;
                 }
@@ -969,14 +970,11 @@ fn handle_vest_message(
                 };
                 let ts = parse_vest_ts_ns(&arr[3]);
                 let maker_buy = arr.get(4).and_then(Value::as_bool).unwrap_or(false);
-                let seq_num = arr
-                    .first()
-                    .and_then(Value::as_u64)
-                    .unwrap_or_else(|| {
-                        let s = *trade_seq_fallback;
-                        *trade_seq_fallback = trade_seq_fallback.saturating_add(1);
-                        s
-                    });
+                let seq_num = arr.first().and_then(Value::as_u64).unwrap_or_else(|| {
+                    let s = *trade_seq_fallback;
+                    *trade_seq_fallback = trade_seq_fallback.saturating_add(1);
+                    s
+                });
                 (p, q, ts, maker_buy, seq_num)
             } else {
                 let Some(p) = item
@@ -1021,7 +1019,11 @@ fn handle_vest_message(
                 (p, q, ts, maker_buy, seq_num)
             };
 
-            let ts_ns = if raw_ts_ns > 0 { raw_ts_ns } else { now_utc_ns() };
+            let ts_ns = if raw_ts_ns > 0 {
+                raw_ts_ns
+            } else {
+                now_utc_ns()
+            };
             let (Ok(px), Ok(qty)) = (PriceE9::parse(&p_str), QtyE9::parse(&q_str)) else {
                 metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
                 continue;
@@ -1055,8 +1057,8 @@ fn handle_vest_message(
     if channel.ends_with("@depth") || channel == "depth" {
         let mut bids = parse_vest_l2_side(data.get("bids").and_then(Value::as_array));
         let mut asks = parse_vest_l2_side(data.get("asks").and_then(Value::as_array));
-        bids.sort_by(|a, b| b.0.cmp(&a.0));
-        asks.sort_by(|a, b| a.0.cmp(&b.0));
+        bids.sort_by_key(|a| std::cmp::Reverse(a.0));
+        asks.sort_by_key(|a| a.0);
         let max_lv = cfg.book_depth as usize;
         bids.truncate(max_lv);
         asks.truncate(max_lv);
@@ -1206,7 +1208,11 @@ fn handle_vest_message(
                     .or_else(|| item.get("T"))
                     .map(parse_vest_ts_ns)
                     .unwrap_or(0);
-                let ts_ns = if raw_ts_ns > 0 { raw_ts_ns } else { now_utc_ns() };
+                let ts_ns = if raw_ts_ns > 0 {
+                    raw_ts_ns
+                } else {
+                    now_utc_ns()
+                };
                 let seq = *trade_seq_fallback;
                 *trade_seq_fallback = trade_seq_fallback.saturating_add(1);
                 let tick = NormalizedTick::new(
@@ -1986,6 +1992,7 @@ mod tests {
                 for conn_idx in 0..2 {
                     let (stream, _) = listener.accept().await.unwrap();
                     let mut saw_header = false;
+                    #[allow(clippy::result_large_err)]
                     let mut ws = tokio_tungstenite::accept_hdr_async(
                         stream,
                         |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
@@ -2118,10 +2125,16 @@ mod tests {
         handle.stop();
         server_thread.join().unwrap();
 
-        assert!(trades >= 3, "expected trades + ticker mark tick, got {trades}");
+        assert!(
+            trades >= 3,
+            "expected trades + ticker mark tick, got {trades}"
+        );
         assert!(l2s >= 1, "expected depth snapshot, got {l2s}");
         assert!(ohlcs >= 1, "expected kline_1m bar, got {ohlcs}");
-        assert!(st.reconnects >= 1, "expected automatic reconnect after drop");
+        assert!(
+            st.reconnects >= 1,
+            "expected automatic reconnect after drop"
+        );
         assert_eq!(st.parse_errors, 0);
     }
 

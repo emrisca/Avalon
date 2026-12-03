@@ -329,7 +329,9 @@ impl AllegedlyRuntime {
                     } else {
                         let trimmed = symbol.trim().to_ascii_uppercase();
                         if trimmed.is_empty() {
-                            return Err("Symbol cannot be empty for live venue 'vest_ws'.".to_string());
+                            return Err(
+                                "Symbol cannot be empty for live venue 'vest_ws'.".to_string()
+                            );
                         }
                         (trimmed, symbol_meta_by_name(symbol))
                     }
@@ -353,7 +355,8 @@ impl AllegedlyRuntime {
                     handle.stop();
                 }
 
-                let mut cfg = LiveFeedConfig::new(parsed_source, canonical_owned.clone(), instrument_id);
+                let mut cfg =
+                    LiveFeedConfig::new(parsed_source, canonical_owned.clone(), instrument_id);
                 cfg.ws_url_override = ws_url_override;
                 let handle = LiveFeedHandle::start(cfg)?;
 
@@ -363,7 +366,11 @@ impl AllegedlyRuntime {
                     self.active_symbol = canonical_owned;
                     self.active_instrument_id = instrument_id;
                     self.active_tick_size_e9 = 10_000_000;
-                    self.footprint = FootprintSlabArena::new(60_000_000_000, self.active_tick_size_e9, Bps(30_000));
+                    self.footprint = FootprintSlabArena::new(
+                        60_000_000_000,
+                        self.active_tick_size_e9,
+                        Bps(30_000),
+                    );
                     self.tpo = TpoProfile::default();
                     self.vrvp_bins.clear();
                     self.latest_l2 = None;
@@ -473,7 +480,9 @@ impl AllegedlyRuntime {
                     FeedSource::PaperSim => {
                         self.reset_active_stream_state(meta);
                     }
-                    FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade | FeedSource::VestMarkets => {
+                    FeedSource::KrakenWsV2
+                    | FeedSource::CoinbaseAdvTrade
+                    | FeedSource::VestMarkets => {
                         let src_str = self.feed_source.as_str();
                         if let Err(err) = self.set_market_data_source(src_str, meta.symbol) {
                             // Zero silent fallback to synthetic data: stop live feed & surface explicit error.
@@ -718,8 +727,7 @@ impl AllegedlyRuntime {
                         (snap.bids.first(), snap.asks.first())
                     {
                         let mid = ((i128::from(*best_bid) + i128::from(*best_ask)) / 2) as i64;
-                        self.mark_prices_e9
-                            .insert(self.active_instrument_id.0, mid);
+                        self.mark_prices_e9.insert(self.active_instrument_id.0, mid);
                     }
                     self.latest_l2 = Some(snap);
                     l2_dirty = true;
