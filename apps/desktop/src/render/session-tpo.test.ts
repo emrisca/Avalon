@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { SessionTpo, unmergeTpoDays } from "./session-tpo";
+import { computeTpoPeriodColor, SessionTpo, unmergeTpoDays } from "./session-tpo";
 
 it("keeps separate sessions and derives POC and value area from half-hour counts", () => {
   const tpo = new SessionTpo(1);
@@ -53,6 +53,25 @@ it("unmerges a multi-session TPO profile without affecting other merged profiles
 
   const after = [...tpo.visible(d0, d4 + 1, nextMerges)];
   expect(after.map((p) => p.days)).toEqual([[d0], [d1], [d2], [d3, d4]]);
+});
+
+it("computes chronological period gradient reflecting the chosen base color", () => {
+  // When gradient is disabled, returns flat base color
+  expect(computeTpoPeriodColor("#575175", 0, 24, false)).toBe(computeTpoPeriodColor("#575175", 23, 24, false));
+
+  // When enabled, early periods are darker than late periods while preserving the chosen hue
+  const early = computeTpoPeriodColor("#2288cc", 0, 24, true);
+  const late = computeTpoPeriodColor("#2288cc", 23, 24, true);
+  expect(early).not.toBe(late);
+  const parseRgb = (s: string) => s.match(/\d+/g)!.slice(0, 3).map(Number);
+  const [er, eg, eb] = parseRgb(early);
+  const [lr, lg, lb] = parseRgb(late);
+  expect(lr).toBeGreaterThan(er);
+  expect(lg).toBeGreaterThan(eg);
+  expect(lb).toBeGreaterThan(eb);
+  // Blue channel remains dominant (reflecting #2288cc)
+  expect(eb).toBeGreaterThan(er);
+  expect(lb).toBeGreaterThan(lr);
 });
 
 it("counts overlapping half-hours only once when using hourly letters", () => {

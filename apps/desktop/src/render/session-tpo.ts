@@ -1,6 +1,48 @@
-import { colorWithOpacity } from "@allegedly/ui-chrome";
+import { colorWithOpacity, parseColorWithOpacity } from "@allegedly/ui-chrome";
 import { DEFAULT_TPO_SETTINGS, type TpoSettings } from "./tpo-settings";
 import type { TpoRow128 } from "@allegedly/ipc-client";
+
+/**
+ * Derives a chronological period-gradient shade directly from the user's chosen base color.
+ * Early periods are slightly deeper/muted; later periods brighten toward a crisp tint of the same hue.
+ */
+export function computeTpoPeriodColor(
+  baseColor: string,
+  periodIndex: number,
+  totalPeriods: number,
+  gradientEnabled: boolean,
+): string {
+  if (!gradientEnabled || totalPeriods <= 1) {
+    return colorWithOpacity(baseColor, 1);
+  }
+  const parsed = parseColorWithOpacity(baseColor);
+  if (!parsed) return colorWithOpacity(baseColor, 1);
+  const hex = parsed.hex6.replace("#", "");
+  if (hex.length !== 6) return colorWithOpacity(baseColor, 1);
+  const r = Number.parseInt(hex.slice(0, 2), 16);
+  const g = Number.parseInt(hex.slice(2, 4), 16);
+  const b = Number.parseInt(hex.slice(4, 6), 16);
+  const t = Math.max(0, Math.min(1, periodIndex / (totalPeriods - 1)));
+  // Shift from -22% darker at session start (t=0) through base at ~0.35 to +42% brighter at session end (t=1).
+  let nr: number;
+  let ng: number;
+  let nb: number;
+  if (t < 0.35) {
+    const k = (0.35 - t) / 0.35; // 1 -> 0
+    const factor = 1 - k * 0.24;
+    nr = Math.round(r * factor);
+    ng = Math.round(g * factor);
+    nb = Math.round(b * factor);
+  } else {
+    const k = (t - 0.35) / 0.65; // 0 -> 1
+    const lift = k * 0.48;
+    nr = Math.round(r + (255 - r) * lift);
+    ng = Math.round(g + (255 - g) * lift);
+    nb = Math.round(b + (255 - b) * lift);
+  }
+  const alpha = Math.max(0, Math.min(1, parsed.opacity));
+  return `rgba(${nr}, ${ng}, ${nb}, ${alpha.toFixed(3)})`;
+}
 
 const SESSION_SECONDS = 86_400;
 const PERIOD_SECONDS = 1_800;
@@ -20,6 +62,7 @@ export interface TpoProfile {
   rows: TpoRow128[];
   rowTicks: number;
   maxStack: number;
+  maxPeriod: number;
   poc: bigint;
   vah: bigint;
   val: bigint;
@@ -128,6 +171,7 @@ export class SessionTpo {
       if (above >= below) included += counts[++high];
       else included += counts[--low];
     }
+    const maxPeriod = ranges.reduce((max, range) => Math.max(max, range.period), 0);
     return {
       time: sessions[0].firstTime,
       endTime,
@@ -135,6 +179,7 @@ export class SessionTpo {
       rows,
       rowTicks,
       maxStack: counts[poc],
+      maxPeriod,
       poc: rows[poc].priceTick,
       vah: rows[high].priceTick,
       val: rows[low].priceTick,
@@ -206,21 +251,29 @@ export function drawSessionTpo(
       if (y === null || top === null || Math.max(y, top) < 0 || Math.min(y, top) > height) continue;
       const rowTop = Math.min(y, top);
       const rowHeight = Math.abs(y - top);
+      const gapX = settings.cellGrid && cellWidth >= 2.2 ? (cellWidth >= 5 ? 0.9 : 0.5) : 0;
+      const gapY = settings.cellGrid && rowHeight >= 2.5 ? (rowHeight >= 5 ? 0.9 : 0.5) : 0.4;
+      const drawW = Math.max(0.5, cellWidth - gapX);
+      const drawH = Math.max(0.5, rowHeight - gapY);
       let left = x;
       for (let bits = row.periodMask, period = 0; bits; bits >>= 1n, period++) {
         if (!(bits & 1n)) continue;
-        ctx.fillStyle = colorWithOpacity(
-          row.priceTick === profile.poc ? settings.pocColor
-            : row.priceTick >= profile.val && row.priceTick <= profile.vah ? settings.valueAreaColor : settings.outsideColor,
-          1,
-        );
-        ctx.fillRect(left, rowTop, cellWidth, Math.max(0.5, rowHeight - 0.4));
+        if (row.priceTick === profile.poc) {
+          ctx.fillStyle = colorWithOpacity(settings.pocColor, 1);
+        } else {
+          const base =
+            row.priceTick >= profile.val && row.priceTick <= profile.vah
+              ? settings.valueAreaColor
+              : settings.outsideColor;
+          ctx.fillStyle = computeTpoPeriodColor(base, period, profile.maxPeriod + 1, settings.periodGradient);
+        }
+        ctx.fillRect(left, rowTop, drawW, drawH);
         if (settings.letters && cellWidth >= 8 && rowHeight >= 7.5) {
           ctx.font = rowHeight >= 9 ? "9px system-ui" : "7px system-ui";
           ctx.fillStyle = colorWithOpacity(settings.letterColor, 1);
           ctx.textAlign = "center";
           ctx.fillText(String.fromCharCode(period % 52 < 26 ? 65 + period % 52 : 97 + period % 52 - 26),
-            left + cellWidth / 2, rowTop + rowHeight / 2);
+            left + drawW / 2, rowTop + drawH / 2);
         }
         left += cellWidth;
       }

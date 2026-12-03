@@ -78,6 +78,30 @@ export function TpoSettingsDialog({ open, onOpenChange, settings, onChange, days
             </div>
           </TabsPanel>
           <TabsPanel value="style" className="space-y-2 p-5">
+            <UiSettingRow
+              labelId={`${id}-periodGradient`}
+              label="Period gradient"
+              description="Shift block brightness across session periods using your chosen colors."
+              control={
+                <UiSwitch
+                  aria-labelledby={`${id}-periodGradient`}
+                  checked={settings.periodGradient}
+                  onCheckedChange={(checked) => patch({ periodGradient: checked })}
+                />
+              }
+            />
+            <UiSettingRow
+              labelId={`${id}-cellGrid`}
+              label="Tile grid gaps"
+              description="Crisp separation between individual TPO blocks."
+              control={
+                <UiSwitch
+                  aria-labelledby={`${id}-cellGrid`}
+                  checked={settings.cellGrid}
+                  onCheckedChange={(checked) => patch({ cellGrid: checked })}
+                />
+              }
+            />
             {TPO_COLOR_FIELDS.map(([key, label]) => (
               <UiSettingRow key={key} labelId={`${id}-${key}`} label={label} control={
                 <ColorPickerButton ariaLabel={`${label} color`} value={settings[key]} onChange={(color) => patch({ [key]: color })} />

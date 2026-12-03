@@ -7,6 +7,8 @@ export const DEFAULT_TPO_SETTINGS = {
   pocLine: true,
   valueAreaLines: true,
   intradayOnly: false,
+  periodGradient: true,
+  cellGrid: true,
   outsideColor: "#363348",
   valueAreaColor: "#575175",
   pocColor: "#82485b",
@@ -39,7 +41,7 @@ export function loadTpoSettings(): TpoSettings {
         settings[key] = saved[key];
       }
     }
-    for (const key of ["letters", "pocLine", "valueAreaLines", "intradayOnly"] as const) {
+    for (const key of ["letters", "pocLine", "valueAreaLines", "intradayOnly", "periodGradient", "cellGrid"] as const) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
     if ([30, 60, 120, 240].includes(saved.blockMinutes)) settings.blockMinutes = saved.blockMinutes;
