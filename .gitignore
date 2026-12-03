@@ -2,11 +2,15 @@
 node_modules/
 target/
 dist/
+!bend/dist/
+!bend/dist/allegedly_core.mjs
 build/
 .venv/
 spikes/*/node_modules/
 spikes/*/target/
 spikes/*/dist/
+!bend/dist/
+!bend/dist/allegedly_core.mjs
 *.tsbuildinfo
 spikes/*/gen/schemas/
 apps/desktop/src-tauri/gen/
