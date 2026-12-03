@@ -9,6 +9,8 @@
     "test": "pnpm -r test",
     "build": "pnpm --filter @allegedly/desktop build",
     "test:a11y": "pnpm --filter @allegedly/desktop test:a11y",
+    "bend:verdict": "PATH=\"$HOME/.bend/bin:$PATH\" bend bend/PROOF.bend --verdict",
+    "bend:build": "PATH=\"$HOME/.bend/bin:$PATH\" bend bend/allegedly_core.bend -o bend/dist/allegedly_core.mjs",
     "release:version": "node scripts/release/bump-version.mjs"
   },
   "devDependencies": {

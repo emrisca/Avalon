@@ -315,6 +315,7 @@ export function ChartSettingsDialog({
     "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13px] text-[#9598a1] hover:bg-white/[0.06] hover:text-[#f0f3fa] data-selected:bg-white/[0.10] data-selected:font-medium data-selected:text-[#ffffff] focus-visible:outline-2 focus-visible:outline-white/50";
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger
         aria-label="Settings"
@@ -2276,129 +2277,133 @@ export function ChartSettingsDialog({
         </div>
 
         {/* Save Template Modal (names template & confirms override if name exists) */}
-        <Dialog
-          open={saveModalOpen}
-          onOpenChange={(nextOpen) => {
-            setSaveModalOpen(nextOpen);
-            if (!nextOpen) {
-              setSaveTemplateName("");
-              setOverwriteTarget(null);
-            }
-          }}
-        >
-          <DialogBackdrop className="fixed inset-0 z-[60] bg-transparent" />
-          <DialogContent
-            aria-label="Save chart template"
-            style={saveModalDrag.dialogStyle}
-            className="fixed left-1/2 top-1/2 z-[60] flex w-[380px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.14] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_20px_56px_rgba(0,0,0,0.68)]"
-          >
-            <div
-              {...saveModalDrag.dragHandleProps}
-              className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5"
-            >
-              <div>
-                <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#f1f3f8]">
-                  Save Template
-                </DialogTitle>
-                <DialogDescription className="mt-0.5 text-[11px] text-[#868c9b]">
-                  Save your current chart settings locally.
-                </DialogDescription>
-              </div>
-              <DialogClose
-                aria-label="Close save template dialog"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-[#9aa1b2] hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/50"
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 16 16"
-                  className="h-3.5 w-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                >
-                  <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" strokeLinecap="round" />
-                </svg>
-              </DialogClose>
-            </div>
-
-            <div className="space-y-3 px-5 py-4">
-              <div>
-                <label
-                  htmlFor="save-chart-template-name"
-                  className="mb-1.5 block text-[12px] font-medium text-[#c8cdd9]"
-                >
-                  Template name
-                </label>
-                <UiInput
-                  id="save-chart-template-name"
-                  placeholder="Enter template name"
-                  value={saveTemplateName}
-                  autoFocus
-                  onChange={(e) => {
-                    setSaveTemplateName(e.target.value);
-                    if (overwriteTarget) setOverwriteTarget(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (overwriteTarget) {
-                        handleConfirmOverwriteTemplate();
-                      } else {
-                        handleSaveTemplateAttempt();
-                      }
-                    }
-                  }}
-                />
-              </div>
-
-              {overwriteTarget && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 py-2 text-[12px]"
-                >
-                  A template named{" "}
-                  <span className="font-semibold">"{overwriteTarget.name}"</span> already
-                  exists. Override the existing template?
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-white/[0.06] px-5 py-3">
-              <UiButton
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (overwriteTarget) {
-                    setOverwriteTarget(null);
-                  } else {
-                    setSaveModalOpen(false);
-                  }
-                }}
-              >
-                Cancel
-              </UiButton>
-              {overwriteTarget ? (
-                <UiButton
-                  variant="default"
-                  size="sm"
-                  onClick={handleConfirmOverwriteTemplate}
-                >
-                  Confirm
-                </UiButton>
-              ) : (
-                <UiButton
-                  variant="default"
-                  size="sm"
-                  disabled={!saveTemplateName.trim()}
-                  onClick={handleSaveTemplateAttempt}
-                >
-                  Save
-                </UiButton>
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
       </DialogContent>
     </Dialog>
+
+    {/* Save Template sub-dialog rendered as a sibling of Settings Dialog so fixed positioning is viewport-relative */}
+    <Dialog
+      open={saveModalOpen}
+      onOpenChange={(nextOpen) => {
+        setSaveModalOpen(nextOpen);
+        if (!nextOpen) {
+          setSaveTemplateName("");
+          setOverwriteTarget(null);
+        }
+      }}
+    >
+      <DialogBackdrop className="fixed inset-0 z-[60] bg-transparent" />
+      <DialogContent
+        aria-label="Save chart template"
+        style={saveModalDrag.dialogStyle}
+        className="fixed left-1/2 top-1/2 z-[60] flex w-[380px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-white/[0.16] bg-[var(--app-surface-bg,#1e222d)] text-[#d1d4dc] shadow-[0_24px_64px_rgba(0,0,0,0.75)]"
+      >
+        <div
+          {...saveModalDrag.dragHandleProps}
+          className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5"
+        >
+          <div>
+            <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#f1f3f8]">
+              Save Template
+            </DialogTitle>
+            <DialogDescription className="mt-0.5 text-[11px] text-[#868c9b]">
+              Save your current chart settings locally.
+            </DialogDescription>
+          </div>
+          <DialogClose
+            aria-label="Close save template dialog"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[#9aa1b2] hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-white/50"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5" strokeLinecap="round" />
+            </svg>
+          </DialogClose>
+        </div>
+
+        <div className="space-y-3 px-5 py-4">
+          <div>
+            <label
+              htmlFor="save-chart-template-name"
+              className="mb-1.5 block text-[12px] font-medium text-[#c8cdd9]"
+            >
+              Template name
+            </label>
+            <UiInput
+              id="save-chart-template-name"
+              placeholder="Enter template name"
+              value={saveTemplateName}
+              autoFocus
+              className="h-9 border-white/25 bg-[var(--app-input-bg,#0b0d12)] text-[13px] placeholder:text-[#7c8394] focus:border-white/55"
+              onChange={(e) => {
+                setSaveTemplateName(e.target.value);
+                if (overwriteTarget) setOverwriteTarget(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (overwriteTarget) {
+                    handleConfirmOverwriteTemplate();
+                  } else {
+                    handleSaveTemplateAttempt();
+                  }
+                }
+              }}
+            />
+          </div>
+
+          {overwriteTarget && (
+            <div
+              role="alert"
+              className="rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 py-2 text-[12px]"
+            >
+              A template named{" "}
+              <span className="font-semibold">"{overwriteTarget.name}"</span> already
+              exists. Override the existing template?
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
+          <UiButton
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (overwriteTarget) {
+                setOverwriteTarget(null);
+              } else {
+                setSaveModalOpen(false);
+              }
+            }}
+          >
+            Cancel
+          </UiButton>
+          {overwriteTarget ? (
+            <UiButton
+              variant="default"
+              size="sm"
+              onClick={handleConfirmOverwriteTemplate}
+            >
+              Confirm
+            </UiButton>
+          ) : (
+            <UiButton
+              variant="default"
+              size="sm"
+              disabled={!saveTemplateName.trim()}
+              onClick={handleSaveTemplateAttempt}
+            >
+              Save
+            </UiButton>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

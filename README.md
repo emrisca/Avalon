@@ -2,13 +2,13 @@
 
 "Allegedly a trading terminal."
 
-Allegedly is a free, open-source (`Apache-2.0`), local-first desktop trading terminal for macOS (`arm64` and `x86_64`) and Windows 10/11 (`x86_64`). The roadmap defers Linux support until after `v1.0`. The terminal pairs uncluttered charting tools with fixed-point order-flow profiles, a Canvas2D DOM ladder, deterministic replay, and a sandboxed paper OMS.
+Allegedly is a free, open-source (`Apache-2.0`), local-first desktop trading terminal for macOS (`arm64` and `x86_64`) and Windows 10/11 (`x64`). The roadmap defers Linux support until after `v1.0`. The terminal pairs uncluttered TradingView-style charting tools with fixed-point order-flow profiles, a Canvas2D DOM ladder, deterministic replay, a sandboxed paper OMS, and formally verified Bend 2.0 financial invariants.
 
 ## Screenshots
 
 ### Main chart terminal, drawing tools, and watchlist
 
-![Allegedly main terminal showing BTC/USD chart, drawing toolbar, FRVP quick bar, and watchlist](./docs/assets/allegedly-main.png)
+![Allegedly main terminal showing BTC/USD chart, drawing toolbar, floating favorites bar, and watchlist](./docs/assets/allegedly-main.png)
 
 ### Order Book (Canvas2D DOM Ladder and Time and Sales)
 
@@ -16,30 +16,26 @@ Allegedly is a free, open-source (`Apache-2.0`), local-first desktop trading ter
 
 ### Object Tree and Data Window
 
-![Allegedly Object Tree and Data Window panel listing active chart drawings](./docs/assets/allegedly-object-tree.png)
+![Allegedly Object Tree and Data Window panel listing active chart objects](./docs/assets/allegedly-object-tree.png)
 
 ## Current progress
 
-Allegedly finished `Phases 0-5` and passed the Apple M2 Stage D `v0.1` Red-Team audit at commit `3dda8d6`. Active work on `main` extends the desktop shell, charting UI, and live public market-data adapters. The `v0.1.0` Alpha tag and Windows runtime certification remain open.
+Allegedly has completed `Phases 0-5`, passed the Apple M2 Stage D `v0.1` Red-Team audit, and ships automated **macOS** (Apple Silicon & Intel) and **Windows** (`x64`) GitHub Releases (`v0.1.0+`) with signed Ed25519 in-app updates.
 
-### Completed baseline (`Phases 0-5` and Stage D M2 at `3dda8d6`)
+### Completed baseline & shipped features
 
-- **Phases 0-5:** Charter, 10 research tracks (`R01`-`R10`), 8 verified spikes (`S01`-`S08`), and 9 architecture specs are complete. The 10 ADRs (`0001`-`0010`), roadmap, and [`Plan-of-Record.md`](./Plan-of-Record.md) passed Red-Team review (`36/36` findings closed).
-- **Rust core and storage:** Nine production crates (`core`, `ipc`, `ingest`, `storage`, `orderflow`, `replay`, `studies`, `oms`, `app`) and `docgen` form the workspace. They implement `i64`/`i128` fixed-point math, `ALG2` binary IPC, `.atvault` Zstd-3 archives, Parquet compaction, and 16-ary Dyadic VRVP. They also implement `u128` TPO, the Luau Study runtime (`<= 64 MiB` global pool), and SQLite WAL Paper OMS (`paper_oms.sqlite`).
-- **Stage D Apple M2 verification (`3dda8d6`):** All `18/18` Red-Team findings closed, and CI run `45671009080` passed `6/6` jobs on `macos-latest` and `windows-latest`. Measured Apple M2 bundle metrics met `v0.1` budgets. The `.app` bundle measures `15.07 MB` (`5.26 MB` `.dmg`), UI paint-ready p95 is `969 ms`, and max idle OS RAM is `278.09 MB`. Booting offline under `sandbox-exec` opens `0` outbound sockets.
-
-### Added on `main` after `3dda8d6`
-
-- **Live public feeds and history backfill:** Added Kraken Spot WS v2 (`trade`, `book` with CRC32 checks, `ohlc`) and Coinbase Advanced Trade WS (`market_trades`, `heartbeats`, sequence checks, taker inversion). Added `1,500+` candle backfill with scroll-back loading. The app still boots offline in `Paper / Sim` mode with zero outbound sockets until you pick a live feed.
-- **Desktop shell and boot flow:** Added the Cursor/Linear dark shell restyle ([`docs/UI-SYSTEM.md`](./docs/UI-SYSTEM.md)), `@ui-sdk/react` primitives, and persistent window geometry across restarts. Added a Flipdot boot intro without gray or chart flash, macOS traffic-light reveal after the intro, and the rounded Allegedly `A` app icon.
-- **Charting, indicators, and drawings:** Added `21` chart bar types, multi-pane oscillators, VWAP Key Levels, Trading Sessions, and a centered Indicators dialog. Added custom timeframe favorites, type-to-search symbol lookup, and candle wick/body-zone magnet snapping. Added interactive drawing selection/drag with Undo/Redo, a color picker with recent colors, Object Tree, Alerts, DOM Ladder, and Paper OMS drawers.
+- **Releases & in-app updater (`.github/workflows/release.yml`):** Automated macOS (`aarch64-apple-darwin`, `x86_64-apple-darwin`, ad-hoc bundle signed and `codesign`-verified) and Windows (`x86_64-pc-windows-msvc` NSIS + MSI) releases with `SHA256SUMS.txt` and Ed25519-signed `latest.json` updater metadata. Includes an in-app update prompt dialog and **Settings → Updates** section (`Check for Updates` + auto-check controls).
+- **Live public feeds & stitched history:** Supports **Vest Markets** (perps + equities), **Coinbase** (Advanced Trade WS + paginated REST), **Kraken** (Spot WS v2 + CRC32 book verification), and offline **Paper / Sim** (zero outbound sockets at boot, `SV-01`). When Vest perp history ends to the left, Allegedly seamlessly stitches older **Coinbase** daily/intraday candles with a low-profile on-chart divider (`← Coinbase · Vest →`) and corner indicator, backed by a 60s LRU cache and parallel page fetches.
+- **Desktop shell, theming & popups:** Clean obsidian dark theme, light mode, and a **Custom Appearance** editor in **Settings → Appearance** with live color pickers for all 8 app shell tokens ([`docs/UI-SYSTEM.md`](./docs/UI-SYSTEM.md)). Every modal dialog is draggable with zero background blur/dimming so you can see chart and theme changes live behind it.
+- **Charting, indicators, and drawings:** `21` chart bar types, multi-pane oscillators, VWAP Key Levels, Trading Sessions, TPO Market Profile, Fixed Range & Anchored Volume Profile, and a centered Indicators dialog. Includes aligned left-rail tool flyouts, `Esc`-to-exit without deleting in-progress drawings, wick/body magnet snapping, Undo/Redo, R:R position tool, rebuilt Alerts (sound, email, phone), Object Tree, DOM Ladder, and Paper OMS drawers.
+- **Formally verified Bend 2.0 financial core (`bend/`):** Pure, zero-float (`Nat`) candle aggregation, volume conservation, and Vest ↔ Coinbase stitch boundary invariants in [`bend/allegedly_core.bend`](./bend/allegedly_core.bend), specified in [`bend/LAWS.bend`](./bend/LAWS.bend) and machine-proved in [`bend/PROOF.bend`](./bend/PROOF.bend) against Bend 2.0's Lean-proven kernel (`pnpm bend:verdict` → `ALL PROOFS CHECK`), compiled to ES module [`bend/dist/allegedly_core.mjs`](./bend/dist/allegedly_core.mjs) and exercised in Vitest.
+- **Rust core and storage:** Nine production crates (`core`, `ipc`, `ingest`, `storage`, `orderflow`, `replay`, `studies`, `oms`, `app`) implementing `i64`/`i128` fixed-point math (`SV-08`), `ALG2` binary IPC, `.atvault` Zstd-3 archives, Parquet compaction, 16-ary Dyadic VRVP, `u128` TPO, sandboxed Luau studies (`<= 64 MiB` global pool), and SQLite WAL Paper OMS (`paper_oms.sqlite`).
 
 ### Remaining open items
 
-- The current Apple Silicon preview passed local Rust, TypeScript, Vitest, static policy, and disk-image checks. For the current package size and arena memory measurement, see the [verification dashboard](./08-Dashboards/Unverified-Claims.md). Full Stage D sign-off is open. Startup reports readiness after the terminal loads and the boot intro ends. The 3.5-second intro exceeds the 2-second target for a fully visible terminal.
-- Windows 10/11 WebView2 timing and MSI packaging, Intel macOS APFS `fullfsync`, and process memory with ten charts open still require verification. The CME `.dbn.zst` fixture and the full public feed soak remain open. SMA, EMA, and Wilder RSI passed local TA-Lib v0.8.3 C oracle comparison.
-- Canvas settings have separate vertical and horizontal grid controls and local color opacity. Luau studies can call `ta.sma`, `ta.ema`, and `ta.rsi`. Typed multi-series study output, broader study and strategy APIs, and Rust-backed alerts remain open. See the [engine backlog](./02-Research/OpenMarket-Gap-Analysis.md).
-- **Later milestones ([`05-Roadmap/Milestones.md`](./05-Roadmap/Milestones.md)):** `v0.2` adds Wasmtime Studies, native pop-out windows, `.dbn.zst`/`.bi5` importers, Alpaca/tastytrade paper adapters, and signed releases. `v0.5` adds live retail brokers, multi-day `CompositeTpoRow`, and 24h `.atdepth` heatmaps. `v1.0` completes GA and trademark clearance (`RK-04`), and Linux ships after `v1.0`.
+- **Hardware & soak verification:** Windows 10/11 WebView2 runtime timing, Intel macOS APFS `fullfsync`, 10-chart memory profiling, CME `.dbn.zst` fixture, and long-running public feed soak remain open (see [`docs/08-Dashboards/Unverified-Claims.md`](./docs/08-Dashboards/Unverified-Claims.md)).
+- **Engine & studies backlog:** Typed multi-series Luau study output, broader strategy APIs, and OS Keychain storage for provider/alert credentials (see [`docs/02-Research/OpenMarket-Gap-Analysis.md`](./docs/02-Research/OpenMarket-Gap-Analysis.md)).
+- **Later milestones ([`docs/05-Roadmap/Milestones.md`](./docs/05-Roadmap/Milestones.md)):** `v0.2` adds Wasmtime Studies, native pop-out windows, `.dbn.zst`/`.bi5` importers, Alpaca/tastytrade paper adapters, and notarized/Authenticode-signed releases. `v0.5` adds live retail brokers, multi-day `CompositeTpoRow`, and 24h `.atdepth` heatmaps. `v1.0` completes GA and trademark clearance (`RK-04`), and Linux ships after `v1.0`.
 
 ## Quick start for local development
 
@@ -53,25 +49,28 @@ bash scripts/ci/check-no-floats.sh
 bash scripts/ci/check-no-legacy-prefix.sh
 node scripts/ci/check-npm-policy.mjs
 
-# 2. Verify Rust workspace and Tauri shell
+# 2. Verify Bend 2.0 formal proofs & rebuild ES module
+pnpm bend:verdict
+pnpm bend:build
+
+# 3. Verify Rust workspace and Tauri shell
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release
 cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
 
-# 3. Verify frontend packages
+# 4. Verify frontend packages
 pnpm install
 pnpm typecheck
 pnpm test
 pnpm test:a11y
 pnpm build
 
-# 4. Build and measure macOS bundle
-cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
-node scripts/ci/measure-macos-bundle.mjs
+# 5. Cut a new macOS + Windows release
+pnpm release:version 0.1.3
 ```
 
-Run the optional read-only public market-data soak (zero credentials, zero trading) with this command:
+Run the optional read-only public market-data soak (zero credentials, zero trading) with:
 
 ```bash
 cargo run --release -p allegedly-ingest --bin live_soak -- --duration-secs 45
@@ -82,22 +81,24 @@ cargo run --release -p allegedly-ingest --bin live_soak -- --duration-secs 45
 | Path | Contents | Status |
 |---|---|---|
 | `crates/allegedly-*` | 9 production Rust crates and dev-only `allegedly-docgen` | Built and tested |
-| `packages/ipc-client` | Aligned `ALG2` `v1` binary decoders and historical OHLC loaders | Built and tested |
-| `packages/ui-chrome` | `@ui-sdk/react` primitives, MIT `dockview` shell, settings, color picker | Built and tested |
+| `bend/` | Formally verified Bend 2.0 financial invariants (`LAWS.bend`, `PROOF.bend`, compiled `.mjs`) | Kernel-verified (`ALL PROOFS CHECK`) |
+| `packages/ipc-client` | Aligned `ALG2` `v1` binary decoders, Vest/Coinbase/Kraken loaders & stitched history | Built and tested |
+| `packages/ui-chrome` | `@ui-sdk/react` primitives, MIT `dockview` shell, draggable dialogs, custom appearance, updater UI | Built and tested |
 | `apps/desktop` | React 19, LWC v5.3, WebGL2 overlay, Drawing Engine, Tauri v2 desktop host | Active UI development |
+| `.github/workflows/release.yml` | Automated macOS (arm64/x64) + Windows (x64) release & Ed25519 updater pipeline | Live (`v0.1.0+`) |
 | `schemas/ipc-v1/ipc-contract.json` | Generated Rust-to-TypeScript wire schema and golden fixture bytes | Verified (`0` mismatches) |
 | [`Plan-of-Record.md`](./Plan-of-Record.md) | Consolidated executive Plan of Record and Stage D kickoff guide | Complete (`Phase 5`) |
 | [`00-Start-Here.md`](./00-Start-Here.md) | Obsidian vault entry page and phase index | Active |
 | [`docs/UI-SYSTEM.md`](./docs/UI-SYSTEM.md) | UI tokens, `@ui-sdk/react` reset rules, and visual QA checklist | Active |
-| `01-Charter/` to `06-Risk/` | Charter, Research `R01`-`R10`, Spikes `S01`-`S08`, ADRs `0001`-`0010`, Roadmap | Complete (`Phases 0-5`) |
-| `07-Reviews/` and `08-Dashboards/` | Red-Team audit reports and `Unverified-Claims` tracking register | Active |
-| `99-Meta/` | Agent roster, handoffs, prompt log, and worklog | Active |
+| `docs/01-Charter/` to `docs/06-Risk/` | Charter, Research `R01`-`R10`, Spikes `S01`-`S08`, ADRs `0001`-`0010`, Roadmap | Complete (`Phases 0-5`) |
+| `docs/07-Reviews/` and `docs/08-Dashboards/` | Red-Team audit reports and `Unverified-Claims` tracking register | Active |
+| `docs/99-Meta/` | Agent roster, handoffs, prompt log, and worklog | Active |
 
 ## Architecture summary
 
-- **Desktop shell and UI:** Tauri v2 (`custom-protocol`), React 19, TypeScript, Tailwind CSS v4, `@ui-sdk/react` (`0.1.0-beta.17`), and MIT `dockview` (`8.9.1`).
+- **Desktop shell and UI:** Tauri v2 (`custom-protocol`, `tauri-plugin-updater`), React 19, TypeScript, Tailwind CSS v4, `@ui-sdk/react` (`0.1.0-beta.17`), and MIT `dockview` (`8.9.1`).
 - **Charting and order flow:** TradingView `lightweight-charts` (`v5.3.0`) with a synchronous WebGL2 `ISeriesPrimitive` overlay, clean-room Drawing Engine (`.atanalysis.toml`), and Canvas2D `60 Hz` DOM Ladder and Time and Sales.
-- **Rust engine:** Zero-float fixed-point types (`PriceE9`, `QtyE9`, `MoneyMicros`, `TimestampNs`), per-provider `rtrb` SPSC queues, single-threaded Dispatcher, `FootprintSlabArena`, 16-ary Dyadic VRVP, and 5-tier `ProvenanceTier`.
+- **Rust & Bend core:** Zero-float fixed-point types (`PriceE9`, `QtyE9`, `MoneyMicros`, `TimestampNs`), per-provider `rtrb` SPSC queues, single-threaded Dispatcher, `FootprintSlabArena`, 16-ary Dyadic VRVP, 5-tier `ProvenanceTier`, and Bend 2.0 Lean-kernel-checked invariants.
 - **Storage and replay:** SQLite WAL (`PRAGMA fullfsync = ON` batched commit measured at `3.961 ms` on Apple M2 APFS), `.atvault` Zstd-3 + `CRC32` archives, and Apache Parquet / Arrow compaction with cross-speed `SHA-256` replay parity.
 - **Studies and execution safety:** Native Rust built-ins plus sandboxed Luau (`mlua`, `<= 64 MiB` global pool) and Paper/Sim OMS only in `v0.1` (`live_armed = false`, `updates.checkOnStartup = false`, `0` outbound sockets on boot, `9/9` forbidden prop/gateway checks enforced).
 

@@ -56,3 +56,5 @@ Before reporting any UI change complete:
 
 - Use [`https://www.shadcn.io/icons/tag/finance`](https://www.shadcn.io/icons/tag/finance) and the broader [`https://www.shadcn.io/icons`](https://www.shadcn.io/icons) (Lucide / Tabler) catalog for all finance, trading, and UI chrome icons.
 - Always use `<SettingsCogIcon />` from `@allegedly/ui-chrome` for Settings buttons (never sun-ray or plain hexagon icons).
+- **Modals & popups:** All dialogs must use `useDraggableDialog` from `@allegedly/ui-chrome` (draggable by header) with a transparent, blur-free `<DialogBackdrop className="fixed inset-0 ... bg-transparent" />` so live chart and appearance edits stay visible behind the popup. Render nested sub-dialogs (e.g. Save Template) as siblings of the parent `<Dialog>`, never inside a transformed `<DialogContent>`.
+- **App Appearance:** Support `dark`, `light`, and `custom` modes via `packages/ui-chrome/src/app-appearance.ts` (`--app-*` CSS variables).
