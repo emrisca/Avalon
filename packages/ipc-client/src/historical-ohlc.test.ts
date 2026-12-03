@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   aggregateOhlcBars,
   alignTimeSecToTimeframe,
+  canStitchCoinbaseBehindVest,
   fetchHistoricalOhlc,
+  fetchHistoricalOhlcWithStitch,
   mapSymbolToCoinbaseProduct,
   mapSymbolToKrakenRestPair,
   mapTimeframeToCoinbaseGranularity,
@@ -190,5 +192,106 @@ describe("historical-ohlc", () => {
     const fri = Date.UTC(2026, 10, 27, 15, 30, 0) / 1000; // Fri Nov 27, 2026
     const mon = Date.UTC(2026, 10, 23, 0, 0, 0) / 1000;   // Mon Nov 23, 2026
     expect(alignTimeSecToTimeframe(fri, "W")).toBe(mon);
+  });
+
+  it("maps Vest crypto perps and canonical crypto pairs to Coinbase products while rejecting equities/futures", () => {
+    expect(mapSymbolToCoinbaseProduct("BTC-PERP")).toBe("BTC-USD");
+    expect(mapSymbolToCoinbaseProduct("ETH-PERP")).toBe("ETH-USD");
+    expect(mapSymbolToCoinbaseProduct("XRP/USD")).toBe("XRP-USD");
+    expect(mapSymbolToCoinbaseProduct("DOGE-PERP")).toBe("DOGE-USD");
+    expect(mapSymbolToCoinbaseProduct("XBT/USD")).toBe("BTC-USD");
+    expect(mapSymbolToCoinbaseProduct("AAPL-USD-PERP")).toBeNull();
+    expect(mapSymbolToCoinbaseProduct("NVDA")).toBeNull();
+    expect(mapSymbolToCoinbaseProduct("ES1!")).toBeNull();
+    expect(canStitchCoinbaseBehindVest("BTC/USD")).toBe(true);
+    expect(canStitchCoinbaseBehindVest("BTC-PERP")).toBe(true);
+    expect(canStitchCoinbaseBehindVest("AAPL-USD-PERP")).toBe(false);
+  });
+
+  it("stitches Coinbase daily history strictly to the left of Vest when Vest perp history ends", async () => {
+    const day = 86400;
+    const vestStartSec = Date.UTC(2024, 7, 12, 0, 0, 0) / 1000; // 2024-08-12
+    const vestRows = [
+      [(vestStartSec + day) * 1000, "60500", "61000", "60000", "60800", (vestStartSec + 2 * day) * 1000, "120"],
+      [vestStartSec * 1000, "59000", "60600", "58800", "60500", (vestStartSec + day) * 1000, "100"],
+    ];
+    // Coinbase newest-first [time, low, high, open, close, volume]
+    const coinbaseRows = [
+      [vestStartSec, 58800, 60600, 59000, 60500, 90], // same timestamp as Vest start -> must be excluded
+      [vestStartSec - day, 58000, 59500, 58500, 59000, 80],
+      [vestStartSec - 2 * day, 57500, 58800, 57800, 58500, 75],
+    ];
+
+    const mockFetch: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.includes("vestmarkets.com")) {
+        return Response.json(vestRows);
+      }
+      if (url.includes("api.exchange.coinbase.com/products/BTC-USD/candles")) {
+        return Response.json(coinbaseRows);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as unknown as typeof fetch;
+
+    const result = await fetchHistoricalOhlcWithStitch({
+      source: "vest_ws",
+      symbol: "BTC/USD",
+      timeframe: "D",
+      limit: 500,
+      fetchImpl: mockFetch,
+    });
+
+    expect(result.primaryExhausted).toBe(true);
+    expect(result.stitch).toEqual({
+      primarySource: "vest_ws",
+      fallbackSource: "coinbase_ws",
+      primaryLabel: "Vest",
+      fallbackLabel: "Coinbase",
+      boundaryTimeSec: vestStartSec,
+    });
+    expect(result.bars.map((b) => b.time)).toEqual([
+      vestStartSec - 2 * day,
+      vestStartSec - day,
+      vestStartSec,
+      vestStartSec + day,
+    ]);
+    // Vest bar at boundary is preserved (not overwritten by Coinbase)
+    expect(result.bars[2].volume).toBe(100);
+  });
+
+  it("keeps Vest bars intact with stitch=null if Coinbase fallback fails or symbol is equity", async () => {
+    const day = 86400;
+    const t0 = Date.UTC(2025, 0, 1, 0, 0, 0) / 1000;
+    const vestRows = [
+      [(t0 + day) * 1000, "200", "205", "199", "204", (t0 + 2 * day) * 1000, "50"],
+      [t0 * 1000, "195", "201", "194", "200", (t0 + day) * 1000, "40"],
+    ];
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("vestmarkets.com")) return Response.json(vestRows);
+      throw new Error("Coinbase offline");
+    }) as unknown as typeof fetch;
+
+    const equityRes = await fetchHistoricalOhlcWithStitch({
+      source: "vest_ws",
+      symbol: "AAPL-USD-PERP",
+      timeframe: "D",
+      limit: 500,
+      fetchImpl: mockFetch,
+    });
+    expect(equityRes.stitch).toBeNull();
+    expect(equityRes.bars).toHaveLength(2);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    const cryptoErrRes = await fetchHistoricalOhlcWithStitch({
+      source: "vest_ws",
+      symbol: "BTC/USD",
+      timeframe: "D",
+      limit: 500,
+      fetchImpl: mockFetch,
+    });
+    expect(cryptoErrRes.stitch).toBeNull();
+    expect(cryptoErrRes.primaryExhausted).toBe(true);
+    expect(cryptoErrRes.bars).toHaveLength(2);
   });
 });

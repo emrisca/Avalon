@@ -75,12 +75,15 @@ import {
   decodeLiveBarUpdateBatch,
   decodeLiveL2BookBatch,
   decodeVolumeProfile,
+  canStitchCoinbaseBehindVest,
   fetchHistoricalOhlc,
+  fetchHistoricalOhlcWithStitch,
   alignTimeSecToTimeframe,
   timeframeBucketCloseSec,
   timeframeToSeconds,
   FrameType,
 
+  type HistoricalOhlcStitchInfo,
   type MarketDataSourceId,
   type TransportAdapter,
   type VolumeProfileBin,
@@ -1156,6 +1159,7 @@ interface PrimitiveDrawContext {
     color: string;
     labelBg: string;
   } | null;
+  getHistoryStitch: () => HistoricalOhlcStitchInfo | null;
 }
 
 class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
@@ -1226,6 +1230,71 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
           }
 
           this.source.drawHistoryFade(w, h);
+
+          // Low-profile vertical divider where stitched Coinbase history transitions to Vest perp data
+          const historyStitch = this.source.getHistoryStitch();
+          if (historyStitch && candles.length > 0) {
+            const boundaryX = bridge.timeToX(historyStitch.boundaryTimeSec);
+            if (boundaryX !== null) {
+              const dividerX = Math.round(boundaryX - bridge.barSpacing * 0.5) + 0.5;
+              if (dividerX >= -2 && dividerX <= w + 2) {
+                context.save();
+                context.strokeStyle = "rgba(148, 163, 184, 0.24)";
+                context.lineWidth = 1;
+                context.setLineDash([3, 4]);
+                context.beginPath();
+                context.moveTo(dividerX, 0);
+                context.lineTo(dividerX, h);
+                context.stroke();
+                context.setLineDash([]);
+
+                const leftPart = `← ${historyStitch.fallbackLabel}`;
+                const sepPart = " · ";
+                const rightPart = `${historyStitch.primaryLabel} →`;
+                context.font = '500 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+                const leftW = context.measureText(leftPart).width;
+                const sepW = context.measureText(sepPart).width;
+                const rightW = context.measureText(rightPart).width;
+                const padX = 7;
+                const pillW = Math.ceil(leftW + sepW + rightW + padX * 2);
+                const pillH = 18;
+                const pillX = Math.max(8, Math.min(w - pillW - 8, Math.round(dividerX - pillW / 2)));
+                const pillY = Math.max(8, h - pillH - 8);
+                const r = 3;
+
+                context.fillStyle = "rgba(20, 23, 31, 0.84)";
+                context.strokeStyle = "rgba(148, 163, 184, 0.24)";
+                context.lineWidth = 1;
+                context.beginPath();
+                context.moveTo(pillX + r, pillY);
+                context.lineTo(pillX + pillW - r, pillY);
+                context.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + r);
+                context.lineTo(pillX + pillW, pillY + pillH - r);
+                context.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - r, pillY + pillH);
+                context.lineTo(pillX + r, pillY + pillH);
+                context.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - r);
+                context.lineTo(pillX, pillY + r);
+                context.quadraticCurveTo(pillX, pillY, pillX + r, pillY);
+                context.closePath();
+                context.fill();
+                context.stroke();
+
+                context.textAlign = "left";
+                context.textBaseline = "middle";
+                const textY = pillY + pillH / 2 + 0.5;
+                let tx = pillX + padX;
+                context.fillStyle = "#93b4f5";
+                context.fillText(leftPart, tx, textY);
+                tx += leftW;
+                context.fillStyle = "#64748b";
+                context.fillText(sepPart, tx, textY);
+                tx += sepW;
+                context.fillStyle = "#9aa1b2";
+                context.fillText(rightPart, tx, textY);
+                context.restore();
+              }
+            }
+          }
 
           // 0. Special Bar Type visual layers (HLC Area ribbon, Point & Figure X/O columns)
           if (activeBarType === "hlc_area" && candles.length >= 2) {
@@ -1847,6 +1916,7 @@ export function ChartPanel({
   });
   const [isDraggingBar, setIsDraggingBar] = useState<boolean>(false);
   const [loadingOlderHistoryUi, setLoadingOlderHistoryUi] = useState<boolean>(false);
+  const [stitchedHistoryPill, setStitchedHistoryPill] = useState<string | null>(null);
   const historyGenRef = useRef<number>(0);
   const barDragRef = useRef<{
     pointerId: number;
@@ -3164,6 +3234,7 @@ export function ChartPanel({
       }).catch(() => {});
     }
 
+    let historyStitch: HistoricalOhlcStitchInfo | null = null;
     let fade: { canvas: HTMLCanvasElement; times: Set<number>; animation?: Animation } | null = null;
     const clearHistoryFade = () => {
       fade?.animation?.cancel();
@@ -3275,6 +3346,7 @@ export function ChartPanel({
           labelBg: "#2b3040",
         };
       },
+      getHistoryStitch: () => historyStitch,
     });
     candleSeries.attachPrimitive(primitive);
 
@@ -3283,10 +3355,29 @@ export function ChartPanel({
     const historyGen = ++historyGenRef.current;
     let loadingOlderHistory = false;
     let olderHistoryExhausted = false;
+    let vestHistoryExhausted = false;
+    let lastStitchedPill: string | null = null;
+    setStitchedHistoryPill(null);
     let hasPagedHistory = false;
     let olderHistoryUiTimer: ReturnType<typeof setTimeout> | null = null;
     const historyLimit = 25_000;
     const barSecStep = Math.max(60, timeframeToSeconds(timeframe));
+
+    const updateStitchedHistoryPill = (range: { from: number; to: number } | null) => {
+      let nextPill: string | null = null;
+      if (historyStitch && activeCandles.length > 0 && range && Number.isFinite(range.to)) {
+        const rightIdx = Math.max(0, Math.min(activeCandles.length - 1, Math.ceil(range.to)));
+        const rightmostVisibleTime = Number(activeCandles[rightIdx]?.time ?? 0);
+        // Only show the quiet corner pill once scrolled past the boundary divider into pure Coinbase history.
+        if (rightmostVisibleTime > 0 && rightmostVisibleTime < historyStitch.boundaryTimeSec) {
+          nextPill = historyStitch.fallbackLabel;
+        }
+      }
+      if (nextPill !== lastStitchedPill) {
+        lastStitchedPill = nextPill;
+        setStitchedHistoryPill(nextPill);
+      }
+    };
 
     const setOlderHistoryLoadingState = (loading: boolean) => {
       loadingOlderHistory = loading;
@@ -3367,6 +3458,7 @@ export function ChartPanel({
     };
 
     const handleVisibleLogicalRangeChange = (range: { from: number; to: number } | null) => {
+      updateStitchedHistoryPill(range);
       if (
         !shouldFetchOlderHistory({
           logicalRange: range,
@@ -3391,38 +3483,98 @@ export function ChartPanel({
       if ((dataSource === "vest_ws" || dataSource === "coinbase_ws") && historicalLoaded) {
         setOlderHistoryLoadingState(true);
         const oldestTime = Number(activeCandles[0].time);
-        const pageLimit = dataSource === "vest_ws" ? 500 : 300;
-        void fetchHistoricalOhlc({
-          source: dataSource,
-          symbol,
-          timeframe,
-          limit: pageLimit,
-          endTimeSec: oldestTime,
-          signal: backfillAbort.signal,
-        })
-          .then((bars) => {
-            if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
-            if (!bars || bars.length === 0) {
+
+        const applyOlderPage = (bars: { time: number; open: number; high: number; low: number; close: number; volume: number }[]) => {
+          const oCandles = bars.map((c) => ({
+            time: c.time as UTCTimestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+          }));
+          const oVolumes = bars.map((c) => ({
+            time: c.time as UTCTimestamp,
+            value: c.volume,
+            color: c.close >= c.open ? "rgba(130, 142, 165, 0.24)" : "rgba(95, 103, 122, 0.2)",
+          }));
+          const oBuy = bars.map((c) => c.volume * (c.close >= c.open ? 0.62 : 0.38));
+          const oSell = bars.map((c, idx) => Math.max(0, c.volume - oBuy[idx]));
+          return prependOlderBars(oCandles, oVolumes, oBuy, oSell);
+        };
+
+        const fetchOlderPage = async () => {
+          if (dataSource === "vest_ws") {
+            if (!vestHistoryExhausted) {
+              const vestBars = await fetchHistoricalOhlc({
+                source: "vest_ws",
+                symbol,
+                timeframe,
+                limit: 500,
+                endTimeSec: oldestTime,
+                signal: backfillAbort.signal,
+              });
+              if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+              const addedVest = vestBars.length > 0 ? applyOlderPage(vestBars) : 0;
+              if (addedVest > 0) return;
+              vestHistoryExhausted = true;
+              if (!canStitchCoinbaseBehindVest(symbol)) {
+                olderHistoryExhausted = true;
+                return;
+              }
+            }
+
+            if (!canStitchCoinbaseBehindVest(symbol)) {
               olderHistoryExhausted = true;
               return;
             }
-            const oCandles = bars.map((c) => ({
-              time: c.time as UTCTimestamp,
-              open: c.open,
-              high: c.high,
-              low: c.low,
-              close: c.close,
-            }));
-            const oVolumes = bars.map((c) => ({
-              time: c.time as UTCTimestamp,
-              value: c.volume,
-              color: c.close >= c.open ? "rgba(130, 142, 165, 0.24)" : "rgba(95, 103, 122, 0.2)",
-            }));
-            const oBuy = bars.map((c) => c.volume * (c.close >= c.open ? 0.62 : 0.38));
-            const oSell = bars.map((c, idx) => Math.max(0, c.volume - oBuy[idx]));
-            const added = prependOlderBars(oCandles, oVolumes, oBuy, oSell);
-            if (added === 0) olderHistoryExhausted = true;
-          })
+
+            const boundarySec = historyStitch?.boundaryTimeSec ?? oldestTime;
+            const cbBars = await fetchHistoricalOhlc({
+              source: "coinbase_ws",
+              symbol,
+              timeframe,
+              limit: 300,
+              endTimeSec: oldestTime,
+              signal: backfillAbort.signal,
+            });
+            if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+            const addedCb = cbBars.length > 0 ? applyOlderPage(cbBars) : 0;
+            if (addedCb > 0) {
+              if (!historyStitch) {
+                historyStitch = {
+                  primarySource: "vest_ws",
+                  fallbackSource: "coinbase_ws",
+                  primaryLabel: "Vest",
+                  fallbackLabel: "Coinbase",
+                  boundaryTimeSec: boundarySec,
+                };
+              }
+              updateStitchedHistoryPill(chart.timeScale().getVisibleLogicalRange());
+              primitive.requestUpdate();
+            } else {
+              olderHistoryExhausted = true;
+            }
+            return;
+          }
+
+          const bars = await fetchHistoricalOhlc({
+            source: "coinbase_ws",
+            symbol,
+            timeframe,
+            limit: 300,
+            endTimeSec: oldestTime,
+            signal: backfillAbort.signal,
+          });
+          if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+          if (!bars || bars.length === 0) {
+            olderHistoryExhausted = true;
+            return;
+          }
+          const added = applyOlderPage(bars);
+          if (added === 0) olderHistoryExhausted = true;
+        };
+
+        void fetchOlderPage()
           .catch(() => {
             // Ignore transient scroll-back network errors
           })
@@ -3609,15 +3761,17 @@ export function ChartPanel({
     chart.timeScale().subscribeVisibleLogicalRangeChange(handleVisibleRangeWithAlerts);
 
     if (dataSource !== "paper_sim") {
-      void fetchHistoricalOhlc({
+      void fetchHistoricalOhlcWithStitch({
         source: dataSource,
         symbol,
         timeframe,
         limit: dataSource === "vest_ws" ? 2500 : 1500,
         signal: backfillAbort.signal,
       })
-        .then((bars) => {
+        .then(({ bars, primaryExhausted, stitch }) => {
           if (!bars || bars.length < 2 || backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+          vestHistoryExhausted = dataSource === "vest_ws" && primaryExhausted;
+          historyStitch = stitch;
           const existingTimes = new Set(activeCandles.map(bar => Number(bar.time)));
           fadeHistory(bars.map(bar => Number(bar.time)).filter(time => !existingTimes.has(time)));
           activeCandles = bars.map((c) => ({
@@ -3652,10 +3806,13 @@ export function ChartPanel({
           applyMainSeriesData(activeCandles, activeVolumes);
           refreshVolume();
           publishSeriesSnapshot();
-          chart.timeScale().setVisibleLogicalRange({
+          const initialRange = {
             from: Math.max(0, activeCandles.length - 150),
             to: activeCandles.length + 24,
-          });
+          };
+          chart.timeScale().setVisibleLogicalRange(initialRange);
+          updateStitchedHistoryPill(initialRange);
+          primitive.requestUpdate();
           onLivePriceSampleRef.current?.(symbol, lastBar.close, previousClose);
           onSeriesUpdatedRef.current?.();
           pendingPrimitiveDirty = true;
@@ -5728,6 +5885,22 @@ export function ChartPanel({
             />
           )}
         </div>
+
+        {/* Low-profile indicator when scrolled left into stitched Coinbase historical candles */}
+        {stitchedHistoryPill && !loadingOlderHistoryUi && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="stitched-history-indicator"
+            className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140]/80 bg-[#14171f]/80 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] backdrop-blur-xs select-none"
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-[#60a5fa]/80"
+            />
+            <span>{stitchedHistoryPill} history</span>
+          </div>
+        )}
 
         {/* Subtle non-flickering status hint while fetching older scroll-back candles */}
         {loadingOlderHistoryUi && (

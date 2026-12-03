@@ -138,18 +138,67 @@ const KRAKEN_REST_PAIRS: Record<string, string> = {
   "SOL/USD": "SOLUSD",
 };
 
-const COINBASE_PRODUCTS: Record<string, string> = {
-  "BTC/USD": "BTC-USD",
-  "ETH/USD": "ETH-USD",
-  "SOL/USD": "SOL-USD",
-};
+const COINBASE_CRYPTO_BASES = new Set([
+  "BTC",
+  "ETH",
+  "SOL",
+  "XRP",
+  "DOGE",
+  "ADA",
+  "AVAX",
+  "LINK",
+  "LTC",
+  "SUI",
+  "ARB",
+  "OP",
+  "AAVE",
+  "UNI",
+  "BCH",
+  "NEAR",
+  "APT",
+  "DOT",
+  "ATOM",
+  "FIL",
+  "HBAR",
+  "ICP",
+  "INJ",
+  "SEI",
+  "TIA",
+  "RENDER",
+  "FET",
+  "BONK",
+  "WIF",
+  "PEPE",
+  "SHIB",
+]);
 
 export function mapSymbolToKrakenRestPair(symbol: string): string | null {
   return KRAKEN_REST_PAIRS[symbol] ?? null;
 }
 
 export function mapSymbolToCoinbaseProduct(symbol: string): string | null {
-  return COINBASE_PRODUCTS[symbol] ?? null;
+  const norm = symbol.trim().toUpperCase();
+  if (!norm) return null;
+  // Never map equity perps (e.g. AAPL-USD-PERP) or futures (ES1!) to Coinbase spot.
+  if (norm.endsWith("-USD-PERP")) return null;
+  let base = norm;
+  if (norm.includes("/")) {
+    const [lhs, rhs] = norm.split("/");
+    if (rhs !== "USD" && rhs !== "USDT" && rhs !== "USDC") return null;
+    base = lhs;
+  } else if (norm.endsWith("-PERP")) {
+    base = norm.slice(0, -"-PERP".length);
+  } else if (norm.endsWith("-USD")) {
+    base = norm.slice(0, -"-USD".length);
+  } else {
+    return null;
+  }
+  if (base === "XBT") base = "BTC";
+  return COINBASE_CRYPTO_BASES.has(base) ? `${base}-USD` : null;
+}
+
+export function canStitchCoinbaseBehindVest(symbol: string): boolean {
+  return mapSymbolToCoinbaseProduct(symbol) !== null;
 }
 
 /**
@@ -314,6 +363,26 @@ export interface FetchHistoricalOhlcParams {
   fetchImpl?: typeof fetch;
 }
 
+export interface HistoricalOhlcStitchInfo {
+  primarySource: MarketDataSourceId;
+  fallbackSource: MarketDataSourceId;
+  primaryLabel: string;
+  fallbackLabel: string;
+  /**
+   * Exact open timestamp (Unix seconds, UTC) of the earliest primary (Vest) bar.
+   * All bars with `time < boundaryTimeSec` were stitched from `fallbackSource` (Coinbase).
+   */
+  boundaryTimeSec: number;
+}
+
+export interface FetchHistoricalOhlcWithStitchResult {
+  bars: HistoricalOhlcBar[];
+  /** True when the primary source has no older history to the left of the returned bars. */
+  primaryExhausted: boolean;
+  /** Non-null when fallback historical bars were stitched strictly to the left of primary. */
+  stitch: HistoricalOhlcStitchInfo | null;
+}
+
 /**
  * Fetch real historical OHLCV candles from Kraken or Coinbase Exchange ONLY when
  * `source` is an explicit live feed (`kraken_ws_v2` or `coinbase_ws`).
@@ -441,4 +510,76 @@ export async function fetchHistoricalOhlc(
   }
 
   return [];
+}
+
+/**
+ * Fetches initial historical OHLCV bars and, when on Vest Markets (`vest_ws`) for a
+ * crypto symbol that Coinbase Exchange also lists, seamlessly stitches older Coinbase
+ * bars strictly to the left of Vest's earliest perp candle once Vest history runs out.
+ */
+export async function fetchHistoricalOhlcWithStitch(
+  params: FetchHistoricalOhlcParams,
+): Promise<FetchHistoricalOhlcWithStitchResult> {
+  const { source, symbol, timeframe, limit = 1500, endTimeSec, signal, fetchImpl } = params;
+  const primaryBars = await fetchHistoricalOhlc(params);
+
+  if (source !== "vest_ws" || endTimeSec !== undefined) {
+    return { bars: primaryBars, primaryExhausted: false, stitch: null };
+  }
+
+  const primaryExhausted = primaryBars.length > 0 && primaryBars.length < limit;
+  if (!primaryExhausted || !canStitchCoinbaseBehindVest(symbol)) {
+    return { bars: primaryBars, primaryExhausted, stitch: null };
+  }
+
+  const boundaryTimeSec = primaryBars[0].time;
+  const remaining = Math.max(0, limit - primaryBars.length);
+  const maxFallbackPages = Math.min(3, Math.max(1, Math.ceil(remaining / 300)));
+
+  const stitchedOlder: HistoricalOhlcBar[] = [];
+  let cursorSec = boundaryTimeSec;
+
+  for (let page = 0; page < maxFallbackPages; page++) {
+    if (signal?.aborted) break;
+    if (stitchedOlder.length >= remaining) break;
+    try {
+      const pageBars = await fetchHistoricalOhlc({
+        source: "coinbase_ws",
+        symbol,
+        timeframe,
+        limit: 300,
+        endTimeSec: cursorSec,
+        signal,
+        fetchImpl,
+      });
+      const older = pageBars.filter((bar) => bar.time < cursorSec);
+      if (older.length === 0) break;
+      stitchedOlder.unshift(...older);
+      cursorSec = older[0].time;
+      if (pageBars.length < 150) break;
+    } catch {
+      break;
+    }
+  }
+
+  if (stitchedOlder.length === 0) {
+    return { bars: primaryBars, primaryExhausted: true, stitch: null };
+  }
+
+  const trimmedOlder =
+    stitchedOlder.length > remaining
+      ? stitchedOlder.slice(stitchedOlder.length - remaining)
+      : stitchedOlder;
+
+  return {
+    bars: finalizeSortedBars([...trimmedOlder, ...primaryBars], 0),
+    primaryExhausted: true,
+    stitch: {
+      primarySource: "vest_ws",
+      fallbackSource: "coinbase_ws",
+      primaryLabel: "Vest",
+      fallbackLabel: "Coinbase",
+      boundaryTimeSec,
+    },
+  };
 }
