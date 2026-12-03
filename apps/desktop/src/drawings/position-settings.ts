@@ -55,11 +55,11 @@ export const DEFAULT_POSITION_SETTINGS: PositionSettings = {
   stopOpacity: 0.2,
   targetColor: "#089981",
   targetOpacity: 0.2,
-  priceLabels: true,
+  priceLabels: false,
   stats: "summary",
   statsFields: [...DEFAULT_POSITION_STATS_FIELDS],
   compact: true,
-  alwaysShowStats: true,
+  alwaysShowStats: false,
 };
 
 const VALID_STAT_FIELD_SET = new Set<string>(POSITION_STAT_OPTIONS.map((o) => o.id));
@@ -202,7 +202,7 @@ export function computePositionStatLines(params: {
     center.push(`Qty ${formatFixedE9(qtyE9, settings.quantityPrecision)}`);
   }
   if (selected.has("riskRewardRatio")) {
-    center.push(`R:R ${formatFixedE9(rrE9, 2)}`);
+    center.push(settings.compact ? `R:R ${formatFixedE9(rrE9, 2)}` : `Risk/Reward ${formatFixedE9(rrE9, 2)}`);
   }
 
   if (selected.has("slPriceOffset")) {

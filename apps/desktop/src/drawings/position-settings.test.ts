@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   computePositionStatLines,
   computeTradingViewPositionSummary,
@@ -8,6 +8,7 @@ import {
   positionDistances,
   resolvePositionStatsFields,
 } from "./position-settings";
+import { drawVectorDrawing } from "./render-drawings";
 import {
   createDefaultPositionAnchors,
   DEFAULT_POSITION_SPAN_BARS,
@@ -177,4 +178,114 @@ it("uses compact TradingView-like default width and visible-range-proportional h
   expect(fallback.anchors[1].timeSec - fallback.anchors[0].timeSec).toBe(
     DEFAULT_POSITION_SPAN_BARS * 60,
   );
+});
+
+it("hides position stats when unselected by default and respects statsFields when selected", () => {
+  expect(DEFAULT_POSITION_SETTINGS.alwaysShowStats).toBe(false);
+  expect(DEFAULT_POSITION_SETTINGS.priceLabels).toBe(false);
+
+  const makeMockCtx = () => {
+    const texts: string[] = [];
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      closePath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      setLineDash: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 7 })),
+      fillText: vi.fn((text: string) => {
+        texts.push(text);
+      }),
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "middle",
+    } as unknown as CanvasRenderingContext2D;
+    return { ctx, texts };
+  };
+
+  const bridge = {
+    timeToX: (time: number) => (time === 1000 ? 100 : 300),
+    priceToY: (price: number) => 500 - price,
+    barSpacing: 8,
+    visibleTimeRange: { from: 0, to: 10_000 },
+  };
+  const anchors = [
+    { timeSec: 1000, priceTick: 100n },
+    { timeSec: 2000, priceTick: 120n },
+  ];
+
+  // Unselected with defaults -> zero text labels drawn
+  const unselected = makeMockCtx();
+  drawVectorDrawing(unselected.ctx, 800, 600, "long_position", anchors, "#089981", 1, bridge, [], [], undefined, false, { rrRatio: 2 }, false);
+  expect(unselected.texts).toEqual([]);
+
+  // Selected with ONLY riskRewardRatio -> only "R:R 2.00" is drawn (no Target/Stop banners)
+  const ratioOnly = makeMockCtx();
+  drawVectorDrawing(
+    ratioOnly.ctx,
+    800,
+    600,
+    "long_position",
+    anchors,
+    "#089981",
+    1,
+    bridge,
+    [],
+    [],
+    undefined,
+    false,
+    { rrRatio: 2, position: { ...DEFAULT_POSITION_SETTINGS, statsFields: ["riskRewardRatio"] } },
+    true,
+  );
+  expect(ratioOnly.texts).toEqual(["R:R 2.00"]);
+
+  // Non-compact ratio-only -> "Risk/Reward 2.00"
+  const nonCompact = makeMockCtx();
+  drawVectorDrawing(
+    nonCompact.ctx,
+    800,
+    600,
+    "long_position",
+    anchors,
+    "#089981",
+    1,
+    bridge,
+    [],
+    [],
+    undefined,
+    false,
+    { rrRatio: 2, position: { ...DEFAULT_POSITION_SETTINGS, compact: false, statsFields: ["riskRewardRatio"] } },
+    true,
+  );
+  expect(nonCompact.texts).toEqual(["Risk/Reward 2.00"]);
+
+  // Unselected with alwaysShowStats: true -> shows configured stats
+  const alwaysOn = makeMockCtx();
+  drawVectorDrawing(
+    alwaysOn.ctx,
+    800,
+    600,
+    "long_position",
+    anchors,
+    "#089981",
+    1,
+    bridge,
+    [],
+    [],
+    undefined,
+    false,
+    { rrRatio: 2, position: { ...DEFAULT_POSITION_SETTINGS, alwaysShowStats: true, statsFields: ["riskRewardRatio"] } },
+    false,
+  );
+  expect(alwaysOn.texts).toEqual(["R:R 2.00"]);
 });

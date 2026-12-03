@@ -852,7 +852,8 @@ export function drawVectorDrawing(
         ctx.lineTo(rx + rw, entryY);
         ctx.stroke();
 
-        const badgeFontSize = Math.max(10, Math.min(13, fontSize));
+        const badgeFontSize = Math.max(10, Math.min(24, fontSize));
+        const badgeTextColor = style?.textColor || "#ffffff";
         ctx.font = `600 ${badgeFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         const tickSizeE9 = BigInt(Math.round(tickFloat * 1e9));
         const digits = Math.max(2, Math.min(9, tickFloat.toString().split(".")[1]?.length ?? 0));
@@ -865,31 +866,33 @@ export function drawVectorDrawing(
           digits,
         });
 
+        const ph = badgeFontSize + 8;
+        const padX = 7;
+        const measurePillWidth = (text: string) => (text ? ctx.measureText(text).width + padX * 2 : 0);
+
         const drawRoundedPill = (
           text: string,
           xPos: number,
           centerY: number,
           bg: string,
-          fg = "#ffffff",
+          fg = badgeTextColor,
           borderColor?: string,
-        ) => {
-          if (!text) return;
-          const padX = 6;
-          const tw = ctx.measureText(text).width;
-          const ph = badgeFontSize + 6;
-          const pw = tw + padX * 2;
+        ): { left: number; right: number } | null => {
+          if (!text) return null;
+          const pw = measurePillWidth(text);
+          const clampedX = Math.max(4, Math.min(w - pw - 4, xPos));
           const py = centerY - ph / 2;
           const r = 4;
           ctx.beginPath();
-          ctx.moveTo(xPos + r, py);
-          ctx.lineTo(xPos + pw - r, py);
-          ctx.quadraticCurveTo(xPos + pw, py, xPos + pw, py + r);
-          ctx.lineTo(xPos + pw, py + ph - r);
-          ctx.quadraticCurveTo(xPos + pw, py + ph, xPos + pw - r, py + ph);
-          ctx.lineTo(xPos + r, py + ph);
-          ctx.quadraticCurveTo(xPos, py + ph, xPos, py + ph - r);
-          ctx.lineTo(xPos, py + r);
-          ctx.quadraticCurveTo(xPos, py, xPos + r, py);
+          ctx.moveTo(clampedX + r, py);
+          ctx.lineTo(clampedX + pw - r, py);
+          ctx.quadraticCurveTo(clampedX + pw, py, clampedX + pw, py + r);
+          ctx.lineTo(clampedX + pw, py + ph - r);
+          ctx.quadraticCurveTo(clampedX + pw, py + ph, clampedX + pw - r, py + ph);
+          ctx.lineTo(clampedX + r, py + ph);
+          ctx.quadraticCurveTo(clampedX, py + ph, clampedX, py + ph - r);
+          ctx.lineTo(clampedX, py + r);
+          ctx.quadraticCurveTo(clampedX, py, clampedX + r, py);
           ctx.closePath();
           ctx.fillStyle = bg;
           ctx.fill();
@@ -899,25 +902,23 @@ export function drawVectorDrawing(
             ctx.stroke();
           }
           ctx.fillStyle = fg;
+          ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillText(text, xPos + padX, centerY + 0.5);
+          ctx.fillText(text, clampedX + padX, centerY + 0.5);
+          return { left: clampedX, right: clampedX + pw };
         };
 
-        // Right-edge price pills (high contrast in both Dark & Light modes)
-        if (position.priceLabels) {
-          drawRoundedPill(tvSummary.targetPrice, rx + rw + 6, tpY, colorWithAlpha(targetFill, 0.94));
-          drawRoundedPill(tvSummary.entryPrice, rx + rw + 6, entryY, "rgba(38, 43, 56, 0.94)");
-          drawRoundedPill(tvSummary.stopPrice, rx + rw + 6, slY, colorWithAlpha(stopFill, 0.94));
-        }
+        const centerX = rx + rw / 2;
+        let centerRightEdgeOnEntry = rx + rw + 12;
 
-        // On-chart TradingView info badges (Entry, Target price & %, Stop price & %, R:R)
+        // On-chart position stats (shown when selected, or always when alwaysShowStats is enabled)
         if ((selected || position.alwaysShowStats) && position.stats !== "none") {
           const lastCandle = candles[candles.length - 1];
           const currentPriceE9 =
             lastCandle && Number.isFinite(lastCandle.close)
               ? BigInt(Math.round(lastCandle.close * 1e9))
               : null;
-          const extra = computePositionStatLines({
+          const statLines = computePositionStatLines({
             isShort,
             entryTick,
             targetTicks,
@@ -927,19 +928,64 @@ export function drawVectorDrawing(
             settings: position,
             currentPriceE9,
           });
-          const extraCenter = extra.center.filter((s) => !s.startsWith("R:R"));
-          const centerText =
-            extraCenter.length > 0
-              ? `${tvSummary.entryBadge} · ${extraCenter.join(" · ")}`
-              : tvSummary.entryBadge;
+          const tpText = statLines.tp.join(" · ");
+          const centerText = statLines.center.join(" · ");
+          const slText = statLines.sl.join(" · ");
 
-          const tpCenterY = isShort ? tpY + (badgeFontSize + 10) / 2 : tpY - (badgeFontSize + 10) / 2;
-          const slCenterY = isShort ? slY - (badgeFontSize + 10) / 2 : slY + (badgeFontSize + 10) / 2;
-          const badgeX = rx + 6;
+          const edgeGap = ph / 2 + 10;
+          const tpCenterY = isShort ? tpY + edgeGap : tpY - edgeGap;
+          const slCenterY = isShort ? slY - edgeGap : slY + edgeGap;
 
-          drawRoundedPill(tvSummary.targetBadge, badgeX, tpCenterY, colorWithAlpha(targetFill, 0.92));
-          drawRoundedPill(centerText, badgeX, entryY, "rgba(24, 28, 39, 0.94)", "#ffffff", "rgba(255,255,255,0.16)");
-          drawRoundedPill(tvSummary.stopBadge, badgeX, slCenterY, colorWithAlpha(stopFill, 0.92));
+          if (tpText) {
+            const tpW = measurePillWidth(tpText);
+            drawRoundedPill(tpText, centerX - tpW / 2, tpCenterY, colorWithAlpha(targetFill, 0.92));
+          }
+          if (centerText) {
+            const cW = measurePillWidth(centerText);
+            const fitsInsideBox = cW + 22 <= rw;
+            if (fitsInsideBox) {
+              drawRoundedPill(
+                centerText,
+                centerX - cW / 2,
+                entryY,
+                "rgba(24, 28, 39, 0.94)",
+                badgeTextColor,
+                "rgba(255,255,255,0.16)",
+              );
+            } else if (Math.abs(tpY - entryY) >= ph + 14) {
+              const insideY = isShort ? entryY + ph / 2 + 7 : entryY - ph / 2 - 7;
+              drawRoundedPill(
+                centerText,
+                centerX - cW / 2,
+                insideY,
+                "rgba(24, 28, 39, 0.94)",
+                badgeTextColor,
+                "rgba(255,255,255,0.16)",
+              );
+            } else {
+              const placed = drawRoundedPill(
+                centerText,
+                rx + rw + 12,
+                entryY,
+                "rgba(24, 28, 39, 0.94)",
+                badgeTextColor,
+                "rgba(255,255,255,0.16)",
+              );
+              if (placed) centerRightEdgeOnEntry = Math.max(centerRightEdgeOnEntry, placed.right + 8);
+            }
+          }
+          if (slText) {
+            const slW = measurePillWidth(slText);
+            drawRoundedPill(slText, centerX - slW / 2, slCenterY, colorWithAlpha(stopFill, 0.92));
+          }
+        }
+
+        // Right-edge price pills (only when enabled in Style settings; clear of anchor handles & stats)
+        if (position.priceLabels) {
+          const rightX = rx + rw + 12;
+          drawRoundedPill(tvSummary.targetPrice, rightX, tpY, colorWithAlpha(targetFill, 0.94));
+          drawRoundedPill(tvSummary.entryPrice, centerRightEdgeOnEntry, entryY, "rgba(38, 43, 56, 0.94)");
+          drawRoundedPill(tvSummary.stopPrice, rightX, slY, colorWithAlpha(stopFill, 0.94));
         }
         ctx.restore();
       }
