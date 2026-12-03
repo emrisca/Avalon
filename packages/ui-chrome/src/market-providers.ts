@@ -1,5 +1,6 @@
 export type MarketProviderId =
   | "paper_sim"
+  | "vest_ws"
   | "kraken_ws_v2"
   | "coinbase_ws"
   | "databento"
@@ -30,7 +31,7 @@ export interface MarketProviderMeta {
   subscriptionNote: string;
   assetClasses: readonly string[];
   /** Built-in live feed id if directly supported by the native WebSocket adapter */
-  nativeFeedId?: "paper_sim" | "kraken_ws_v2" | "coinbase_ws";
+  nativeFeedId?: "paper_sim" | "vest_ws" | "kraken_ws_v2" | "coinbase_ws";
   fields: readonly ProviderCredentialField[];
   docsUrl: string;
 }
@@ -61,6 +62,19 @@ export const MARKET_DATA_PROVIDERS: readonly MarketProviderMeta[] = [
     nativeFeedId: "paper_sim",
     fields: [],
     docsUrl: "",
+  },
+  {
+    id: "vest_ws",
+    name: "Vest Markets",
+    shortTag: "VEST",
+    badgeColor: "#14b8a6",
+    category: "builtin",
+    requiresSubscription: false,
+    subscriptionNote: "Public Vest Markets perpetuals WebSocket (tickers, trades, depth, klines) + REST feeds.",
+    assetClasses: ["Crypto", "Stocks", "Indices", "Forex", "Futures"],
+    nativeFeedId: "vest_ws",
+    fields: [],
+    docsUrl: "https://docs.vestmarkets.com/",
   },
   {
     id: "kraken_ws_v2",

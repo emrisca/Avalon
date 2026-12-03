@@ -51,15 +51,15 @@ export const DEFAULT_POSITION_SETTINGS: PositionSettings = {
   leverage: "20",
   quantityPrecision: 1,
   stopTicks: "",
-  stopColor: "#ef5350",
-  stopOpacity: 0.22,
-  targetColor: "#26a69a",
-  targetOpacity: 0.22,
+  stopColor: "#f23645",
+  stopOpacity: 0.2,
+  targetColor: "#089981",
+  targetOpacity: 0.2,
   priceLabels: true,
   stats: "summary",
   statsFields: [...DEFAULT_POSITION_STATS_FIELDS],
   compact: true,
-  alwaysShowStats: false,
+  alwaysShowStats: true,
 };
 
 const VALID_STAT_FIELD_SET = new Set<string>(POSITION_STAT_OPTIONS.map((o) => o.id));
@@ -223,6 +223,68 @@ export function computePositionStatLines(params: {
   }
 
   return { tp, center, sl };
+}
+
+export interface TradingViewPositionSummary {
+  isShort: boolean;
+  entryPrice: string;
+  targetPrice: string;
+  stopPrice: string;
+  targetDistance: string;
+  targetPercent: string;
+  stopDistance: string;
+  stopPercent: string;
+  riskRewardRatio: string;
+  targetBadge: string;
+  entryBadge: string;
+  stopBadge: string;
+}
+
+export function computeTradingViewPositionSummary(params: {
+  isShort: boolean;
+  entryTick: bigint;
+  targetTicks: bigint;
+  stopTicks: bigint;
+  tickSizeE9: bigint;
+  digits: number;
+}): TradingViewPositionSummary {
+  const { isShort, entryTick, targetTicks, stopTicks, tickSizeE9, digits } = params;
+  const direction = isShort ? -1n : 1n;
+  const targetTick = entryTick + direction * targetTicks;
+  const stopTick = entryTick - direction * stopTicks;
+
+  const entryE9 = entryTick * tickSizeE9;
+  const targetE9 = targetTick * tickSizeE9;
+  const stopE9 = stopTick * tickSizeE9;
+  const tpDistE9 = targetTicks * tickSizeE9;
+  const slDistE9 = stopTicks * tickSizeE9;
+  const tpPctE9 = entryE9 > 0n ? (tpDistE9 * 100n * SCALE) / entryE9 : 0n;
+  const slPctE9 = entryE9 > 0n ? (slDistE9 * 100n * SCALE) / entryE9 : 0n;
+  const rrE9 = stopTicks > 0n ? (targetTicks * SCALE) / stopTicks : 0n;
+
+  const entryPrice = formatFixedE9(entryE9, digits);
+  const targetPrice = formatFixedE9(targetE9, digits);
+  const stopPrice = formatFixedE9(stopE9, digits);
+  const targetDistance = formatFixedE9(tpDistE9, digits);
+  const targetPercent = formatFixedE9(tpPctE9, 2);
+  const stopDistance = formatFixedE9(slDistE9, digits);
+  const stopPercent = formatFixedE9(slPctE9, 2);
+  const riskRewardRatio = formatFixedE9(rrE9, 2);
+
+  return {
+    isShort,
+    entryPrice,
+    targetPrice,
+    stopPrice,
+    targetDistance,
+    targetPercent,
+    stopDistance,
+    stopPercent,
+    riskRewardRatio,
+    targetBadge: `Target: ${targetPrice} (+${targetDistance} / +${targetPercent}%)`,
+    entryBadge: `${isShort ? "Short" : "Long"} · Entry: ${entryPrice} · R:R ${riskRewardRatio}`,
+    stopBadge: `Stop: ${stopPrice} (-${stopDistance} / -${stopPercent}%)`,
+  };
 }
 
 export interface PositionTemplate {

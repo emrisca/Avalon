@@ -49,6 +49,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     providers: [
       { providerId: "kraken_ws_v2", exchange: "KRAKEN", feedSymbol: "BTC/USD" },
       { providerId: "coinbase_ws", exchange: "COINBASE", feedSymbol: "BTC-USD" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "BTC-PERP" },
       { providerId: "binance", exchange: "BINANCE", feedSymbol: "BTCUSDT" },
       { providerId: "bybit", exchange: "BYBIT", feedSymbol: "BTCUSDT.P" },
       { providerId: "alpaca", exchange: "ALPACA", feedSymbol: "BTC/USD" },
@@ -75,6 +76,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     providers: [
       { providerId: "kraken_ws_v2", exchange: "KRAKEN", feedSymbol: "ETH/USD" },
       { providerId: "coinbase_ws", exchange: "COINBASE", feedSymbol: "ETH-USD" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "ETH-PERP" },
       { providerId: "binance", exchange: "BINANCE", feedSymbol: "ETHUSDT" },
       { providerId: "bybit", exchange: "BYBIT", feedSymbol: "ETHUSDT.P" },
       { providerId: "polygon", exchange: "POLYGON", feedSymbol: "X:ETHUSD" },
@@ -100,6 +102,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     providers: [
       { providerId: "kraken_ws_v2", exchange: "KRAKEN", feedSymbol: "SOL/USD" },
       { providerId: "coinbase_ws", exchange: "COINBASE", feedSymbol: "SOL-USD" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "SOL-PERP" },
       { providerId: "binance", exchange: "BINANCE", feedSymbol: "SOLUSDT" },
       { providerId: "bybit", exchange: "BYBIT", feedSymbol: "SOLUSDT.P" },
       { providerId: "paper_sim", exchange: "SIM", feedSymbol: "SOL/USD" },
@@ -124,6 +127,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     providers: [
       { providerId: "coinbase_ws", exchange: "COINBASE", feedSymbol: "XRP-USD" },
       { providerId: "kraken_ws_v2", exchange: "KRAKEN", feedSymbol: "XRP/USD" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "XRP-PERP" },
       { providerId: "binance", exchange: "BINANCE", feedSymbol: "XRPUSDT" },
       { providerId: "bybit", exchange: "BYBIT", feedSymbol: "XRPUSDT" },
       { providerId: "paper_sim", exchange: "SIM", feedSymbol: "XRP/USD" },
@@ -148,6 +152,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
     providers: [
       { providerId: "kraken_ws_v2", exchange: "KRAKEN", feedSymbol: "DOGE/USD" },
       { providerId: "coinbase_ws", exchange: "COINBASE", feedSymbol: "DOGE-USD" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "DOGE-PERP" },
       { providerId: "binance", exchange: "BINANCE", feedSymbol: "DOGEUSDT" },
       { providerId: "bybit", exchange: "BYBIT", feedSymbol: "DOGEUSDT.P" },
       { providerId: "paper_sim", exchange: "SIM", feedSymbol: "DOGE/USD" },
@@ -430,6 +435,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "databento", exchange: "NASDAQ" },
       { providerId: "dxfeed", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "NVDA-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#76b900",
@@ -454,6 +460,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "databento", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "AAPL-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#64748b",
@@ -477,6 +484,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "polygon", exchange: "NASDAQ" },
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "MSFT-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#0ea5e9",
@@ -501,6 +509,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "dxfeed", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "TSLA-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#dc2626",
@@ -524,6 +533,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "polygon", exchange: "NASDAQ" },
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "AMZN-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#f59e0b",
@@ -547,6 +557,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "polygon", exchange: "NASDAQ" },
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "META-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#2563eb",
@@ -570,6 +581,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "polygon", exchange: "NASDAQ" },
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "GOOGL-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#10b981",
@@ -593,6 +605,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "polygon", exchange: "NASDAQ" },
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "AMD-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#e11d48",
@@ -619,6 +632,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "alpaca", exchange: "ARCA" },
       { providerId: "dxfeed", exchange: "ARCA" },
       { providerId: "ibkr", exchange: "ARCA" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "SPY-USD-PERP" },
       { providerId: "paper_sim", exchange: "ARCA · SIM" },
     ],
     badgeColor: "#dc2626",
@@ -643,6 +657,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "alpaca", exchange: "NASDAQ" },
       { providerId: "dxfeed", exchange: "NASDAQ" },
       { providerId: "ibkr", exchange: "NASDAQ" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "QQQ-USD-PERP" },
       { providerId: "paper_sim", exchange: "NASDAQ · SIM" },
     ],
     badgeColor: "#0284c7",
@@ -666,6 +681,7 @@ export const SYMBOL_CATALOG: readonly SymbolMeta[] = [
       { providerId: "polygon", exchange: "ARCA" },
       { providerId: "alpaca", exchange: "ARCA" },
       { providerId: "ibkr", exchange: "ARCA" },
+      { providerId: "vest_ws", exchange: "VEST", feedSymbol: "IWM-USD-PERP" },
       { providerId: "paper_sim", exchange: "ARCA · SIM" },
     ],
     badgeColor: "#6366f1",
@@ -907,9 +923,23 @@ export const WATCHLIST_SYMBOLS: readonly SymbolMeta[] = DEFAULT_WATCHLIST_KEYS.m
   (sym) => SYMBOL_CATALOG.find((m) => m.symbol === sym)!,
 ).filter(Boolean);
 
+const dynamicSymbolRegistry = new Map<string, SymbolMeta>();
+
+export function registerDynamicSymbols(items: readonly SymbolMeta[]): void {
+  for (const item of items) {
+    dynamicSymbolRegistry.set(item.symbol.toUpperCase(), item);
+  }
+}
+
+export function clearDynamicSymbols(): void {
+  dynamicSymbolRegistry.clear();
+}
+
 export function getSymbolMeta(symbol: string): SymbolMeta {
+  const upper = symbol.toUpperCase();
   return (
-    SYMBOL_CATALOG.find((m) => m.symbol.toUpperCase() === symbol.toUpperCase()) ?? {
+    SYMBOL_CATALOG.find((m) => m.symbol.toUpperCase() === upper) ??
+    dynamicSymbolRegistry.get(upper) ?? {
       symbol,
       shortLabel: symbol.slice(0, 2).toUpperCase(),
       name: symbol,

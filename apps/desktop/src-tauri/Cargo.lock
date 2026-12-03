@@ -61,6 +61,7 @@ version = "0.1.0"
 dependencies = [
  "allegedly-app",
  "allegedly-core",
+ "allegedly-ingest",
  "allegedly-ipc",
  "allegedly-replay",
  "allegedly-studies",
@@ -79,13 +80,16 @@ dependencies = [
  "allegedly-ipc",
  "crc32fast",
  "futures-util",
+ "http",
  "rtrb",
  "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

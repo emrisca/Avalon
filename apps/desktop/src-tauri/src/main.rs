@@ -46,6 +46,24 @@ struct MarketDataSourcePayload {
     symbol: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct VestRestRequestPayload {
+    endpoint: String,
+    query: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SendAlertEmailRequest {
+    config: Option<allegedly_ingest::AlertEmailConfig>,
+    payload: allegedly_ingest::AlertEmailPayload,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SendAlertPhoneRequest {
+    config: Option<allegedly_ingest::AlertPhoneConfig>,
+    payload: allegedly_ingest::AlertPhonePayload,
+}
+
 const WINDOW_STATE_FILE: &str = "window_state.json";
 const MIN_SAVED_WIDTH: u32 = 320;
 const MIN_SAVED_HEIGHT: u32 = 240;
@@ -506,6 +524,60 @@ fn get_market_data_status(state: State<'_, DesktopState>) -> MarketDataStatusDto
     rt.get_market_data_status()
 }
 
+/// Proxy Vest Markets public REST endpoints through Rust (`xrestservermm: restserver0`, no CORS).
+#[tauri::command]
+fn vest_rest_request(payload: VestRestRequestPayload) -> Result<serde_json::Value, String> {
+    allegedly_ingest::fetch_vest_rest_json(&payload.endpoint, payload.query.as_deref())
+}
+
+#[tauri::command]
+fn load_alert_email_config(state: State<'_, DesktopState>) -> allegedly_ingest::AlertEmailConfig {
+    allegedly_ingest::load_alert_email_config(&state.data_dir)
+}
+
+#[tauri::command]
+fn save_alert_email_config(
+    state: State<'_, DesktopState>,
+    payload: allegedly_ingest::AlertEmailConfig,
+) -> Result<(), String> {
+    allegedly_ingest::save_alert_email_config(&state.data_dir, &payload)
+}
+
+#[tauri::command]
+fn send_alert_email(
+    state: State<'_, DesktopState>,
+    payload: SendAlertEmailRequest,
+) -> Result<allegedly_ingest::AlertEmailSendResult, String> {
+    let cfg = payload
+        .config
+        .unwrap_or_else(|| allegedly_ingest::load_alert_email_config(&state.data_dir));
+    allegedly_ingest::dispatch_alert_email(&cfg, &payload.payload, None)
+}
+
+#[tauri::command]
+fn load_alert_phone_config(state: State<'_, DesktopState>) -> allegedly_ingest::AlertPhoneConfig {
+    allegedly_ingest::load_alert_phone_config(&state.data_dir)
+}
+
+#[tauri::command]
+fn save_alert_phone_config(
+    state: State<'_, DesktopState>,
+    payload: allegedly_ingest::AlertPhoneConfig,
+) -> Result<(), String> {
+    allegedly_ingest::save_alert_phone_config(&state.data_dir, &payload)
+}
+
+#[tauri::command]
+async fn send_alert_phone(
+    state: State<'_, DesktopState>,
+    payload: SendAlertPhoneRequest,
+) -> Result<allegedly_ingest::AlertPhoneSendResult, String> {
+    let cfg = payload
+        .config
+        .unwrap_or_else(|| allegedly_ingest::load_alert_phone_config(&state.data_dir));
+    allegedly_ingest::dispatch_alert_phone_async(&cfg, &payload.payload, None).await
+}
+
 /// Raw binary `application/octet-stream` IPC frame batch (`tauri::ipc::Response`; ADR-0002 / RTSD-02).
 /// Packs length-prefixed `[u32_le][ALG2 frame]...` bytes with zero JSON array serialization.
 #[tauri::command]
@@ -665,6 +737,13 @@ fn main() {
             export_workspace_toml,
             set_market_data_source,
             get_market_data_status,
+            vest_rest_request,
+            load_alert_email_config,
+            save_alert_email_config,
+            send_alert_email,
+            load_alert_phone_config,
+            save_alert_phone_config,
+            send_alert_phone,
             poll_binary_frames,
             reveal_launch_window,
             set_traffic_lights_visible,

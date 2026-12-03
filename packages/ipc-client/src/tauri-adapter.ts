@@ -44,6 +44,7 @@ export function unpackRawFrameBatch(buf: ArrayBuffer): ArrayBuffer[] {
 interface StreamPump {
   listeners: Set<(frame: ArrayBuffer) => void>;
   timer: ReturnType<typeof setTimeout> | undefined;
+  rafId: number | undefined;
   active: boolean;
   seq: bigint;
   errorCount: number;
@@ -53,7 +54,9 @@ interface StreamPump {
  * Tauri v2 IPC transport adapter (ADR-0002 / ST-07 / RTSD-02).
  * - Typed JSON control commands over `invoke()`
  * - Single multiplexed raw `ArrayBuffer` (`tauri::ipc::Response`) stream pump per `streamId`
- *   with zero per-tick JSON array serialization and fail-closed `STREAM_STATUS_FRAME` emission on error.
+ *   with zero per-tick JSON array serialization, vsync-aligned `requestAnimationFrame` draining
+ *   when visible (falling back to tight `setTimeout` in background/headless contexts), and
+ *   fail-closed `STREAM_STATUS_FRAME` emission on error.
  */
 export class TauriTransportAdapter implements TransportAdapter {
   public readonly kind = "tauri" as const;
@@ -91,6 +94,7 @@ export class TauriTransportAdapter implements TransportAdapter {
       pump = {
         listeners: new Set(),
         timer: undefined,
+        rafId: undefined,
         active: true,
         seq: 0n,
         errorCount: 0,
@@ -98,6 +102,24 @@ export class TauriTransportAdapter implements TransportAdapter {
       this.pumps.set(streamId, pump);
 
       const currentPump = pump;
+      const scheduleNext = () => {
+        if (!currentPump.active) return;
+        const canUseRaf =
+          typeof requestAnimationFrame === "function" &&
+          (typeof document === "undefined" || !document.hidden);
+        if (canUseRaf) {
+          currentPump.rafId = requestAnimationFrame(() => {
+            currentPump.rafId = undefined;
+            void tick();
+          });
+        } else {
+          currentPump.timer = setTimeout(() => {
+            currentPump.timer = undefined;
+            void tick();
+          }, 16);
+        }
+      };
+
       const tick = async () => {
         if (!currentPump.active) return;
         try {
@@ -136,12 +158,14 @@ export class TauriTransportAdapter implements TransportAdapter {
             listener(errFrame);
           }
         }
-        if (currentPump.active) {
-          currentPump.timer = setTimeout(tick, 16);
-        }
+        scheduleNext();
       };
 
-      currentPump.timer = setTimeout(tick, 16);
+      // Drain immediately on subscribe so first live ticks arrive with zero initial delay.
+      currentPump.timer = setTimeout(() => {
+        currentPump.timer = undefined;
+        void tick();
+      }, 0);
     }
 
     pump.listeners.add(onFrame);
@@ -154,6 +178,11 @@ export class TauriTransportAdapter implements TransportAdapter {
         p.active = false;
         if (p.timer !== undefined) {
           clearTimeout(p.timer);
+          p.timer = undefined;
+        }
+        if (p.rafId !== undefined && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(p.rafId);
+          p.rafId = undefined;
         }
         this.pumps.delete(streamId);
       }
@@ -165,6 +194,11 @@ export class TauriTransportAdapter implements TransportAdapter {
       pump.active = false;
       if (pump.timer !== undefined) {
         clearTimeout(pump.timer);
+        pump.timer = undefined;
+      }
+      if (pump.rafId !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(pump.rafId);
+        pump.rafId = undefined;
       }
       pump.listeners.clear();
     }

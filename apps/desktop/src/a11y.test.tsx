@@ -753,15 +753,16 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     // Expand multi-provider list for NQ1!
     const expandBtn = screen.getByRole("button", { name: /more providers for NQ1!/i });
     fireEvent.click(expandBtn);
-    expect(screen.getByText("Databento")).toBeTruthy();
-    expect(screen.getByText("Tradovate")).toBeTruthy();
-    expect(screen.getByText("dxFeed")).toBeTruthy();
+    const databentoOption = screen.getByRole("button", { name: /Databento/i });
+    expect(databentoOption).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tradovate/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /dxFeed/i })).toBeTruthy();
     expect(screen.queryByText("Rithmic")).toBeNull();
     expect(screen.queryByText("ProjectX")).toBeNull();
     expect(screen.queryByText("CQG")).toBeNull();
 
     // Clicking an unconfigured subscription provider shows Subscription Required prompt
-    fireEvent.click(screen.getByText("Databento"));
+    fireEvent.click(databentoOption);
     expect(screen.getByRole("alertdialog", { name: "Subscription required" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Configure Databento Key/i }));
     expect(onConfigure).toHaveBeenCalledWith("databento");

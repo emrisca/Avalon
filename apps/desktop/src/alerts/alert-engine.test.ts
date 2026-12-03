@@ -16,7 +16,9 @@ describe("alert-engine", () => {
       nowMs: 1_700_000_000_000,
     });
     expect(formatAlertConditionSummary("NQ1!", draft.conditions, 2)).toBe("NQ1! Crossing 27,032.25");
-    expect(formatNotificationSummary(draft.notifications)).toBe("App, Toasts, Sound");
+    expect(formatNotificationSummary(draft.notifications)).toBe("App, Toasts, Sound, Phone, Email");
+    expect(draft.notifications.sound).toBe(true);
+    expect(draft.notifications.phone).toBe(true);
   });
 
   it("triggers crossing alerts and transitions only_once alerts to triggered", () => {

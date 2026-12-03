@@ -38,8 +38,8 @@ export interface ChartContextMenuProps {
 }
 
 const ITEM_CLS =
-  "flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-[12px] text-[#d6dae6] hover:bg-[#232631] hover:text-white";
-const SEP_CLS = "my-1 h-px bg-[#262934]";
+  "flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-[12px] text-[var(--app-text,#d6dae6)] hover:bg-[var(--app-hover-bg,#232631)] hover:text-[var(--app-text-strong,#ffffff)]";
+const SEP_CLS = "my-1 h-px bg-[var(--app-border,#262934)]";
 
 export function ChartContextMenu({
   menu,
@@ -84,7 +84,7 @@ export function ChartContextMenu({
         role="menu"
         aria-label="Chart context menu"
         style={{ left: menu.x, top: menu.y }}
-        className="fixed z-50 w-72 rounded-xl border border-[#2a2d38] bg-[#16181f] py-1.5 shadow-2xl select-none"
+        className="fixed z-50 w-72 rounded-xl border border-[var(--app-border,#2a2d38)] bg-[var(--app-surface-bg,#16181f)] py-1.5 text-[var(--app-text,#d6dae6)] shadow-2xl select-none"
       >
         {menu.tpoMergeDay !== undefined && onMergeTpoProfile && (
           <>

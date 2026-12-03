@@ -135,4 +135,23 @@ export function applyAppAppearanceToDocument(next: AppAppearanceSettings): void 
   root.style.setProperty("--app-text", resolved.textColor);
   root.style.setProperty("--app-text-strong", resolved.textStrongColor);
   root.style.setProperty("--app-muted", resolved.mutedColor);
+  if (resolved.mode === "light") {
+    root.style.setProperty("--app-input-bg", "#ffffff");
+    root.style.setProperty("--app-hover-bg", "#e9ecf2");
+    root.style.setProperty("--app-active-bg", "#dfe3ec");
+    root.style.setProperty("--app-scrollbar-thumb", "#cbd5e1");
+    root.style.setProperty("--app-scrollbar-thumb-hover", "#94a3b8");
+    root.style.setProperty("--app-destructive-bg", "#fef2f2");
+    root.style.setProperty("--app-destructive-border", "#fecaca");
+    root.style.setProperty("--app-destructive-text", "#b91c1c");
+  } else {
+    root.style.setProperty("--app-input-bg", "#0d0f14");
+    root.style.setProperty("--app-hover-bg", "#1f222a");
+    root.style.setProperty("--app-active-bg", "#262933");
+    root.style.setProperty("--app-scrollbar-thumb", "#2a2e39");
+    root.style.setProperty("--app-scrollbar-thumb-hover", "#363a45");
+    root.style.setProperty("--app-destructive-bg", "#2a151a");
+    root.style.setProperty("--app-destructive-border", "#47252c");
+    root.style.setProperty("--app-destructive-text", "#f27983");
+  }
 }

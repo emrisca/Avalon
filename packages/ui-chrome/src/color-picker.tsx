@@ -539,7 +539,7 @@ export function ColorPickerButton({
         top: coords.top,
         margin: 0,
       }}
-      className="z-[9999] max-h-[calc(100vh-24px)] w-[264px] overflow-y-auto rounded-xl border border-[#2a2e39] bg-[#16181f] p-3 text-[#d1d4dc] shadow-2xl"
+      className="z-[9999] max-h-[calc(100vh-24px)] w-[264px] overflow-y-auto rounded-xl border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] p-3 text-[var(--app-text,#d1d4dc)] shadow-2xl"
     >
       {!customMode ? (
         <div>
@@ -614,7 +614,7 @@ export function ColorPickerButton({
           </div>
 
           {/* Divider + Recent Colors Row + '+' Custom Picker Trigger */}
-          <div className="my-2.5 h-px bg-[#2a2e39]" />
+          <div className="my-2.5 h-px bg-[var(--app-border,#2a2e39)]" />
           <div className="grid grid-cols-10 gap-1.5" aria-label="Recent colors">
             {recentColors.map((hex) => {
               const selected = normalizedValue === hex.toLowerCase();
@@ -644,7 +644,7 @@ export function ColorPickerButton({
                 setHexDraft(normalizedValue);
                 setCustomMode(true);
               }}
-              className="flex h-5 w-5 items-center justify-center rounded-[4px] border border-transparent text-[#d1d4dc] transition-colors hover:bg-[#2a2e39] hover:text-white"
+              className="flex h-5 w-5 items-center justify-center rounded-[4px] border border-transparent text-[var(--app-text,#d1d4dc)] transition-colors hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)]"
             >
               <svg aria-hidden="true" viewBox="0 0 14 14" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M7 2v10M2 7h10" strokeLinecap="round" />
@@ -652,10 +652,10 @@ export function ColorPickerButton({
             </button>
           </div>
 
-            <div className="mt-3 space-y-1.5 border-t border-[#2a2e39] pt-2.5">
-              <div className="flex items-center justify-between text-[11px] text-[#868993]">
+            <div className="mt-3 space-y-1.5 border-t border-[var(--app-border,#2a2e39)] pt-2.5">
+              <div className="flex items-center justify-between text-[11px] text-[var(--app-muted,#868993)]">
                 <span>Opacity</span>
-                <span className="font-mono text-[#d1d4dc]">
+                <span className="font-mono text-[var(--app-text-strong,#d1d4dc)]">
                   {Math.round(effectiveOpacity * 100)}%
                 </span>
               </div>
@@ -664,7 +664,7 @@ export function ColorPickerButton({
 
           {/* Optional Line Thickness & Style Controls */}
           {(onLineWidthChange || onLineStyleChange) && (
-            <div className="mt-3 space-y-2 border-t border-[#2a2e39] pt-2.5">
+            <div className="mt-3 space-y-2 border-t border-[var(--app-border,#2a2e39)] pt-2.5">
               {onLineWidthChange && typeof lineWidth === "number" && (
                 <div role="group" aria-label="Line width" className="flex items-center gap-1.5">
                   {([1, 2, 3, 4] as const).map((w) => (
@@ -675,8 +675,8 @@ export function ColorPickerButton({
                       onClick={() => onLineWidthChange(w)}
                       className={`flex h-7 flex-1 items-center justify-center rounded-md border font-mono text-[11px] transition-colors ${
                         lineWidth === w
-                          ? "border-[#2962ff] bg-[#2962ff]/20 text-white"
-                          : "border-[#2a2e39] bg-[#1e222d] text-[#868993] hover:text-white"
+                          ? "border-[#2962ff] bg-[#2962ff]/20 text-[var(--app-text-strong,#ffffff)]"
+                          : "border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#1e222d)] text-[var(--app-muted,#868993)] hover:text-[var(--app-text-strong,#ffffff)]"
                       }`}
                     >
                       {w}px
@@ -694,8 +694,8 @@ export function ColorPickerButton({
                       onClick={() => onLineStyleChange(s)}
                       className={`h-7 flex-1 rounded-md border text-[11px] capitalize transition-colors ${
                         lineStyle === s
-                          ? "border-[#2962ff] bg-[#2962ff]/20 text-white"
-                          : "border-[#2a2e39] bg-[#1e222d] text-[#868993] hover:text-white"
+                          ? "border-[#2962ff] bg-[#2962ff]/20 text-[var(--app-text-strong,#ffffff)]"
+                          : "border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#1e222d)] text-[var(--app-muted,#868993)] hover:text-[var(--app-text-strong,#ffffff)]"
                       }`}
                     >
                       {s}
@@ -714,7 +714,7 @@ export function ColorPickerButton({
               type="button"
               aria-label="Back to color palette"
               onClick={() => setCustomMode(false)}
-              className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-[#b2b5be] transition-colors hover:bg-[#2a2e39] hover:text-white"
+              className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-[var(--app-text,#b2b5be)] transition-colors hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)]"
             >
               <svg aria-hidden="true" viewBox="0 0 14 14" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M8.5 3L4.5 7l4 4" strokeLinecap="round" strokeLinejoin="round" />
@@ -841,9 +841,9 @@ export function ColorPickerButton({
                   setCustomMode(false);
                 }
               }}
-              className="h-8 min-w-0 flex-1 rounded-md border border-[#363a45] bg-[#131722] px-2.5 font-mono text-[12px] uppercase text-[#f0f3fa] outline-none focus:border-[#2962ff]"
+              className="h-8 min-w-0 flex-1 rounded-md border border-[var(--app-border,#363a45)] bg-[var(--app-input-bg,#131722)] px-2.5 font-mono text-[12px] uppercase text-[var(--app-text-strong,#f0f3fa)] outline-none focus:border-[#2962ff]"
             />
-              <span className="w-10 text-right font-mono text-[11px] text-[#868993]">
+              <span className="w-10 text-right font-mono text-[11px] text-[var(--app-muted,#868993)]">
                 {Math.round(effectiveOpacity * 100)}%
               </span>
           </div>
@@ -870,8 +870,8 @@ export function ColorPickerButton({
         }}
         className={
           triggerClassName ??
-          `inline-flex h-7 w-7 items-center justify-center rounded-md border bg-[#181c27] p-1 transition-colors ${
-            open ? "border-[#2962ff]" : "border-[#363a45] hover:border-[#4c5265]"
+          `inline-flex h-7 w-7 items-center justify-center rounded-md border bg-[var(--app-panel-bg,#181c27)] p-1 transition-colors ${
+            open ? "border-[#2962ff]" : "border-[var(--app-border,#363a45)] hover:border-[var(--app-muted,#4c5265)]"
           } disabled:cursor-not-allowed disabled:opacity-40`
         }
       >

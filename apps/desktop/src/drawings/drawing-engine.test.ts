@@ -3,6 +3,7 @@ import {
   DEFAULT_FAVORITE_TOOLS,
   DRAWING_SLOTS,
   DrawingEngine,
+  freehandHandles,
   getInitialDrawingSettings,
   hitTestDrawing,
   rectangleHandles,
@@ -15,6 +16,7 @@ import {
   snapTickToMagnet,
   type PlacedDrawingKind,
 } from "./drawing-engine";
+import { drawDrawingHandles, drawVectorDrawing } from "./render-drawings";
 
 describe("Clean-room Drawing Engine (E06 / SV-17)", () => {
   it("reuses the latest settings per drawing tool without copying object state", () => {
@@ -358,4 +360,87 @@ it("edits a legacy short position through all six projected handles using exact 
   const moveEntry = resizePosition({ ...drawing, ...flip }, { side: "entry", timeAnchor: 1 }, { timeSec: 25, priceTick: entry + 5n });
   expect(moveEntry.position.stopTicks).toBe("10");
   expect(moveEntry.anchors[1].priceTick).toBe(entry + 20n);
+});
+
+it("renders brush/highlighter with 0 handles unselected and at most 2 endpoint handles when selected, and hit-tests body along the stroke", () => {
+  const anchors = Array.from({ length: 60 }, (_, i) => ({
+    timeSec: 1000 + i * 10,
+    priceTick: 500n + BigInt(Math.round(Math.sin(i / 6) * 20)),
+  }));
+
+  expect(freehandHandles(anchors)).toEqual([anchors[0], anchors[anchors.length - 1]]);
+
+  const bridge = {
+    timeToX: (timeSec: number) => (timeSec - 1000) * 0.5 + 20,
+    priceToY: (price: number) => 400 - price * 0.5,
+    barSpacing: 8,
+    visibleTimeRange: { from: 1000, to: 1600 },
+  };
+
+  const makeMockCtx = () => {
+    const roundRectCalls: Array<[number, number, number, number, number]> = [];
+    const quadCalls: number[] = [];
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn((...args: number[]) => quadCalls.push(args[0])),
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      setLineDash: vi.fn(),
+      roundRect: vi.fn((x: number, y: number, w: number, h: number, r: number) => {
+        roundRectCalls.push([x, y, w, h, r]);
+      }),
+      strokeStyle: "",
+      fillStyle: "",
+      lineWidth: 1,
+      lineCap: "butt",
+      lineJoin: "miter",
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+    return { ctx, roundRectCalls, quadCalls };
+  };
+
+  for (const kind of ["brush", "highlighter"] as const) {
+    // Unselected (even with showHandles=true, e.g. draft preview): 0 handles
+    const unselected = makeMockCtx();
+    drawVectorDrawing(unselected.ctx, 800, 600, kind, anchors, "#38bdf8", 1, bridge, [], [], undefined, true, undefined, false);
+    expect(unselected.roundRectCalls).toHaveLength(0);
+    expect(unselected.quadCalls.length).toBeGreaterThan(0);
+
+    // Selected: exactly 2 handles at start and end points
+    const selected = makeMockCtx();
+    drawDrawingHandles(selected.ctx, kind, anchors, "#38bdf8", 1, bridge, true);
+    expect(selected.roundRectCalls).toHaveLength(2);
+    const [startCall, endCall] = selected.roundRectCalls;
+    expect(startCall[0] + startCall[2] / 2).toBeCloseTo(bridge.timeToX(anchors[0].timeSec), 5);
+    expect(endCall[0] + endCall[2] / 2).toBeCloseTo(bridge.timeToX(anchors[59].timeSec), 5);
+  }
+
+  // Non-freehand tools (e.g. trendline) keep all their handles
+  const trendCtx = makeMockCtx();
+  drawDrawingHandles(trendCtx.ctx, "trendline", [anchors[0], anchors[59]], "#38bdf8", 1, bridge, true);
+  expect(trendCtx.roundRectCalls).toHaveLength(2);
+
+  // Hit-testing: intermediate sampled points hit "body" (whole stroke drag), endpoints hit "anchor"
+  const engine = new DrawingEngine();
+  const brush = engine.add("brush", "BTC/USD", anchors);
+  const toPixel = (a: { timeSec: number; priceTick: bigint }) => ({
+    x: bridge.timeToX(a.timeSec),
+    y: bridge.priceToY(Number(a.priceTick)),
+  });
+
+  const midPt = toPixel(anchors[30]);
+  const midHit = hitTestDrawing([brush], midPt.x, midPt.y, toPixel, 800, 600);
+  expect(midHit).toMatchObject({ drawing: brush, hitKind: "body", anchorIndex: -1 });
+
+  const startPt = toPixel(anchors[0]);
+  const startHit = hitTestDrawing([brush], startPt.x, startPt.y, toPixel, 800, 600);
+  expect(startHit).toMatchObject({ drawing: brush, hitKind: "anchor", anchorIndex: 0 });
+
+  const endPt = toPixel(anchors[59]);
+  const endHit = hitTestDrawing([brush], endPt.x, endPt.y, toPixel, 800, 600);
+  expect(endHit).toMatchObject({ drawing: brush, hitKind: "anchor", anchorIndex: 59 });
 });

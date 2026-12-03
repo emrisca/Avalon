@@ -29,6 +29,14 @@ export interface AlertDialogProps {
   availableSymbols: readonly string[];
   availableSources?: readonly string[];
   decimals?: number;
+  emailConfigured?: boolean;
+  emailRecipient?: string;
+  onOpenEmailSettings?: () => void;
+  phoneConfigured?: boolean;
+  phoneDestination?: string;
+  onOpenPhoneSettings?: () => void;
+  soundSummary?: string;
+  onOpenSoundSettings?: () => void;
   onOpenChange: (open: boolean) => void;
   onSave: (alert: ChartAlert) => void;
   onDelete?: (alertId: string) => void;
@@ -49,6 +57,14 @@ export function AlertDialog({
   availableSymbols,
   availableSources = [],
   decimals = 2,
+  emailConfigured = false,
+  emailRecipient = "",
+  onOpenEmailSettings,
+  phoneConfigured = false,
+  phoneDestination = "",
+  onOpenPhoneSettings,
+  soundSummary = "",
+  onOpenSoundSettings,
   onOpenChange,
   onSave,
   onDelete,
@@ -138,13 +154,13 @@ export function AlertDialog({
       <DialogBackdrop className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
       <DialogContent
         aria-label={mode === "edit" ? `Edit alert on ${draft.symbol}` : `Create alert on ${draft.symbol}`}
-        className="fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[10px] border border-white/[0.10] bg-[var(--app-surface-bg,#1e222d)] text-[var(--app-text,#e6e8ee)] shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+        className="fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[95vw] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[10px] border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#1e222d)] text-[var(--app-text,#e6e8ee)] shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
       >
         <form onSubmit={handleSubmit} className="flex flex-col">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[var(--app-border,#2a2e39)] px-6 py-4">
             <div className="flex items-center gap-2.5">
-              <DialogTitle className="text-[15px] font-semibold tracking-tight text-[#f0f3fa]">
+              <DialogTitle className="text-[15px] font-semibold tracking-tight text-[var(--app-text-strong,#f0f3fa)]">
                 {mode === "edit" ? "Edit alert on" : "Create alert on"}
               </DialogTitle>
               <UiSelect
@@ -154,7 +170,7 @@ export function AlertDialog({
                   const nextSym = e.target.value;
                   setDraft((prev) => (prev ? syncSummary(nextSym, prev.conditions, prev) : prev));
                 }}
-                className="h-7 w-auto min-w-[96px] rounded-md border-[var(--app-border,#323848)] bg-[var(--app-panel-bg,#181c27)] px-2 text-[12px] font-semibold text-[#f0f3fa]"
+                className="h-7 w-auto min-w-[96px] rounded-md border-[var(--app-border,#323848)] bg-[var(--app-panel-bg,#181c27)] px-2 text-[12px] font-semibold text-[var(--app-text-strong,#f0f3fa)]"
               >
                 {symbols.map((sym) => (
                   <option key={sym} value={sym}>
@@ -165,7 +181,7 @@ export function AlertDialog({
             </div>
             <DialogClose
               aria-label="Close alert dialog"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-[#868c9b] hover:bg-white/[0.06] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--app-muted,#868c9b)] hover:bg-[var(--app-hover-bg,#1f222a)] hover:text-[var(--app-text-strong,#ffffff)]"
             >
               <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
                 <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
@@ -402,7 +418,7 @@ export function AlertDialog({
                         setCustomMessageEdited(true);
                         setDraft((prev) => (prev ? { ...prev, message: e.target.value } : prev));
                       }}
-                      className="w-full rounded-md border border-[var(--app-border,#2a2e39)] bg-[#111318] px-2.5 py-1.5 text-[12px] text-[#e6e8ee] outline-none focus:border-[var(--app-accent,#2962ff)]"
+                      className="w-full rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-input-bg,#111318)] px-2.5 py-1.5 text-[12px] text-[var(--app-text-strong,#e6e8ee)] outline-none focus:border-[var(--app-accent,#2962ff)]"
                     />
                   </div>
                 )}
@@ -426,7 +442,7 @@ export function AlertDialog({
                 {notificationsExpanded && (
                   <div className="space-y-2 rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#181c27)] p-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[12px] text-[#d1d4dc]">Notify in app</span>
+                      <span className="text-[12px] text-[var(--app-text,#d1d4dc)]">Desktop notification</span>
                       <UiSwitch
                         size="sm"
                         aria-label="Notify in app"
@@ -441,7 +457,7 @@ export function AlertDialog({
                       />
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[12px] text-[#d1d4dc]">Show toast popup</span>
+                      <span className="text-[12px] text-[var(--app-text,#d1d4dc)]">Show toast popup</span>
                       <UiSwitch
                         size="sm"
                         aria-label="Show toast popup"
@@ -458,23 +474,122 @@ export function AlertDialog({
                         }
                       />
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[12px] text-[#d1d4dc]">Play sound</span>
-                      <UiSwitch
-                        size="sm"
-                        aria-label="Play alert sound"
-                        checked={draft.notifications.sound}
-                        onCheckedChange={(checked) =>
-                          setDraft((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  notifications: { ...prev.notifications, sound: checked },
-                                }
-                              : prev,
-                          )
-                        }
-                      />
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[12px] text-[var(--app-text,#d1d4dc)]">Play sound</div>
+                        {soundSummary && (
+                          <div className="truncate text-[10px] text-[var(--app-muted,#868c9b)]">
+                            {soundSummary}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {onOpenSoundSettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenChange(false);
+                              onOpenSoundSettings();
+                            }}
+                            className="text-[10px] font-medium text-[#2962ff] hover:underline"
+                          >
+                            Setup
+                          </button>
+                        )}
+                        <UiSwitch
+                          size="sm"
+                          aria-label="Play alert sound"
+                          checked={draft.notifications.sound}
+                          onCheckedChange={(checked) =>
+                            setDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    notifications: { ...prev.notifications, sound: checked },
+                                  }
+                                : prev,
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--app-border,#2a2e39)] pt-2">
+                      <div className="min-w-0">
+                        <div className="text-[12px] text-[var(--app-text-strong,#e6e8ee)]">Push to phone</div>
+                        <div className="truncate text-[10px] text-[var(--app-muted,#868c9b)]">
+                          {phoneConfigured && phoneDestination
+                            ? `Via ${phoneDestination}`
+                            : "Configure phone push in Alerts → Phone"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {onOpenPhoneSettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenChange(false);
+                              onOpenPhoneSettings();
+                            }}
+                            className="text-[10px] font-medium text-[#2962ff] hover:underline"
+                          >
+                            Setup
+                          </button>
+                        )}
+                        <UiSwitch
+                          size="sm"
+                          aria-label="Send phone push on alert cross"
+                          checked={draft.notifications.phone}
+                          onCheckedChange={(checked) =>
+                            setDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    notifications: { ...prev.notifications, phone: checked },
+                                  }
+                                : prev,
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--app-border,#2a2e39)] pt-2">
+                      <div className="min-w-0">
+                        <div className="text-[12px] text-[var(--app-text-strong,#e6e8ee)]">Send email on cross</div>
+                        <div className="truncate text-[10px] text-[var(--app-muted,#868c9b)]">
+                          {emailConfigured && emailRecipient
+                            ? `To: ${emailRecipient}`
+                            : "Configure destination email in Alerts → Email"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {onOpenEmailSettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenChange(false);
+                              onOpenEmailSettings();
+                            }}
+                            className="text-[10px] font-medium text-[#2962ff] hover:underline"
+                          >
+                            Setup
+                          </button>
+                        )}
+                        <UiSwitch
+                          size="sm"
+                          aria-label="Send email on alert cross"
+                          checked={draft.notifications.email}
+                          onCheckedChange={(checked) =>
+                            setDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    notifications: { ...prev.notifications, email: checked },
+                                  }
+                                : prev,
+                            )
+                          }
+                        />
+                      </div>
                     </div>
                     <UiInput
                       aria-label="Webhook URL"

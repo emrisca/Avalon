@@ -1,12 +1,18 @@
 import { expect, it } from "vitest";
 import {
   computePositionStatLines,
+  computeTradingViewPositionSummary,
   DEFAULT_POSITION_SETTINGS,
   estimatePositionQuantity,
   positionDecimalE9,
   positionDistances,
   resolvePositionStatsFields,
 } from "./position-settings";
+import {
+  createDefaultPositionAnchors,
+  DEFAULT_POSITION_SPAN_BARS,
+  DEFAULT_POSITION_STOP_VISIBLE_PCT,
+} from "./drawing-engine";
 
 it("sizes linear positions using the lower of the risk and buying-power limits", () => {
   const amount = positionDecimalE9;
@@ -83,4 +89,92 @@ it("resolves legacy and multi-select stats fields and formats fixed-point positi
   expect(metrics.tp).toEqual(["+200.00", "+20.00%", "+200t", "+$2000.00", "Acct $12000.00"]);
   expect(metrics.center).toEqual(["P&L +$500.00", "Qty 10.0", "R:R 2.00"]);
   expect(metrics.sl).toEqual(["-100.00", "-10.00%", "-100t", "-$1000.00", "Acct $9000.00"]);
+});
+
+it("computes TradingView Long/Short position summaries and click-to-place default anchors", () => {
+  const longSummary = computeTradingViewPositionSummary({
+    isShort: false,
+    entryTick: 1000n,
+    targetTicks: 250n,
+    stopTicks: 100n,
+    tickSizeE9: 1_000_000_000n,
+    digits: 2,
+  });
+  expect(longSummary.entryPrice).toBe("1000.00");
+  expect(longSummary.targetPrice).toBe("1250.00");
+  expect(longSummary.stopPrice).toBe("900.00");
+  expect(longSummary.riskRewardRatio).toBe("2.50");
+  expect(longSummary.targetBadge).toBe("Target: 1250.00 (+250.00 / +25.00%)");
+  expect(longSummary.entryBadge).toBe("Long · Entry: 1000.00 · R:R 2.50");
+  expect(longSummary.stopBadge).toBe("Stop: 900.00 (-100.00 / -10.00%)");
+
+  const shortSummary = computeTradingViewPositionSummary({
+    isShort: true,
+    entryTick: 1000n,
+    targetTicks: 200n,
+    stopTicks: 100n,
+    tickSizeE9: 1_000_000_000n,
+    digits: 2,
+  });
+  expect(shortSummary.targetPrice).toBe("800.00");
+  expect(shortSummary.stopPrice).toBe("1100.00");
+  expect(shortSummary.entryBadge).toBe("Short · Entry: 1000.00 · R:R 2.00");
+
+  const longPlacement = createDefaultPositionAnchors(
+    "long_position",
+    { timeSec: 1_700_000_000, priceTick: 10_000n },
+    60,
+    2,
+  );
+  expect(longPlacement.anchors[1].priceTick).toBeGreaterThan(longPlacement.anchors[0].priceTick);
+  expect(longPlacement.rrRatio).toBe(2);
+
+  const shortPlacement = createDefaultPositionAnchors(
+    "short_position",
+    { timeSec: 1_700_000_000, priceTick: 10_000n },
+    60,
+    2,
+  );
+  expect(shortPlacement.anchors[1].priceTick).toBeLessThan(shortPlacement.anchors[0].priceTick);
+  expect(shortPlacement.rrRatio).toBe(2);
+});
+
+it("uses compact TradingView-like default width and visible-range-proportional height for Long/Short positions", () => {
+  // Horizontal width: compact 12-16 bars (default 14 bars) in the active timeframe
+  expect(DEFAULT_POSITION_SPAN_BARS).toBeGreaterThanOrEqual(12);
+  expect(DEFAULT_POSITION_SPAN_BARS).toBeLessThanOrEqual(16);
+
+  const entry = { timeSec: 1_700_000_000, priceTick: 95_000_00n }; // e.g. BTC $95,000.00 in $0.01 ticks
+  const visiblePriceSpanTicks = 20_000n; // $200.00 visible chart range on a 5m chart
+
+  const long5m = createDefaultPositionAnchors("long_position", entry, 300, 2, {
+    visiblePriceSpanTicks,
+  });
+  expect(long5m.anchors[1].timeSec - long5m.anchors[0].timeSec).toBe(
+    DEFAULT_POSITION_SPAN_BARS * 300,
+  );
+  // Stop ~6% of visible price span (1,200 ticks = $12), Target ~12% (2,400 ticks = $24) -> 2:1 R:R
+  const expectedStop = (visiblePriceSpanTicks * BigInt(DEFAULT_POSITION_STOP_VISIBLE_PCT)) / 100n;
+  expect(long5m.stopTicks).toBe(expectedStop);
+  expect(long5m.anchors[1].priceTick - entry.priceTick).toBe(expectedStop * 2n);
+  expect(long5m.rrRatio).toBe(2);
+  // Total box height is 18% of visible price span (compact, fits comfortably on screen)
+  const totalBoxTicks = long5m.stopTicks + (long5m.anchors[1].priceTick - entry.priceTick);
+  expect(Number(totalBoxTicks) / Number(visiblePriceSpanTicks)).toBeCloseTo(0.18, 2);
+
+  const short1h = createDefaultPositionAnchors("short_position", entry, 3600, 2, {
+    visiblePriceSpanTicks,
+  });
+  expect(short1h.anchors[1].timeSec - short1h.anchors[0].timeSec).toBe(
+    DEFAULT_POSITION_SPAN_BARS * 3600,
+  );
+  expect(short1h.stopTicks).toBe(expectedStop);
+  expect(entry.priceTick - short1h.anchors[1].priceTick).toBe(expectedStop * 2n);
+
+  // Fallback without visiblePriceSpanTicks stays compact (~0.25% stop, ~0.50% target)
+  const fallback = createDefaultPositionAnchors("long_position", entry, 60, 2);
+  expect(fallback.stopTicks).toBe((entry.priceTick * 25n) / 10_000n);
+  expect(fallback.anchors[1].timeSec - fallback.anchors[0].timeSec).toBe(
+    DEFAULT_POSITION_SPAN_BARS * 60,
+  );
 });

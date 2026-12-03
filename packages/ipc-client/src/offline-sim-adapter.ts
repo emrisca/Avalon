@@ -20,6 +20,12 @@ import {
   type VolumeProfileBin,
 } from "./decoder.js";
 import {
+  VEST_WS_URL,
+  buildVestSubscribePayload,
+  mapSymbolToVestSymbol,
+  vestSymbolMatches,
+} from "./vest-client.js";
+import {
   LIVE_MARKET_DATA_SYMBOLS,
   type BootConfig,
   type MarketDataSourceId,
@@ -98,6 +104,7 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
   private currentPriceE9 = SYMBOL_BASE_PRICE_E9["BTC/USD"];
   private tickSizeE9 = SYMBOL_TICK_E9["BTC/USD"];
   private currentBarStartSec = Math.floor(Date.now() / 60_000) * 60;
+  private barInitialized = false;
   private barOpenE9 = SYMBOL_BASE_PRICE_E9["BTC/USD"];
   private barHighE9 = SYMBOL_BASE_PRICE_E9["BTC/USD"];
   private barLowE9 = SYMBOL_BASE_PRICE_E9["BTC/USD"];
@@ -159,6 +166,7 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
     this.barVolE9 = 0n;
     this.barBuyVolE9 = 0n;
     this.barSellVolE9 = 0n;
+    this.barInitialized = false;
   }
 
   public getCurrentPriceE9(): bigint {
@@ -378,7 +386,10 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
       return this.snapshotMarketDataStatus();
     }
 
-    if (!(LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(nextSymbol)) {
+    if (
+      nextSource !== "vest_ws" &&
+      !(LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(nextSymbol)
+    ) {
       throw new Error(
         `Unsupported live symbol '${nextSymbol}'. Supported live symbols: ${LIVE_MARKET_DATA_SYMBOLS.join(", ")}`,
       );
@@ -399,7 +410,9 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
     const url =
       nextSource === "kraken_ws_v2"
         ? "wss://ws.kraken.com/v2"
-        : "wss://advanced-trade-ws.coinbase.com";
+        : nextSource === "vest_ws"
+          ? VEST_WS_URL
+          : "wss://advanced-trade-ws.coinbase.com";
 
     try {
       const ws = new WebSocket(url);
@@ -422,6 +435,8 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
               params: { channel: "book", symbol: [nextSymbol], depth: 25, snapshot: true },
             }),
           );
+        } else if (nextSource === "vest_ws") {
+          ws.send(buildVestSubscribePayload(nextSymbol, 1));
         } else {
           const productId = COINBASE_PRODUCT_MAP[nextSymbol] ?? "BTC-USD";
           ws.send(
@@ -457,6 +472,8 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
           const msg = JSON.parse(String(event.data)) as Record<string, unknown>;
           if (nextSource === "kraken_ws_v2") {
             this.handleKrakenMessage(msg);
+          } else if (nextSource === "vest_ws") {
+            this.handleVestMessage(msg);
           } else {
             this.handleCoinbaseMessage(msg);
           }
@@ -497,11 +514,12 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
     if (trades.length === 0) return;
     this.currentPriceE9 = latestPriceE9;
     this.liveTradesReceived += trades.length;
-    if (barSec > this.currentBarStartSec || this.barVolE9 === 0n) {
+    if (!this.barInitialized || barSec > this.currentBarStartSec) {
+      this.barInitialized = true;
       this.currentBarStartSec = barSec;
-      this.barOpenE9 = latestPriceE9;
-      this.barHighE9 = latestPriceE9;
-      this.barLowE9 = latestPriceE9;
+      this.barOpenE9 = trades[0].priceE9;
+      this.barHighE9 = trades[0].priceE9;
+      this.barLowE9 = trades[0].priceE9;
       this.barVolE9 = 0n;
       this.barBuyVolE9 = 0n;
       this.barSellVolE9 = 0n;
@@ -512,7 +530,7 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
       this.barVolE9 += tr.qtyE9;
       const side = tr.flags & 0x03;
       if (side === 1) this.barBuyVolE9 += tr.qtyE9;
-      else this.barSellVolE9 += tr.qtyE9;
+      else if (side === 2) this.barSellVolE9 += tr.qtyE9;
     }
 
     const nowNs = BigInt(Date.now()) * 1_000_000n;
@@ -532,6 +550,124 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
       encodeLiveTradeBatch(streamId, nowNs, trades),
       encodeLiveBarUpdateBatch(streamId, nowNs, [bar]),
     ]);
+  }
+
+  private handleVestMessage(msg: Record<string, unknown>): void {
+    const channel = String(msg.channel ?? msg.stream ?? "");
+    const data = msg.data;
+    if (!data) return;
+    const wire = mapSymbolToVestSymbol(this.marketSymbol);
+    if (channel.includes("@")) {
+      const [chanSym] = channel.split("@");
+      if (!vestSymbolMatches(wire, chanSym)) return;
+    }
+    if (channel.endsWith("@trades") || channel === "trades") {
+      const items = Array.isArray(data) ? data : [data];
+      const trades: LiveTradeRecord[] = [];
+      let latestPrice = this.currentPriceE9;
+      let latestBarSec = Math.floor(Date.now() / 60_000) * 60;
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue;
+        const t = item as Record<string, unknown>;
+        const rawPrice = t.price ?? t.p;
+        if (rawPrice === undefined) continue;
+        const priceE9 = parseDecimalToE9(rawPrice as string | number);
+        if (priceE9 <= 0n) continue;
+        const qtyE9 = parseDecimalToE9((t.qty ?? t.q ?? t.size ?? "0") as string | number);
+        const tsMs = Number(t.time ?? t.T ?? Date.now());
+        const validMs = Number.isFinite(tsMs) && tsMs > 0 ? tsMs : Date.now();
+        latestBarSec = Math.floor(validMs / 60_000) * 60;
+        latestPrice = priceE9;
+        const isBuyerMaker = Boolean(t.isBuyerMaker ?? t.m ?? false);
+        this.seq += 1n;
+        trades.push({
+          seq: this.seq,
+          tsNs: BigInt(Math.round(validMs)) * 1_000_000n,
+          priceE9,
+          qtyE9,
+          flags: packTradeFlags(isBuyerMaker ? 2 : 1, ProvenanceTier.ExactTickAggr, 0, false),
+        });
+      }
+      if (trades.length > 0) {
+        this.pushLiveTradesAndBar(trades, latestPrice, latestBarSec);
+      }
+      return;
+    }
+    if (channel.endsWith("@depth") || channel === "depth") {
+      const obj = data as Record<string, unknown>;
+      const parseLevels = (raw: unknown, sideActionFlags: number): LiveL2BookLevel[] => {
+        if (!Array.isArray(raw)) return [];
+        const out: LiveL2BookLevel[] = [];
+        for (const lv of raw) {
+          if (Array.isArray(lv) && lv.length >= 2) {
+            const pE9 = parseDecimalToE9(lv[0] as string | number);
+            const qE9 = parseDecimalToE9(lv[1] as string | number);
+            if (pE9 > 0n && qE9 > 0n) {
+              out.push({ priceE9: pE9, qtyE9: qE9, sideActionFlags, orderCount: 1 });
+            }
+          }
+        }
+        return out;
+      };
+      const bids = parseLevels(obj.bids, 0).sort((a, b) => (b.priceE9 > a.priceE9 ? 1 : -1)).slice(0, 25);
+      const asks = parseLevels(obj.asks, 1).sort((a, b) => (a.priceE9 > b.priceE9 ? 1 : -1)).slice(0, 25);
+      const levels = [...bids, ...asks];
+      if (levels.length > 0) {
+        this.bookSeq += 1n;
+        const nowNs = BigInt(Date.now()) * 1_000_000n;
+        this.emitToAllStreams((streamId) => [
+          encodeLiveL2BookBatch(
+            streamId,
+            nowNs,
+            {
+              bookSeq: this.bookSeq,
+              levelCount: levels.length,
+              bookState: BookState.Live,
+              isSnapshot: true,
+              provenanceTier: ProvenanceTier.ExactTickAggr,
+              provenanceModifiers: 0,
+            },
+            levels,
+          ),
+        ]);
+      }
+      return;
+    }
+    if (channel === "tickers") {
+      const rawObj = data as Record<string, unknown>;
+      const items = Array.isArray(data)
+        ? data
+        : Array.isArray(rawObj.tickers)
+          ? rawObj.tickers
+          : Array.isArray(rawObj.data)
+            ? rawObj.data
+            : [data];
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue;
+        const t = item as Record<string, unknown>;
+        if (!vestSymbolMatches(wire, String(t.symbol ?? t.s ?? ""))) continue;
+        const rawPrice = t.lastPrice ?? t.markPrice ?? t.indexPrice ?? t.p ?? t.c;
+        if (rawPrice === undefined) continue;
+        const priceE9 = parseDecimalToE9(rawPrice as string | number);
+        if (priceE9 <= 0n) continue;
+        const rawMs = Number(t.time ?? t.timestamp ?? t.T ?? 0);
+        const nowMs = Number.isFinite(rawMs) && rawMs > 0 ? rawMs : Date.now();
+        this.seq += 1n;
+        this.pushLiveTradesAndBar(
+          [
+            {
+              seq: this.seq,
+              tsNs: BigInt(Math.round(nowMs)) * 1_000_000n,
+              priceE9,
+              qtyE9: 0n,
+              flags: packTradeFlags(0, ProvenanceTier.EstimatedL1Quote, 0, false),
+            },
+          ],
+          priceE9,
+          Math.floor(nowMs / 60_000) * 60,
+        );
+      }
+    }
   }
 
   private handleKrakenMessage(msg: Record<string, unknown>): void {

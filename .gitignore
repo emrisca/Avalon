@@ -44,3 +44,8 @@ data-dumps/
 # Local private planning prompts (never push publicly)
 Allegedly Prompt.md
 MotiveView Prompt.md
+
+# Local desktop runtime & alert configs (never commit credentials or window state)
+window_state.json
+alert_email_config.json
+alert_phone_config.json

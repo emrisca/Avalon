@@ -39,7 +39,7 @@ import { type MarketProviderConfigMap, type MarketProviderId } from "./market-pr
 
 export type CandleVisualStyle = "monochrome" | "classic";
 export type WorkspaceLayoutMode = "focus" | "dockview";
-export type MarketDataFeedId = "paper_sim" | "kraken_ws_v2" | "coinbase_ws";
+export type MarketDataFeedId = "paper_sim" | "vest_ws" | "kraken_ws_v2" | "coinbase_ws";
 
 export interface ChartTabItem {
   id: string;
@@ -257,6 +257,7 @@ function loadStoredStringArray(key: string, fallback: readonly string[]): string
 
 const FEED_OPTIONS: ReadonlyArray<{ id: MarketDataFeedId; label: string; desc: string }> = [
   { id: "paper_sim", label: "Sim", desc: "Offline deterministic simulator" },
+  { id: "vest_ws", label: "Vest Markets", desc: "Public live Vest Markets WS + REST (tickers, trades, depth, klines)" },
   { id: "kraken_ws_v2", label: "Kraken Live", desc: "Public real-time Spot WS v2 (BTC/ETH/SOL)" },
   { id: "coinbase_ws", label: "Coinbase Live", desc: "Public real-time Adv Trade WS (BTC/ETH/SOL)" },
 ];

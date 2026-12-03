@@ -30,6 +30,8 @@ export interface AlertNotifications {
   app: boolean;
   toasts: boolean;
   sound: boolean;
+  phone: boolean;
+  email: boolean;
   webhookUrl: string;
 }
 
@@ -59,7 +61,13 @@ export interface AlertLogEntry {
   name: string;
   message: string;
   price: number;
+  targetPrice?: number | null;
+  conditionLabel?: string;
   triggeredAt: number;
+  emailStatus?: "sent" | "failed" | "skipped";
+  emailNote?: string;
+  phoneStatus?: "sent" | "failed" | "skipped";
+  phoneNote?: string;
 }
 
 export const ALERT_OPERATOR_LABELS: Record<AlertConditionOperator, string> = {
@@ -83,6 +91,8 @@ export const DEFAULT_ALERT_NOTIFICATIONS: AlertNotifications = {
   app: true,
   toasts: true,
   sound: true,
+  phone: true,
+  email: true,
   webhookUrl: "",
 };
 
@@ -121,6 +131,8 @@ export function formatNotificationSummary(n: AlertNotifications): string {
   if (n.app) parts.push("App");
   if (n.toasts) parts.push("Toasts");
   if (n.sound) parts.push("Sound");
+  if (n.phone) parts.push("Phone");
+  if (n.email) parts.push("Email");
   if (n.webhookUrl.trim()) parts.push("Webhook");
   return parts.length > 0 ? parts.join(", ") : "None";
 }
@@ -271,6 +283,7 @@ export function evaluateAlertsOnPrice(params: {
     if (!matched) return al;
 
     changed = true;
+    const firstCond = al.conditions[0];
     const entry: AlertLogEntry = {
       id: `alog-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
       alertId: al.id,
@@ -279,6 +292,8 @@ export function evaluateAlertsOnPrice(params: {
       name: al.name,
       message: al.message || formatAlertConditionSummary(al.symbol, al.conditions),
       price: nextPrice,
+      targetPrice: firstCond?.valueType === "value" ? firstCond.value : null,
+      conditionLabel: firstCond ? ALERT_OPERATOR_LABELS[firstCond.operator] : "Crossing",
       triggeredAt: nowMs,
     };
     triggered.push(entry);
@@ -303,13 +318,21 @@ export function loadStoredAlerts(): ChartAlert[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is ChartAlert =>
-        Boolean(item) &&
-        typeof item.id === "string" &&
-        typeof item.symbol === "string" &&
-        Array.isArray(item.conditions),
-    );
+    return parsed
+      .filter(
+        (item): item is ChartAlert =>
+          Boolean(item) &&
+          typeof item.id === "string" &&
+          typeof item.symbol === "string" &&
+          Array.isArray(item.conditions),
+      )
+      .map((item) => ({
+        ...item,
+        notifications: {
+          ...DEFAULT_ALERT_NOTIFICATIONS,
+          ...(item.notifications ?? {}),
+        },
+      }));
   } catch {
     return [];
   }
@@ -343,6 +366,23 @@ export function saveStoredAlertLogs(logs: readonly AlertLogEntry[]): void {
     window.localStorage.setItem(ALERT_LOGS_STORAGE_KEY, JSON.stringify(logs.slice(0, 200)));
   } catch {
     // ignore storage errors
+  }
+}
+
+export function fireDesktopAlertNotification(title: string, body: string): void {
+  try {
+    if (typeof window === "undefined" || typeof Notification === "undefined") return;
+    if (Notification.permission === "granted") {
+      new Notification(title, { body });
+    } else if (Notification.permission === "default" && typeof Notification.requestPermission === "function") {
+      void Notification.requestPermission().then((perm) => {
+        if (perm === "granted") {
+          new Notification(title, { body });
+        }
+      });
+    }
+  } catch {
+    // ignore notification restrictions in headless/sandboxed environments
   }
 }
 

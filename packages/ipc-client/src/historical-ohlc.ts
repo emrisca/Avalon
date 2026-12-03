@@ -1,4 +1,5 @@
 import type { MarketDataSourceId } from "./transport.js";
+import { fetchVestKlines, VEST_DEFAULT_INITIAL_LIMIT } from "./vest-client.js";
 
 export interface HistoricalOhlcBar {
   /** Bar open timestamp in Unix seconds (UTC). */
@@ -340,6 +341,20 @@ export async function fetchHistoricalOhlc(
   }
 
   const tfSec = timeframeToSeconds(timeframe);
+
+  if (source === "vest_ws") {
+    const effectiveLimit =
+      params.limit !== undefined ? params.limit : endTimeSec ? 0 : VEST_DEFAULT_INITIAL_LIMIT;
+    const raw = await fetchVestKlines({
+      symbol,
+      timeframe,
+      limit: effectiveLimit,
+      endTimeSec,
+      signal,
+      fetchImpl: params.fetchImpl,
+    });
+    return finalizeSortedBars(raw, effectiveLimit);
+  }
 
   if (source === "kraken_ws_v2") {
     const pair = mapSymbolToKrakenRestPair(symbol);

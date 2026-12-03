@@ -294,7 +294,7 @@ impl AllegedlyRuntime {
     ) -> Result<MarketDataStatusDto, String> {
         let parsed_source = FeedSource::parse_str(source).ok_or_else(|| {
             format!(
-                "unknown market data source '{source}': expected 'paper_sim', 'kraken_ws_v2', or 'coinbase_ws'"
+                "unknown market data source '{source}': expected 'paper_sim', 'kraken_ws_v2', 'coinbase_ws', or 'vest_ws'"
             )
         })?;
 
@@ -322,31 +322,55 @@ impl AllegedlyRuntime {
                 self.live_last_error = None;
                 Ok(self.get_market_data_status())
             }
-            FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade => {
-                let Some((canonical, _wire)) = parsed_source.resolve_live_symbol(symbol) else {
-                    return Err(format!(
-                        "Symbol '{}' is not supported on live venue '{}'. Live-supported symbols: {}. Paper Sim symbols: {}.",
-                        symbol,
-                        parsed_source.as_str(),
-                        live_list,
-                        paper_list.join(", ")
-                    ));
+            FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade | FeedSource::VestMarkets => {
+                let (canonical_owned, meta_opt) = if parsed_source == FeedSource::VestMarkets {
+                    if let Some((canonical, _)) = parsed_source.resolve_live_symbol(symbol) {
+                        (canonical.to_string(), symbol_meta_by_name(canonical))
+                    } else {
+                        let trimmed = symbol.trim().to_ascii_uppercase();
+                        if trimmed.is_empty() {
+                            return Err("Symbol cannot be empty for live venue 'vest_ws'.".to_string());
+                        }
+                        (trimmed, symbol_meta_by_name(symbol))
+                    }
+                } else {
+                    let Some((canonical, _wire)) = parsed_source.resolve_live_symbol(symbol) else {
+                        return Err(format!(
+                            "Symbol '{}' is not supported on live venue '{}'. Live-supported symbols: {}. Paper Sim symbols: {}.",
+                            symbol,
+                            parsed_source.as_str(),
+                            live_list,
+                            paper_list.join(", ")
+                        ));
+                    };
+                    (canonical.to_string(), symbol_meta_by_name(canonical))
                 };
 
-                let meta = symbol_meta_by_name(canonical).ok_or_else(|| {
-                    format!("missing metadata for canonical symbol '{canonical}'")
-                })?;
+                let instrument_id = meta_opt.map(|m| m.id).unwrap_or(InstrumentId(100));
 
                 // Stop prior live worker BEFORE starting the new connection
                 if let Some(mut handle) = self.live_feed.take() {
                     handle.stop();
                 }
 
-                let mut cfg = LiveFeedConfig::new(parsed_source, canonical, meta.id);
+                let mut cfg = LiveFeedConfig::new(parsed_source, canonical_owned.clone(), instrument_id);
                 cfg.ws_url_override = ws_url_override;
                 let handle = LiveFeedHandle::start(cfg)?;
 
-                self.reset_active_stream_state(meta);
+                if let Some(meta) = meta_opt {
+                    self.reset_active_stream_state(meta);
+                } else {
+                    self.active_symbol = canonical_owned;
+                    self.active_instrument_id = instrument_id;
+                    self.active_tick_size_e9 = 10_000_000;
+                    self.footprint = FootprintSlabArena::new(60_000_000_000, self.active_tick_size_e9, Bps(30_000));
+                    self.tpo = TpoProfile::default();
+                    self.vrvp_bins.clear();
+                    self.latest_l2 = None;
+                    self.batcher = FrameBatcher::new(1);
+                    self.frame_seq = 0;
+                    self.last_emitted_dropped = 0;
+                }
                 self.feed_source = parsed_source;
                 self.book_state = BookState::Rebuilding;
                 self.config.offline_mode = false;
@@ -398,7 +422,7 @@ impl AllegedlyRuntime {
                 last_error: self.live_last_error.clone(),
                 supported_symbols: SYMBOLS.iter().map(|m| m.symbol.to_string()).collect(),
             },
-            FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade => {
+            FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade | FeedSource::VestMarkets => {
                 let supported_symbols = LIVE_CRYPTO_CANONICAL_SYMBOLS
                     .iter()
                     .map(|s| (*s).to_string())
@@ -449,7 +473,7 @@ impl AllegedlyRuntime {
                     FeedSource::PaperSim => {
                         self.reset_active_stream_state(meta);
                     }
-                    FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade => {
+                    FeedSource::KrakenWsV2 | FeedSource::CoinbaseAdvTrade | FeedSource::VestMarkets => {
                         let src_str = self.feed_source.as_str();
                         if let Err(err) = self.set_market_data_source(src_str, meta.symbol) {
                             // Zero silent fallback to synthetic data: stop live feed & surface explicit error.
@@ -695,8 +719,7 @@ impl AllegedlyRuntime {
                     {
                         let mid = ((i128::from(*best_bid) + i128::from(*best_ask)) / 2) as i64;
                         self.mark_prices_e9
-                            .entry(self.active_instrument_id.0)
-                            .or_insert(mid);
+                            .insert(self.active_instrument_id.0, mid);
                     }
                     self.latest_l2 = Some(snap);
                     l2_dirty = true;

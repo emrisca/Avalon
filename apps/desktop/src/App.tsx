@@ -11,6 +11,9 @@ import {
   FrameType,
   ProvenanceTier,
   LIVE_MARKET_DATA_SYMBOLS,
+  fetchVestTickerLatest,
+  isVestSymbolSupported,
+  mapVestSymbolToCanonical,
   type BootConfig,
   type BuiltinStudyKind,
   type MarketDataSourceId,
@@ -73,16 +76,44 @@ import { ReplayBar } from "./components/replay-bar";
 import {
   createDefaultAlertDraft,
   evaluateAlertsOnPrice,
+  fireDesktopAlertNotification,
+  formatAlertPrice,
   loadStoredAlertLogs,
   loadStoredAlerts,
-  playAlertChime,
   saveStoredAlertLogs,
   saveStoredAlerts,
   type AlertLogEntry,
   type ChartAlert,
 } from "./alerts/alert-engine";
+import {
+  ALERT_SOUND_PRESET_LABELS,
+  loadAlertSoundSettings,
+  playAlertSound,
+  saveAlertSoundSettings,
+  type AlertSoundSettings,
+} from "./alerts/alert-sound";
+import {
+  buildAlertEmailPayload,
+  DEFAULT_ALERT_EMAIL_CONFIG,
+  dispatchAlertEmailNotification,
+  isAlertEmailConfigured,
+  loadAlertEmailConfig,
+  saveAlertEmailConfig,
+  type AlertEmailConfig,
+} from "./alerts/email-alert";
+import {
+  buildAlertPhonePayload,
+  DEFAULT_ALERT_PHONE_CONFIG,
+  dispatchAlertPhoneNotification,
+  getPhoneDestinationLabel,
+  isAlertPhoneConfigured,
+  loadAlertPhoneConfig,
+  saveAlertPhoneConfig,
+  type AlertPhoneConfig,
+} from "./alerts/phone-alert";
 import { AlertDialog } from "./components/alert-dialog";
-import { AlertsPanel } from "./components/alerts-panel";
+import { AlertsPanel, type AlertsPanelSubTab } from "./components/alerts-panel";
+import { AlertToastStack, type AlertToastItem } from "./components/alert-toast-stack";
 import {
   ObjectTreePanel,
   type DataWindowSnapshot,
@@ -376,6 +407,40 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [activeTabId, setActiveTabId] = useState<string>("tab-1");
   const [alerts, setAlerts] = useState<ChartAlert[]>(() => loadStoredAlerts());
   const [alertLogs, setAlertLogs] = useState<AlertLogEntry[]>(() => loadStoredAlertLogs());
+  const [emailConfig, setEmailConfig] = useState<AlertEmailConfig>(DEFAULT_ALERT_EMAIL_CONFIG);
+  const emailConfigRef = useRef<AlertEmailConfig>(emailConfig);
+  emailConfigRef.current = emailConfig;
+  const [phoneConfig, setPhoneConfig] = useState<AlertPhoneConfig>(DEFAULT_ALERT_PHONE_CONFIG);
+  const phoneConfigRef = useRef<AlertPhoneConfig>(phoneConfig);
+  phoneConfigRef.current = phoneConfig;
+  const [soundSettings, setSoundSettings] = useState<AlertSoundSettings>(() =>
+    loadAlertSoundSettings(),
+  );
+  const soundSettingsRef = useRef<AlertSoundSettings>(soundSettings);
+  soundSettingsRef.current = soundSettings;
+  const [alertToasts, setAlertToasts] = useState<AlertToastItem[]>([]);
+  const [alertsSubTab, setAlertsSubTab] = useState<AlertsPanelSubTab>("alerts");
+
+  const pushAlertToast = useCallback((toast: AlertToastItem) => {
+    setAlertToasts((prev) => [toast, ...prev].slice(0, 6));
+  }, []);
+
+  const dismissAlertToast = useCallback((toastId: string) => {
+    setAlertToasts((prev) => prev.filter((item) => item.id !== toastId));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void loadAlertEmailConfig().then((loaded) => {
+      if (active) setEmailConfig(loaded);
+    });
+    void loadAlertPhoneConfig().then((loaded) => {
+      if (active) setPhoneConfig(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [alertDialogState, setAlertDialogState] = useState<{
     open: boolean;
     mode: "create" | "edit";
@@ -761,7 +826,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
   const applyMarketDataSource = useCallback(
     (nextSource: MarketDataFeedId, targetSymbol: string) => {
-      const liveSupported = (LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(targetSymbol);
+      const liveSupported =
+        nextSource === "vest_ws"
+          ? isVestSymbolSupported(targetSymbol)
+          : (LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(targetSymbol);
       const resolvedSymbol =
         nextSource !== "paper_sim" && !liveSupported ? LIVE_MARKET_DATA_SYMBOLS[0] : targetSymbol;
 
@@ -813,7 +881,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         prev.map((t) => (t.id === activeTabId ? { ...t, symbol: nextSymbol } : t)),
       );
       if (dataSource !== "paper_sim") {
-        const liveSupported = (LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(nextSymbol);
+        const liveSupported =
+          dataSource === "vest_ws"
+            ? isVestSymbolSupported(nextSymbol)
+            : (LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(nextSymbol);
         applyMarketDataSource(liveSupported ? dataSource : "paper_sim", nextSymbol);
       }
       void transport
@@ -897,15 +968,59 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     }
   }, [drawingGroups]);
 
+  const pendingLivePricesRef = useRef<
+    Map<string, { last: number; change: number; changePct: number }>
+  >(new Map());
+  const livePriceFlushRafRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (livePriceFlushRafRef.current !== 0) {
+        cancelAnimationFrame(livePriceFlushRafRef.current);
+        livePriceFlushRafRef.current = 0;
+      }
+    };
+  }, []);
+
+  const scheduleLivePricesFlush = useCallback(() => {
+    if (livePriceFlushRafRef.current !== 0) return;
+    livePriceFlushRafRef.current = requestAnimationFrame(() => {
+      livePriceFlushRafRef.current = 0;
+      const pending = pendingLivePricesRef.current;
+      if (pending.size === 0) return;
+      const entries = Array.from(pending.entries());
+      pending.clear();
+      setLivePrices((prev) => {
+        let changed = false;
+        let next: Record<string, { last: number; change: number; changePct: number }> | null = null;
+        for (const [sym, sample] of entries) {
+          const cur = prev[sym];
+          if (
+            cur &&
+            cur.last === sample.last &&
+            cur.change === sample.change &&
+            cur.changePct === sample.changePct
+          ) {
+            continue;
+          }
+          if (!next) next = { ...prev };
+          next[sym] = sample;
+          changed = true;
+        }
+        return changed && next ? next : prev;
+      });
+    });
+  }, []);
+
   const handleLivePriceSample = useCallback((sym: string, last: number, previousClose?: number | null) => {
     const meta = getSymbolMeta(sym);
     const openRef = previousClose === undefined ? Math.max(0.01, meta.basePrice - meta.seedChange) : (previousClose ?? NaN);
     const change = last - openRef;
     const changePct = (change / openRef) * 100;
-    setLivePrices((prev) => ({
-      ...prev,
-      [sym]: { last, change, changePct },
-    }));
+    // Coalesce Watchlist/UI price state commits per animation frame to avoid full React tree
+    // re-renders on every tick, while still evaluating price alerts synchronously below (0ms delay).
+    pendingLivePricesRef.current.set(sym, { last, change, changePct });
+    scheduleLivePricesFlush();
 
     const prevPrice = prevPriceBySymbolRef.current.get(sym) ?? null;
     prevPriceBySymbolRef.current.set(sym, last);
@@ -921,25 +1036,121 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         nowMs,
       });
       if (result.changed) {
+        alertsRef.current = result.alerts;
         setAlerts(result.alerts);
       }
       if (result.triggered.length > 0) {
         setAlertLogs((prev) => [...result.triggered, ...prev].slice(0, 100));
-        const firstLog = result.triggered[0];
-        const firstAlert = result.alerts.find((al) => al.id === firstLog.alertId);
-        if (firstAlert) {
-          if (firstAlert.notifications.toasts) {
-            chartHistoryActionsRef.current?.showToast?.(
-              `Alert triggered: ${firstLog.message}`,
+        for (const logItem of result.triggered) {
+          const matchedAlert = result.alerts.find((al) => al.id === logItem.alertId);
+          if (!matchedAlert) continue;
+          const soundPlayed = matchedAlert.notifications.sound
+            ? playAlertSound(soundSettingsRef.current)
+            : false;
+          if (matchedAlert.notifications.toasts) {
+            const targetPriceText =
+              logItem.targetPrice !== null && logItem.targetPrice !== undefined
+                ? formatAlertPrice(logItem.targetPrice, meta.decimals)
+                : formatAlertPrice(logItem.price, meta.decimals);
+            pushAlertToast({
+              id: `toast-${logItem.id}`,
+              symbol: logItem.symbol,
+              conditionLabel: logItem.conditionLabel ?? "Crossing",
+              targetPrice: targetPriceText,
+              triggerPrice: formatAlertPrice(logItem.price, meta.decimals),
+              triggeredAt: logItem.triggeredAt,
+              customMessage: logItem.message,
+              soundPlayed,
+              autoDismissMs: 8000,
+            });
+          }
+          if (matchedAlert.notifications.app) {
+            fireDesktopAlertNotification(
+              `Allegedly Alert: ${logItem.symbol}`,
+              logItem.message,
             );
           }
-          if (firstAlert.notifications.sound) {
-            playAlertChime();
+          const curPhoneCfg = phoneConfigRef.current;
+          if (matchedAlert.notifications.phone && isAlertPhoneConfigured(curPhoneCfg)) {
+            const phonePayload = buildAlertPhonePayload(matchedAlert, logItem, meta.decimals);
+            void dispatchAlertPhoneNotification(curPhoneCfg, phonePayload)
+              .then((res) => {
+                setAlertLogs((prev) =>
+                  prev.map((item) =>
+                    item.id === logItem.id
+                      ? { ...item, phoneStatus: "sent", phoneNote: res.message }
+                      : item,
+                  ),
+                );
+              })
+              .catch((err: unknown) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                setAlertLogs((prev) =>
+                  prev.map((item) =>
+                    item.id === logItem.id
+                      ? { ...item, phoneStatus: "failed", phoneNote: msg }
+                      : item,
+                  ),
+                );
+              });
+          }
+          const curEmailCfg = emailConfigRef.current;
+          if (matchedAlert.notifications.email && isAlertEmailConfigured(curEmailCfg)) {
+            const emailPayload = buildAlertEmailPayload(matchedAlert, logItem, meta.decimals);
+            void dispatchAlertEmailNotification(curEmailCfg, emailPayload)
+              .then((res) => {
+                setAlertLogs((prev) =>
+                  prev.map((item) =>
+                    item.id === logItem.id
+                      ? { ...item, emailStatus: "sent", emailNote: res.message }
+                      : item,
+                  ),
+                );
+              })
+              .catch((err: unknown) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                setAlertLogs((prev) =>
+                  prev.map((item) =>
+                    item.id === logItem.id
+                      ? { ...item, emailStatus: "failed", emailNote: msg }
+                      : item,
+                  ),
+                );
+              });
           }
         }
       }
     }
-  }, []);
+  }, [scheduleLivePricesFlush, pushAlertToast]);
+
+  // Poll Vest Markets public /v2/ticker/latest when Vest Markets feed is active
+  // to keep Watchlist prices live and evaluate cross-symbol alerts continuously.
+  useEffect(() => {
+    if (dataSource !== "vest_ws") return;
+    let cancelled = false;
+    const poll = () => {
+      void fetchVestTickerLatest()
+        .then((tickers) => {
+          if (cancelled) return;
+          for (const t of tickers) {
+            const canonical = mapVestSymbolToCanonical(t.symbol);
+            const px = t.lastPrice || t.markPrice;
+            if (!Number.isFinite(px) || px <= 0) continue;
+            const prevClose = Number.isFinite(t.priceChange) ? px - t.priceChange : undefined;
+            handleLivePriceSample(canonical, px, prevClose);
+          }
+        })
+        .catch(() => {
+          // Non-fatal: WebSocket stream still drives active symbol
+        });
+    };
+    poll();
+    const timer = window.setInterval(poll, 5_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [dataSource, handleLivePriceSample]);
 
   useEffect(() => {
     try {
@@ -1449,18 +1660,38 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         return;
       }
       setActiveProviderId(providerId);
-      handleSymbolChange(nextSym);
+      setSymbol(nextSym);
+      setTabs((prev) =>
+        prev.map((t) => (t.id === activeTabId ? { ...t, symbol: nextSym } : t)),
+      );
+      void transport
+        .invokeJson<unknown, WorkspacePatchResult>("apply_workspace_patch", {
+          observed_rev: stateRev,
+          set_link_symbol: ["A", nextSym],
+        })
+        .then((res) => {
+          setStateRev(res.current_rev);
+        })
+        .catch(() => {});
+
       const meta = getMarketProviderMeta(providerId);
-      if (meta.nativeFeedId && (LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(nextSym)) {
-        handleDataSourceChange(meta.nativeFeedId);
-      } else if (providerId === "paper_sim") {
-        handleDataSourceChange("paper_sim");
-      } else if (!isProviderConfigured(providerId, providerConfigs)) {
+      const isLiveSupportedForFeed =
+        meta.nativeFeedId === "vest_ws"
+          ? isVestSymbolSupported(nextSym)
+          : meta.nativeFeedId === "kraken_ws_v2" || meta.nativeFeedId === "coinbase_ws"
+            ? (LIVE_MARKET_DATA_SYMBOLS as readonly string[]).includes(nextSym)
+            : false;
+
+      if (meta.nativeFeedId && (meta.nativeFeedId === "paper_sim" || isLiveSupportedForFeed)) {
+        applyMarketDataSource(meta.nativeFeedId, nextSym);
+      } else if (providerId === "paper_sim" || !isProviderConfigured(providerId, providerConfigs)) {
         // Stay on offline paper sim until user enters subscription API key
-        handleDataSourceChange("paper_sim");
+        applyMarketDataSource("paper_sim", nextSym);
+      } else {
+        applyMarketDataSource("paper_sim", nextSym);
       }
     },
-    [handleSymbolChange, handleDataSourceChange, providerConfigs, layoutMode, activePane],
+    [applyMarketDataSource, activeTabId, transport, stateRev, providerConfigs, layoutMode, activePane],
   );
 
   const handleToggleWatchlistSymbol = useCallback(
@@ -2090,6 +2321,64 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     activeSymbol={symbol}
                     alerts={alerts}
                     logs={alertLogs}
+                    emailConfig={emailConfig}
+                    phoneConfig={phoneConfig}
+                    soundSettings={soundSettings}
+                    initialSubTab={alertsSubTab}
+                    onSaveEmailConfig={async (nextCfg) => {
+                      await saveAlertEmailConfig(nextCfg);
+                      setEmailConfig(nextCfg);
+                    }}
+                    onSendTestEmail={async (draftCfg) => {
+                      const curPrice = livePrices[symbol]?.last ?? symbolMeta.basePrice;
+                      return await dispatchAlertEmailNotification(draftCfg, {
+                        symbol,
+                        condition: "Crossing",
+                        target_price: curPrice.toFixed(symbolMeta.decimals),
+                        trigger_price: curPrice.toFixed(symbolMeta.decimals),
+                        timestamp_iso: new Date().toISOString(),
+                        custom_message: "Test alert email from Allegedly settings.",
+                        is_test: true,
+                      });
+                    }}
+                    onSavePhoneConfig={async (nextCfg) => {
+                      await saveAlertPhoneConfig(nextCfg);
+                      setPhoneConfig(nextCfg);
+                    }}
+                    onSendTestPhone={async (draftCfg) => {
+                      const curPrice = livePrices[symbol]?.last ?? symbolMeta.basePrice;
+                      const formatted = formatAlertPrice(curPrice, symbolMeta.decimals);
+                      return await dispatchAlertPhoneNotification(draftCfg, {
+                        symbol,
+                        condition: "Crossing Up",
+                        target_price: formatted,
+                        trigger_price: formatted,
+                        timestamp_iso: new Date().toISOString(),
+                        custom_message: "Test phone push notification from Allegedly.",
+                        is_test: true,
+                      });
+                    }}
+                    onChangeSoundSettings={(nextSound) => {
+                      setSoundSettings(nextSound);
+                      saveAlertSoundSettings(nextSound);
+                    }}
+                    onTestSoundAndToast={(draftSound) => {
+                      const played = playAlertSound(draftSound, { force: true });
+                      const curPrice = livePrices[symbol]?.last ?? symbolMeta.basePrice;
+                      const formatted = formatAlertPrice(curPrice, symbolMeta.decimals);
+                      pushAlertToast({
+                        id: `toast-test-${Date.now()}`,
+                        symbol,
+                        conditionLabel: "Crossing Up",
+                        targetPrice: formatted,
+                        triggerPrice: formatted,
+                        triggeredAt: Date.now(),
+                        customMessage: `Preview: ${ALERT_SOUND_PRESET_LABELS[draftSound.preset]} (${Math.round(draftSound.volume * 100)}%)`,
+                        isTest: true,
+                        soundPlayed: played,
+                        autoDismissMs: 8000,
+                      });
+                    }}
                     onCreateAlert={() => handleRequestCreateAlert()}
                     onEditAlert={handleOpenEditAlert}
                     onTogglePauseAlert={handleTogglePauseAlert}
@@ -2459,11 +2748,38 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         availableSymbols={watchlistItems.map((it) => it.symbol)}
         availableSources={activeAlertSourceLabels}
         decimals={symbolMeta.decimals}
+        emailConfigured={isAlertEmailConfigured(emailConfig)}
+        emailRecipient={emailConfig.to_email}
+        onOpenEmailSettings={() => {
+          setAlertsSubTab("email");
+          setRightTab("alerts");
+        }}
+        phoneConfigured={isAlertPhoneConfigured(phoneConfig)}
+        phoneDestination={getPhoneDestinationLabel(phoneConfig)}
+        onOpenPhoneSettings={() => {
+          setAlertsSubTab("phone");
+          setRightTab("alerts");
+        }}
+        soundSummary={
+          soundSettings.enabled
+            ? `${ALERT_SOUND_PRESET_LABELS[soundSettings.preset]} · ${Math.round(soundSettings.volume * 100)}%`
+            : "Global sound muted"
+        }
+        onOpenSoundSettings={() => {
+          setAlertsSubTab("sound");
+          setRightTab("alerts");
+        }}
         onOpenChange={(open) => {
           if (!open) setAlertDialogState((curr) => ({ ...curr, open: false }));
         }}
         onSave={handleSaveAlert}
         onDelete={handleDeleteAlert}
+      />
+
+      <AlertToastStack
+        toasts={alertToasts}
+        onDismiss={dismissAlertToast}
+        onFocusSymbol={(sym) => handleSelectSymbolWithProvider(sym, activeProviderId)}
       />
 
       {layoutMode !== "focus" && statusBarNode}

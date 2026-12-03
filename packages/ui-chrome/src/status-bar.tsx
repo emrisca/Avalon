@@ -60,7 +60,7 @@ export function StatusBar({
   return (
     <footer
       aria-label="Chart range and scale bar"
-      className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-2 text-[12px] text-[#787b86] select-none"
+      className="flex h-7 shrink-0 items-center justify-between border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-2 text-[12px] text-[var(--app-muted,#787b86)] select-none"
     >
       {/* Left: Quick Date Ranges (1D 5D 1M 3M 6M YTD 1Y 5Y All) */}
       <div className="flex items-center gap-0.5">
@@ -74,7 +74,7 @@ export function StatusBar({
               className={
                 selected
                   ? "rounded px-2 py-0.5 text-[11px] font-medium text-[#2962ff] bg-[#2962ff]/12"
-                  : "rounded px-2 py-0.5 text-[11px] font-medium text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white"
+                  : "rounded px-2 py-0.5 text-[11px] font-medium text-[var(--app-text,#d1d4dc)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)]"
               }
             >
               {rng}
@@ -85,9 +85,9 @@ export function StatusBar({
 
       {/* Right: Clock, log / auto scale toggles */}
       <div className="flex items-center gap-2 text-[11px] tabular-nums">
-        <span className="text-[#d1d4dc]">{clock}</span>
+        <span className="text-[var(--app-text,#d1d4dc)]">{clock}</span>
         {(onToggleLogScale || onToggleAutoScale) && (
-          <span className="h-3.5 w-px bg-[#2a2e39]" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-[var(--app-border,#2a2e39)]" aria-hidden="true" />
         )}
         {onToggleLogScale && (
           <button
@@ -97,7 +97,7 @@ export function StatusBar({
             className={
               logScale
                 ? "rounded px-1.5 py-0.5 text-[11px] font-medium text-[#2962ff] bg-[#2962ff]/12 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-                : "rounded px-1.5 py-0.5 text-[11px] text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                : "rounded px-1.5 py-0.5 text-[11px] text-[var(--app-text,#d1d4dc)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
             }
           >
             log
@@ -111,7 +111,7 @@ export function StatusBar({
             className={
               autoScale
                 ? "rounded px-1.5 py-0.5 text-[11px] font-medium text-[#2962ff] bg-[#2962ff]/12 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-                : "rounded px-1.5 py-0.5 text-[11px] text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                : "rounded px-1.5 py-0.5 text-[11px] text-[var(--app-text,#d1d4dc)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
             }
           >
             auto

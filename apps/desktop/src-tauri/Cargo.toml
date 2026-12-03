@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 allegedly-app = { path = "../../../crates/allegedly-app" }
 allegedly-core = { path = "../../../crates/allegedly-core" }
+allegedly-ingest = { path = "../../../crates/allegedly-ingest" }
 allegedly-ipc = { path = "../../../crates/allegedly-ipc" }
 allegedly-replay = { path = "../../../crates/allegedly-replay" }
 allegedly-studies = { path = "../../../crates/allegedly-studies" }

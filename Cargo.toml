@@ -57,10 +57,13 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "raw_value"] }
 sha2 = "0.10"
 futures-util = "0.3"
+http = "1.5"
 thiserror = "2"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
-tokio = { version = "1.44", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.44", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 uuid = { version = "1", features = ["v7", "serde"] }
+webpki-roots = "1.0"
 zstd = "0.14"
 
 [profile.release]

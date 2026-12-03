@@ -73,6 +73,7 @@ import {
   decodeLiveTradeBatch,
   decodeFrameHeader,
   decodeLiveBarUpdateBatch,
+  decodeLiveL2BookBatch,
   decodeVolumeProfile,
   fetchHistoricalOhlc,
   alignTimeSecToTimeframe,
@@ -85,6 +86,12 @@ import {
   type VolumeProfileBin,
   type VolumeProfileSummary,
 } from "@allegedly/ipc-client";
+import { applyLiveTickToFormingCandle } from "../data/live-candle";
+import {
+  prependOlderHistoryBars,
+  shiftVisibleLogicalRange,
+  shouldFetchOlderHistory,
+} from "../data/candle-history";
 import {
   DEFAULT_FAVORITE_TOOLS,
   DRAWING_TOOL_META,
@@ -94,6 +101,7 @@ import {
   hitTestDrawing,
   resizeRectangle,
   resizePosition,
+  createDefaultPositionAnchors,
   isTradePosition,
   type PositionHandle,
   type RectangleHandle,
@@ -105,6 +113,7 @@ import {
   type MagnetTarget,
   type PlacedDrawingKind,
 } from "../drawings/drawing-engine";
+import { DEFAULT_POSITION_SETTINGS } from "../drawings/position-settings";
 import {
   drawDrawingHandles,
   drawMarketStructureOverlay,
@@ -112,6 +121,10 @@ import {
   drawVectorDrawing,
   drawVolumeHistogram,
 } from "../drawings/render-drawings";
+import {
+  coordinateToTimeSec,
+  timeSecToCoordinate,
+} from "../drawings/time-coordinate";
 import {
   cloneAvpConfig,
   cloneVpConfig,
@@ -1073,22 +1086,10 @@ function generateOlderSimCandles(
  * vector drawings INSIDE Lightweight Charts' own pane render callback, guaranteeing
  * 0.000 CSS px coordinate drift during pan, zoom, and resize.
  */
-function inferBarStepSec(
-  candles: readonly CandlestickData<UTCTimestamp>[],
-  fallbackBarStepSec: number,
-): number {
-  const n = candles.length;
-  if (n >= 2) {
-    const dt = Number(candles[n - 1].time) - Number(candles[n - 2].time);
-    if (Number.isFinite(dt) && dt > 0) return dt;
-  }
-  return Math.max(1, fallbackBarStepSec);
-}
-
 /**
  * Converts a timestamp (including future timestamps past the last bar, historical
  * timestamps before the first bar, or timestamps between bars across timeframes)
- * to a chart X pixel coordinate via Lightweight Charts logical indices.
+ * to a chart X pixel coordinate via sub-bar linear interpolation & barSpacing extrapolation.
  */
 function timeSecToCoordinateExt(
   chart: IChartApi,
@@ -1096,42 +1097,12 @@ function timeSecToCoordinateExt(
   timeSec: number,
   fallbackBarStepSec: number,
 ): number | null {
-  const direct = chart.timeScale().timeToCoordinate(timeSec as UTCTimestamp);
-  if (direct !== null) return Number(direct);
-
-  const n = candles.length;
-  if (n === 0) return null;
-  const step = inferBarStepSec(candles, fallbackBarStepSec);
-  const firstTime = Number(candles[0].time);
-  const lastIdx = n - 1;
-  const lastTime = Number(candles[lastIdx].time);
-
-  let logical: number;
-  if (timeSec >= lastTime) {
-    logical = lastIdx + (timeSec - lastTime) / step;
-  } else if (timeSec <= firstTime) {
-    logical = (timeSec - firstTime) / step;
-  } else {
-    let lo = 0;
-    let hi = lastIdx;
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1;
-      if (Number(candles[mid].time) <= timeSec) lo = mid;
-      else hi = mid;
-    }
-    const t0 = Number(candles[lo].time);
-    const t1 = Number(candles[hi].time);
-    const span = Math.max(1, t1 - t0);
-    logical = lo + (timeSec - t0) / span;
-  }
-
-  const coord = chart.timeScale().logicalToCoordinate(logical as Logical);
-  return coord === null ? null : Number(coord);
+  return timeSecToCoordinate(chart.timeScale(), candles, timeSec, fallbackBarStepSec);
 }
 
 /**
- * Converts any chart X pixel coordinate — including future whitespace past the last bar
- * or historical space before the first bar — into a Unix timestamp in seconds.
+ * Converts any chart X pixel coordinate — including sub-bar positions, future whitespace
+ * past the last bar, or historical space before the first bar — into a Unix timestamp in seconds.
  */
 function coordinateToTimeSecExt(
   chart: IChartApi,
@@ -1140,34 +1111,7 @@ function coordinateToTimeSecExt(
   fallbackBarStepSec: number,
   fallbackTimeSec: number,
 ): number {
-  const rawTime = chart.timeScale().coordinateToTime(x);
-  if (typeof rawTime === "number" && Number.isFinite(rawTime)) {
-    return rawTime;
-  }
-
-  const n = candles.length;
-  const logical = chart.timeScale().coordinateToLogical(x);
-  if (n === 0 || logical === null || !Number.isFinite(logical)) {
-    return fallbackTimeSec;
-  }
-
-  const step = inferBarStepSec(candles, fallbackBarStepSec);
-  const firstTime = Number(candles[0].time);
-  const lastIdx = n - 1;
-  const lastTime = Number(candles[lastIdx].time);
-
-  if (logical > lastIdx) {
-    return Math.round(lastTime + (logical - lastIdx) * step);
-  }
-  if (logical < 0) {
-    return Math.round(firstTime + logical * step);
-  }
-
-  const idx = Math.min(lastIdx, Math.max(0, Math.floor(logical)));
-  const frac = logical - idx;
-  const t0 = Number(candles[idx].time);
-  const t1 = idx < lastIdx ? Number(candles[idx + 1].time) : t0 + step;
-  return Math.round(t0 + frac * (t1 - t0));
+  return coordinateToTimeSec(chart.timeScale(), candles, x, fallbackBarStepSec, fallbackTimeSec);
 }
 
 interface PrimitiveDrawContext {
@@ -1902,6 +1846,8 @@ export function ChartPanel({
     return null;
   });
   const [isDraggingBar, setIsDraggingBar] = useState<boolean>(false);
+  const [loadingOlderHistoryUi, setLoadingOlderHistoryUi] = useState<boolean>(false);
+  const historyGenRef = useRef<number>(0);
   const barDragRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -3199,7 +3145,9 @@ export function ChartPanel({
       shiftKey: boolean;
     } | null = null;
     let rafId = 0;
-    let lastWatchlistNotifyMs = 0;
+    let lastLiveTickBucketSec = -1;
+    let liveBucketTotalVol = 0;
+    let liveBucketTotalBuyVol = 0;
     let lastStudyRecomputeMs = 0;
     let historicalLoaded = false;
     const backfillAbort = new AbortController();
@@ -3332,11 +3280,31 @@ export function ChartPanel({
 
     // Real historical OHLCV backfill when the user has explicitly opted into a live exchange feed.
     // Strictly skipped in `paper_sim` mode (SV-01 zero network calls at boot).
+    const historyGen = ++historyGenRef.current;
     let loadingOlderHistory = false;
     let olderHistoryExhausted = false;
     let hasPagedHistory = false;
-    const historyLimit = 12_000;
+    let olderHistoryUiTimer: ReturnType<typeof setTimeout> | null = null;
+    const historyLimit = 25_000;
     const barSecStep = Math.max(60, timeframeToSeconds(timeframe));
+
+    const setOlderHistoryLoadingState = (loading: boolean) => {
+      loadingOlderHistory = loading;
+      if (olderHistoryUiTimer !== null) {
+        clearTimeout(olderHistoryUiTimer);
+        olderHistoryUiTimer = null;
+      }
+      if (!loading) {
+        setLoadingOlderHistoryUi(false);
+        return;
+      }
+      olderHistoryUiTimer = setTimeout(() => {
+        olderHistoryUiTimer = null;
+        if (!backfillAbort.signal.aborted && historyGenRef.current === historyGen && loadingOlderHistory) {
+          setLoadingOlderHistoryUi(true);
+        }
+      }, 150);
+    };
 
     const fadeHistory = (times: number[]) => {
       if (!times.length || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -3360,45 +3328,57 @@ export function ChartPanel({
       olderBuy: number[],
       olderSell: number[],
     ) => {
-      const firstExistingTime = Number(activeCandles[0]?.time ?? Infinity);
-      const keepIdx: number[] = [];
-      for (let i = 0; i < olderCandles.length; i++) {
-        if (Number(olderCandles[i].time) < firstExistingTime) keepIdx.push(i);
-      }
-      if (keepIdx.length === 0) return 0;
+      const merged = prependOlderHistoryBars({
+        existingCandles: activeCandles,
+        existingVolumes: activeVolumes,
+        existingBuyVolumes: activeBuyVolumes,
+        existingSellVolumes: activeSellVolumes,
+        incomingCandles: olderCandles,
+        incomingVolumes: olderVolumes,
+        incomingBuyVolumes: olderBuy,
+        incomingSellVolumes: olderSell,
+        maxBars: historyLimit,
+      });
+      if (merged.addedCount === 0) return 0;
       if (timeframe === "30m") {
-        for (const index of keepIdx) {
-          const bar = olderCandles[index];
+        for (let i = 0; i < merged.addedCount; i++) {
+          const bar = merged.candles[i];
           tpo.add(Number(bar.time), bar.low, bar.high);
         }
       }
-      fadeHistory(keepIdx.map(i => Number(olderCandles[i].time)));
+      fadeHistory(merged.keptTimes);
       hasPagedHistory = true;
       const prevRange = chart.timeScale().getVisibleLogicalRange();
-      activeCandles = [...keepIdx.map((i) => olderCandles[i]), ...activeCandles];
-      activeVolumes = [...keepIdx.map((i) => olderVolumes[i]), ...activeVolumes];
-      activeBuyVolumes = [...keepIdx.map((i) => olderBuy[i]), ...activeBuyVolumes];
-      activeSellVolumes = [...keepIdx.map((i) => olderSell[i]), ...activeSellVolumes];
+      activeCandles = merged.candles;
+      activeVolumes = merged.volumes;
+      activeBuyVolumes = merged.buyVolumes;
+      activeSellVolumes = merged.sellVolumes;
       applyMainSeriesData(activeCandles, activeVolumes);
       refreshVolume();
       publishSeriesSnapshot();
-      if (prevRange) {
-        chart.timeScale().setVisibleLogicalRange({
-          from: prevRange.from + keepIdx.length,
-          to: prevRange.to + keepIdx.length,
-        });
+      const nextRange = shiftVisibleLogicalRange(prevRange, merged.addedCount);
+      if (nextRange) {
+        chart.timeScale().setVisibleLogicalRange(nextRange);
       }
       onSeriesUpdatedRef.current?.();
       pendingPrimitiveDirty = true;
       scheduleFlush();
-      return keepIdx.length;
+      return merged.addedCount;
     };
 
     const handleVisibleLogicalRangeChange = (range: { from: number; to: number } | null) => {
-      if (!range || loadingOlderHistory || olderHistoryExhausted) return;
-      if (range.from > 25) return;
+      if (
+        !shouldFetchOlderHistory({
+          logicalRange: range,
+          loading: loadingOlderHistory,
+          exhausted: olderHistoryExhausted,
+          activeBarCount: activeCandles.length,
+          maxBars: historyLimit,
+        })
+      ) {
+        return;
+      }
       const remaining = historyLimit - activeCandles.length;
-      if (remaining <= 0 || activeCandles.length === 0) return;
 
       if (dataSource === "paper_sim") {
         loadingOlderHistory = true;
@@ -3408,24 +3388,24 @@ export function ChartPanel({
         return;
       }
 
-      if (dataSource === "coinbase_ws" && historicalLoaded) {
-        loadingOlderHistory = true;
+      if ((dataSource === "vest_ws" || dataSource === "coinbase_ws") && historicalLoaded) {
+        setOlderHistoryLoadingState(true);
         const oldestTime = Number(activeCandles[0].time);
+        const pageLimit = dataSource === "vest_ws" ? 500 : 300;
         void fetchHistoricalOhlc({
-          source: "coinbase_ws",
+          source: dataSource,
           symbol,
           timeframe,
-          limit: 300,
+          limit: pageLimit,
           endTimeSec: oldestTime,
           signal: backfillAbort.signal,
         })
           .then((bars) => {
-            if (backfillAbort.signal.aborted) return;
+            if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
             if (!bars || bars.length === 0) {
               olderHistoryExhausted = true;
               return;
             }
-            bars = bars.filter((bar) => bar.time < oldestTime).slice(-remaining);
             const oCandles = bars.map((c) => ({
               time: c.time as UTCTimestamp,
               open: c.open,
@@ -3447,7 +3427,9 @@ export function ChartPanel({
             // Ignore transient scroll-back network errors
           })
           .finally(() => {
-            loadingOlderHistory = false;
+            if (historyGenRef.current === historyGen) {
+              setOlderHistoryLoadingState(false);
+            }
           });
       }
     };
@@ -3631,11 +3613,11 @@ export function ChartPanel({
         source: dataSource,
         symbol,
         timeframe,
-        limit: 1500,
+        limit: dataSource === "vest_ws" ? 2500 : 1500,
         signal: backfillAbort.signal,
       })
         .then((bars) => {
-          if (!bars || bars.length < 2 || backfillAbort.signal.aborted) return;
+          if (!bars || bars.length < 2 || backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
           const existingTimes = new Set(activeCandles.map(bar => Number(bar.time)));
           fadeHistory(bars.map(bar => Number(bar.time)).filter(time => !existingTimes.has(time)));
           activeCandles = bars.map((c) => ({
@@ -3661,6 +3643,9 @@ export function ChartPanel({
           liveBucketBar = null;
           liveBucketBaseVol = 0;
           liveBucketBaseBuyVol = 0;
+          liveBucketTotalVol = 0;
+          liveBucketTotalBuyVol = 0;
+          lastLiveTickBucketSec = -1;
           liveBucketSubVols.clear();
           const lastBar = activeCandles[activeCandles.length - 1];
           activeBarTimeSec = Number(lastBar.time);
@@ -3756,11 +3741,15 @@ export function ChartPanel({
             const sum = activeVolumes.slice(-volumeCfg.period).reduce((total, bar) => total + bar.value, 0);
             volumeAverage.update({ time: pendingVol.time, value: sum / volumeCfg.period });
           }
-          const nowMs = performance.now();
-          if (nowMs - lastWatchlistNotifyMs >= 500) {
-            lastWatchlistNotifyMs = nowMs;
-            onLivePriceSampleRef.current?.(symbol, pendingBar.close, previousClose);
+          // Imperatively update OHLC header & volume legend when not hovering a historical bar (0 React re-renders).
+          if (!lastCrosshairHover) {
+            if (ohlcRef.current) {
+              ohlcRef.current.textContent = formatOhlc(pendingBar, pendingVol.value);
+            }
+            updateVolLegend(pendingBar, pendingVol.value);
           }
+          const nowMs = performance.now();
+          onLivePriceSampleRef.current?.(symbol, pendingBar.close, previousClose);
           publishSeriesSnapshot();
           if (nowMs - lastStudyRecomputeMs >= 1200) {
             lastStudyRecomputeMs = nowMs;
@@ -3917,7 +3906,11 @@ export function ChartPanel({
           const { bars } = decodeLiveBarUpdateBatch(buf);
           const latest = bars[bars.length - 1];
           if (!latest) return;
-          const rawSubSec = Number(latest.tsOpenNs / 1_000_000_000n);
+          const rawSubSecRaw = Number(latest.tsOpenNs / 1_000_000_000n);
+          const rawSubSec =
+            Number.isFinite(rawSubSecRaw) && rawSubSecRaw > 0
+              ? rawSubSecRaw
+              : Math.floor(Date.now() / 1000);
           const bucketSec = alignTimeSecToTimeframe(rawSubSec, timeframe);
           const t = bucketSec as UTCTimestamp;
           const rawOpen = Number(latest.openTick) * tickFloat;
@@ -3927,6 +3920,12 @@ export function ChartPanel({
           const subVol = Number(latest.volumeE9) / 1e9;
           const lastCandle = activeCandles[activeCandles.length - 1];
           if (bucketSec < liveBucketSec || (lastCandle && t < lastCandle.time)) return;
+          // In live mode, exact-precision LIVE_TRADE_BATCH ticks already drive the active
+          // forming candle; only merge exchange klines when they advance the bucket or
+          // no tick has updated this bucket yet (prevents tick-size quantization jitter).
+          if (dataSource !== "paper_sim" && lastLiveTickBucketSec === bucketSec && liveBucketBar) {
+            return;
+          }
           const lastSeed = lastCandle?.close ?? symMeta.basePrice;
           const ratio =
             !historicalLoaded &&
@@ -3984,6 +3983,8 @@ export function ChartPanel({
             totalVol += v.total;
             totalBuyVol += v.buy;
           }
+          liveBucketTotalVol = totalVol;
+          liveBucketTotalBuyVol = totalBuyVol;
 
           const barOut = liveBucketBar ?? { time: t, open: inOpen, high: inHigh, low: inLow, close: inClose };
           pendingBar = barOut;
@@ -3998,13 +3999,180 @@ export function ChartPanel({
         } else if (hdr.frameType === FrameType.LIVE_TRADE_BATCH) {
           const { trades } = decodeLiveTradeBatch(buf);
           footprints.add(trades);
+          const nowSec = Math.floor(Date.now() / 1000);
+          let updatedCandle = false;
           for (const trade of trades) {
-            const price = Number(trade.priceE9) / 1e9;
-            tpo.add(Number(trade.tsNs / 1_000_000_000n), price, price);
+            const rawPrice = Number(trade.priceE9) / 1e9;
+            if (!Number.isFinite(rawPrice) || rawPrice <= 0) continue;
+            const qty = Number(trade.qtyE9) / 1e9;
+            const side = trade.flags & 0x03;
+            const rawTsSec = trade.tsNs > 0n ? Number(trade.tsNs / 1_000_000_000n) : nowSec;
+            const tsSec = Number.isFinite(rawTsSec) && rawTsSec > 0 ? rawTsSec : nowSec;
+            tpo.add(tsSec, rawPrice, rawPrice);
+
+            // In live mode, immediately update the active forming candle with exact 1e-9 precision
+            // and evaluate alerts on every single incoming tick with zero delay.
+            if (dataSource !== "paper_sim") {
+              const lastCandle = activeCandles[activeCandles.length - 1];
+              const seedBar =
+                liveBucketBar ??
+                (lastCandle
+                  ? {
+                      time: lastCandle.time,
+                      open: lastCandle.open,
+                      high: lastCandle.high,
+                      low: lastCandle.low,
+                      close: lastCandle.close,
+                    }
+                  : null);
+              const seedVol =
+                liveBucketBar !== null
+                  ? liveBucketTotalVol
+                  : (activeVolumes[activeVolumes.length - 1]?.value ?? 0);
+              const seedBuyVol =
+                liveBucketBar !== null
+                  ? liveBucketTotalBuyVol
+                  : (activeBuyVolumes.at(-1) ?? 0);
+              const nextForming = applyLiveTickToFormingCandle(
+                seedBar
+                  ? {
+                      time: Number(seedBar.time),
+                      open: seedBar.open,
+                      high: seedBar.high,
+                      low: seedBar.low,
+                      close: seedBar.close,
+                      volume: seedVol,
+                      buyVolume: seedBuyVol,
+                      sellVolume: Math.max(0, seedVol - seedBuyVol),
+                    }
+                  : null,
+                { price: rawPrice, qty, side, tsSec },
+                timeframe,
+                nowSec,
+              );
+              if (nextForming) {
+                const t = nextForming.time as UTCTimestamp;
+                if (!lastCandle || t >= lastCandle.time) {
+                  liveBucketSec = nextForming.time;
+                  lastLiveTickBucketSec = nextForming.time;
+                  liveBucketBar = {
+                    time: t,
+                    open: nextForming.open,
+                    high: nextForming.high,
+                    low: nextForming.low,
+                    close: nextForming.close,
+                  };
+                  liveBucketTotalVol = nextForming.volume;
+                  liveBucketTotalBuyVol = nextForming.buyVolume;
+                  pendingBar = liveBucketBar;
+                  pendingVol = {
+                    time: t,
+                    value: nextForming.volume,
+                    color:
+                      nextForming.close >= nextForming.open
+                        ? "rgba(130, 142, 165, 0.24)"
+                        : "rgba(95, 103, 122, 0.2)",
+                  };
+                  pendingBuyVol = nextForming.buyVolume;
+                  pendingSellVol = nextForming.sellVolume;
+                  updatedCandle = true;
+                }
+              }
+              onLivePriceSampleRef.current?.(symbol, rawPrice, previousClose);
+            }
           }
-          if (visibilityRef.current.footprint || visibilityRef.current.tpo) {
-            pendingPrimitiveDirty = true;
+          if (updatedCandle || visibilityRef.current.footprint || visibilityRef.current.tpo) {
+            if (visibilityRef.current.footprint || visibilityRef.current.tpo) {
+              pendingPrimitiveDirty = true;
+            }
             scheduleFlush();
+          }
+        } else if (hdr.frameType === FrameType.LIVE_L2_BOOK_BATCH) {
+          // If a live depth update arrives before any trade/ticker for the current bucket,
+          // use the exact top-of-book mid price to keep the forming candle & last price live.
+          if (dataSource !== "paper_sim") {
+            const { levels } = decodeLiveL2BookBatch(buf);
+            let bestBid = 0;
+            let bestAsk = Infinity;
+            for (const lv of levels) {
+              const p = Number(lv.priceE9) / 1e9;
+              if (!Number.isFinite(p) || p <= 0) continue;
+              if ((lv.sideActionFlags & 0x01) === 0) {
+                if (p > bestBid) bestBid = p;
+              } else if (p < bestAsk) {
+                bestAsk = p;
+              }
+            }
+            if (bestBid > 0 && Number.isFinite(bestAsk) && bestAsk > 0) {
+              const mid = (bestBid + bestAsk) / 2;
+              const nowSec = Math.floor(Date.now() / 1000);
+              const bucketSec = alignTimeSecToTimeframe(nowSec, timeframe);
+              if (lastLiveTickBucketSec !== bucketSec) {
+                const lastCandle = activeCandles[activeCandles.length - 1];
+                const seedBar =
+                  liveBucketBar ??
+                  (lastCandle
+                    ? {
+                        time: lastCandle.time,
+                        open: lastCandle.open,
+                        high: lastCandle.high,
+                        low: lastCandle.low,
+                        close: lastCandle.close,
+                      }
+                    : null);
+                const seedVol =
+                  liveBucketBar !== null
+                    ? liveBucketTotalVol
+                    : (activeVolumes[activeVolumes.length - 1]?.value ?? 0);
+                const seedBuyVol =
+                  liveBucketBar !== null
+                    ? liveBucketTotalBuyVol
+                    : (activeBuyVolumes.at(-1) ?? 0);
+                const nextForming = applyLiveTickToFormingCandle(
+                  seedBar
+                    ? {
+                        time: Number(seedBar.time),
+                        open: seedBar.open,
+                        high: seedBar.high,
+                        low: seedBar.low,
+                        close: seedBar.close,
+                        volume: seedVol,
+                        buyVolume: seedBuyVol,
+                        sellVolume: Math.max(0, seedVol - seedBuyVol),
+                      }
+                    : null,
+                  { price: mid, qty: 0, side: 0, tsSec: nowSec },
+                  timeframe,
+                  nowSec,
+                );
+                if (nextForming && (!lastCandle || (nextForming.time as UTCTimestamp) >= lastCandle.time)) {
+                  const t = nextForming.time as UTCTimestamp;
+                  liveBucketSec = nextForming.time;
+                  liveBucketBar = {
+                    time: t,
+                    open: nextForming.open,
+                    high: nextForming.high,
+                    low: nextForming.low,
+                    close: nextForming.close,
+                  };
+                  liveBucketTotalVol = nextForming.volume;
+                  liveBucketTotalBuyVol = nextForming.buyVolume;
+                  pendingBar = liveBucketBar;
+                  pendingVol = {
+                    time: t,
+                    value: nextForming.volume,
+                    color:
+                      nextForming.close >= nextForming.open
+                        ? "rgba(130, 142, 165, 0.24)"
+                        : "rgba(95, 103, 122, 0.2)",
+                  };
+                  pendingBuyVol = nextForming.buyVolume;
+                  pendingSellVol = nextForming.sellVolume;
+                  onLivePriceSampleRef.current?.(symbol, mid, previousClose);
+                  scheduleFlush();
+                }
+              }
+            }
           }
         } else if (hdr.frameType === FrameType.VOLUME_PROFILE_SOA) {
           const decoded = decodeVolumeProfile(buf);
@@ -4159,11 +4327,65 @@ export function ChartPanel({
     let positionPress: { x: number; y: number; stop: boolean } | null = null;
     let positionDefaults: Partial<Record<"long_position" | "short_position", ReturnType<typeof getInitialDrawingSettings>>> = {};
     function positionPlacement(tool: PlacedDrawingKind, points: AnchorPoint[]) {
-      if (!isTradePosition(tool) || points.length < 2) return { kind: tool, anchors: points, settings: undefined };
-      const [entry, end, stop] = points;
-      const kind = end.priceTick < entry.priceTick ? "short_position" as const : "long_position" as const;
-      const anchors = [entry, end];
+      if (!isTradePosition(tool) || points.length === 0) return { kind: tool, anchors: points, settings: undefined };
+      const kind = tool as "long_position" | "short_position";
       const settings = positionDefaults[kind] ??= getInitialDrawingSettings(kind);
+      if (points.length === 1) {
+        let visiblePriceSpanTicks: bigint | undefined;
+        const paneHeight = chart.paneSize?.().height ?? el?.getBoundingClientRect().height ?? 0;
+        if (paneHeight > 0) {
+          const topPrice = candleSeries.coordinateToPrice(0);
+          const bottomPrice = candleSeries.coordinateToPrice(paneHeight);
+          if (
+            topPrice !== null &&
+            bottomPrice !== null &&
+            Number.isFinite(topPrice) &&
+            Number.isFinite(bottomPrice)
+          ) {
+            const spanTicks = Math.round(Math.abs(topPrice - bottomPrice) / tickFloat);
+            if (Number.isFinite(spanTicks) && spanTicks > 0) {
+              visiblePriceSpanTicks = BigInt(spanTicks);
+            }
+          }
+        }
+        if (visiblePriceSpanTicks === undefined && activeCandles.length > 0) {
+          const recent = activeCandles.slice(-60);
+          let hi = -Infinity;
+          let lo = Infinity;
+          for (const c of recent) {
+            if (Number.isFinite(c.high) && c.high > hi) hi = c.high;
+            if (Number.isFinite(c.low) && c.low < lo) lo = c.low;
+          }
+          if (Number.isFinite(hi) && Number.isFinite(lo) && hi > lo) {
+            const spanTicks = Math.round((hi - lo) / tickFloat);
+            if (Number.isFinite(spanTicks) && spanTicks > 0) {
+              visiblePriceSpanTicks = BigInt(spanTicks);
+            }
+          }
+        }
+        const def = createDefaultPositionAnchors(
+          kind,
+          points[0],
+          barSecStep,
+          settings.rrRatio ?? 2,
+          { visiblePriceSpanTicks },
+        );
+        return {
+          kind,
+          anchors: def.anchors,
+          settings: {
+            ...settings,
+            rrRatio: def.rrRatio,
+            position: {
+              ...DEFAULT_POSITION_SETTINGS,
+              ...settings.position,
+              stopTicks: String(def.stopTicks),
+            },
+          },
+        };
+      }
+      const [entry, end, stop] = points;
+      const anchors = [entry, end];
       if (!stop) return { kind, anchors, settings };
       const adjusted = resizePosition({ ...settings, kind, anchors, id: "", symbol }, { side: "stop", timeAnchor: 1 },
         { ...stop, timeSec: end.timeSec });
@@ -4282,11 +4504,13 @@ export function ChartPanel({
       }
 
       if (isTradePosition(tool)) {
-        positionPress = { x: ev.clientX, y: ev.clientY, stop: draftAnchors.length === 2 };
-        if (positionPress.stop) {
-          hoverAnchor = anchor;
-          return;
-        }
+        // Traditional TradingView click-to-place: single click places immediately, or click-drag to size
+        positionPress = { x: ev.clientX, y: ev.clientY, stop: false };
+        draftAnchors = [anchor];
+        hoverAnchor = anchor;
+        pendingPrimitiveDirty = true;
+        scheduleFlush();
+        return;
       }
       draftAnchors.push(anchor);
       if (draftAnchors.length >= meta.requiredAnchors) {
@@ -4403,17 +4627,21 @@ export function ChartPanel({
     const onPointerUp = (ev: PointerEvent) => {
       const tool = activeToolRef.current;
       if (positionPress && isTradePosition(tool)) {
-        const moved = Math.hypot(ev.clientX - positionPress.x, ev.clientY - positionPress.y) > 6;
-        const thirdClick = positionPress.stop;
+        const moved = Math.hypot(ev.clientX - positionPress.x, ev.clientY - positionPress.y) > 8;
         positionPress = null;
-        if (thirdClick || moved) {
+        if (moved) {
           const point = toAnchorFromPointer(ev.clientX, ev.clientY, { ctrlKey: ev.ctrlKey, metaKey: ev.metaKey });
-          if (point && (thirdClick || draftAnchors.length === 2)) finishDrawing(tool, [...draftAnchors, point]);
-          else if (point) draftAnchors.push(point);
-          hoverAnchor = null;
-          pendingPrimitiveDirty = true;
-          scheduleFlush();
+          if (point && draftAnchors.length === 1) {
+            finishDrawing(tool as PlacedDrawingKind, [draftAnchors[0], point]);
+          } else if (draftAnchors.length >= 1) {
+            finishDrawing(tool as PlacedDrawingKind, [draftAnchors[0]]);
+          }
+        } else if (draftAnchors.length >= 1) {
+          finishDrawing(tool as PlacedDrawingKind, [draftAnchors[0]]);
         }
+        hoverAnchor = null;
+        pendingPrimitiveDirty = true;
+        scheduleFlush();
         return;
       }
       if (zoomBox) {
@@ -4819,6 +5047,11 @@ export function ChartPanel({
 
     return () => {
       clearHistoryFade();
+      if (olderHistoryUiTimer !== null) {
+        clearTimeout(olderHistoryUiTimer);
+        olderHistoryUiTimer = null;
+      }
+      setLoadingOlderHistoryUi(false);
       backfillAbort.abort();
       unsub();
       ro.disconnect();
@@ -5495,6 +5728,22 @@ export function ChartPanel({
             />
           )}
         </div>
+
+        {/* Subtle non-flickering status hint while fetching older scroll-back candles */}
+        {loadingOlderHistoryUi && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="older-history-loading"
+            className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140] bg-[#14171f]/88 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] shadow-md backdrop-blur-xs select-none"
+          >
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400"
+            />
+            <span>Loading history…</span>
+          </div>
+        )}
 
         {/* Draggable Floating Favorites Drawing & Orderflow Toolbar */}
         {showFloatingBar && (floatingBarHost ? createPortal(

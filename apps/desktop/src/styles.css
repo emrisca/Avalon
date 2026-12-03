@@ -260,6 +260,14 @@
   --app-text: #d4d4d8;
   --app-text-strong: #f4f4f5;
   --app-muted: #71717a;
+  --app-input-bg: #0d0f14;
+  --app-hover-bg: #1f222a;
+  --app-active-bg: #262933;
+  --app-scrollbar-thumb: #2a2e39;
+  --app-scrollbar-thumb-hover: #363a45;
+  --app-destructive-bg: #2a151a;
+  --app-destructive-border: #47252c;
+  --app-destructive-text: #f27983;
   --tv-bg: var(--app-chrome-bg);
   --tv-chrome: var(--app-chrome-bg);
   --tv-surface: var(--app-panel-bg);
@@ -294,7 +302,15 @@
   --app-accent: #111318;
   --app-text: #27272a;
   --app-text-strong: #09090b;
-  --app-muted: #71717a;
+  --app-muted: #52525b;
+  --app-input-bg: #ffffff;
+  --app-hover-bg: #e9ecf2;
+  --app-active-bg: #dfe3ec;
+  --app-scrollbar-thumb: #cbd5e1;
+  --app-scrollbar-thumb-hover: #94a3b8;
+  --app-destructive-bg: #fef2f2;
+  --app-destructive-border: #fecaca;
+  --app-destructive-text: #b91c1c;
   --tv-bg: var(--app-chrome-bg);
   --tv-chrome: var(--app-chrome-bg);
   --tv-surface: var(--app-panel-bg);
@@ -329,7 +345,7 @@ body,
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a2e39 transparent;
+  scrollbar-color: var(--app-scrollbar-thumb, #2a2e39) transparent;
 }
 *::-webkit-scrollbar {
   width: 5px;
@@ -339,19 +355,19 @@ body,
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: #2a2e39;
+  background: var(--app-scrollbar-thumb, #2a2e39);
   border-radius: 9999px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #363a45;
+  background: var(--app-scrollbar-thumb-hover, #363a45);
 }
 
 .dockview-theme-abyss {
-  --dv-paneview-header-border-color: #2a2e39;
-  --dv-tabs-and-actions-container-background-color: #131722;
-  --dv-activegroup-visiblepanel-tab-background-color: #1e222d;
-  --dv-inactivegroup-visiblepanel-tab-background-color: #131722;
-  --dv-separator-border: #2a2e39;
+  --dv-paneview-header-border-color: var(--app-border, #2a2e39);
+  --dv-tabs-and-actions-container-background-color: var(--app-chrome-bg, #131722);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--app-surface-bg, #1e222d);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--app-chrome-bg, #131722);
+  --dv-separator-border: var(--app-border, #2a2e39);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -376,6 +392,23 @@ body,
 [data-ticket-side="buy"] { background: #28785f; color: white; }
 [data-ticket-side="sell"] { background: #ad454b; color: white; }
 [data-ticket-side]:hover { filter: brightness(1.12); }
+
+:root[data-theme="light"] [data-trade-buttons="outline"] button { background: #ffffff; border: 1px solid #d4d4d8; }
+:root[data-theme="light"] [data-trade-buttons="outline"] button:first-child { color: #b91c1c; }
+:root[data-theme="light"] [data-trade-buttons="outline"] button:last-child { color: #047857; }
+:root[data-theme="light"] [data-trade-buttons="split"] button { background: #f1f3f7; color: #18181b; }
+:root[data-theme="light"] [data-trade-buttons="split"] button:first-child { border-left: 2px solid #dc2626; }
+:root[data-theme="light"] [data-trade-buttons="split"] button:last-child { border-right: 2px solid #059669; }
+
+:root[data-theme="light"] [data-ui-variant="destructive"] {
+  background: var(--app-destructive-bg);
+  border-color: var(--app-destructive-border);
+  color: var(--app-destructive-text);
+}
+:root[data-theme="light"] [data-ui-variant="destructive"]:hover {
+  background: #fee2e2;
+  color: #991b1b;
+}
 
 /* Light appearance for shared chrome controls and settings surfaces. */
 :root[data-theme="light"] :is([data-slot="dialog-content"], [data-slot="select-content"]) {
@@ -461,6 +494,24 @@ body,
 
 :root[data-theme="light"] header button:hover { background-color: #e4e4e7; color: #18181b; }
 :root[data-theme="light"] header button:focus-visible { outline-color: #52525b; }
+:root[data-theme="light"] :is([role="menu"], [role="dialog"], [data-slot="popover-content"]) [class*="bg-[#16181f]"],
+:root[data-theme="light"] :is([role="menu"], [role="dialog"], [data-slot="popover-content"]) [class*="bg-[#1e222d]"],
+:root[data-theme="light"] :is([role="menu"], [role="dialog"], [data-slot="popover-content"]) [class*="bg-[#131722]"] {
+  background-color: var(--app-surface-bg);
+}
+:root[data-theme="light"] :is([role="menu"], [role="dialog"], [data-slot="popover-content"]) [class*="border-white/"] {
+  border-color: var(--app-border);
+}
+:root[data-theme="light"] :is([role="menu"], [role="dialog"], [data-slot="popover-content"]) [class*="hover:bg-white/"]:hover {
+  background-color: var(--app-hover-bg);
+}
+:root[data-theme="light"] :is([aria-label="Drawing tools"], [aria-label="Drawing quick style bar"], [aria-live="polite"]) [class*="bg-[#16181f]"],
+:root[data-theme="light"] :is([aria-label="Drawing tools"], [aria-label="Drawing quick style bar"], [aria-live="polite"]) [class*="bg-[#1e222d]"],
+:root[data-theme="light"] :is([aria-label="Drawing tools"], [aria-label="Drawing quick style bar"], [aria-live="polite"]) [class*="bg-[#131722]"] {
+  background-color: var(--app-surface-bg);
+  color: var(--app-text-strong);
+  border-color: var(--app-border);
+}
 
 /* Watchlist comparison routes */
 [data-watchlist-variant] [data-watchlist-header] { height: 38px; padding-inline: 10px; }

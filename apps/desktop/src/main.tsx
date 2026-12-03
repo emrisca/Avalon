@@ -9,11 +9,14 @@ import { FlipdotLaunchIntro } from "./components/flipdot-launch-intro";
 // and FlipdotLaunchIntro match the active Light/Dark appearance from frame 0.
 applyAppAppearanceToDocument(loadStoredAppAppearance());
 
-function invokeTauriWindowCommand(cmd: string, args?: Record<string, unknown>): void {
+function invokeTauriWindowCommand(cmd: string, args?: Record<string, unknown>): Promise<void> {
   const invoke = window.__TAURI_INTERNALS__?.invoke;
   if (typeof invoke === "function") {
-    void invoke(cmd, args).catch(() => {});
+    return Promise.resolve(invoke(cmd, args))
+      .then(() => undefined)
+      .catch(() => undefined);
   }
+  return Promise.resolve();
 }
 
 function LaunchShell() {
@@ -27,14 +30,15 @@ function LaunchShell() {
   const [launchComplete, setLaunchComplete] = useState(reducedMotion);
 
   const handleFirstFramePainted = useCallback((light: boolean) => {
-    invokeTauriWindowCommand("reveal_launch_window", { light });
-    // Mount <App /> invisibly right after the intro's first frame is on screen so the
-    // launch intro appears immediately while the chart warms up behind it.
-    window.setTimeout(() => {
-      startTransition(() => {
-        setMountApp(true);
-      });
-    }, 16);
+    return invokeTauriWindowCommand("reveal_launch_window", { light });
+  }, []);
+
+  const handleSweepSettled = useCallback(() => {
+    // Mount <App /> invisibly once the flipdot sweep has settled so zero
+    // chart/IPC startup work stalls the main thread during the intro animation.
+    startTransition(() => {
+      setMountApp(true);
+    });
   }, []);
 
   const handleStartExit = useCallback(() => {
@@ -62,6 +66,7 @@ function LaunchShell() {
       )}
       <FlipdotLaunchIntro
         onFirstFramePainted={handleFirstFramePainted}
+        onSweepSettled={handleSweepSettled}
         onStartExit={handleStartExit}
         onComplete={handleIntroComplete}
       />

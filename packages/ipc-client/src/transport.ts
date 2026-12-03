@@ -120,7 +120,7 @@ export interface ResolvedSetting {
 }
 
 
-export type MarketDataSourceId = "paper_sim" | "kraken_ws_v2" | "coinbase_ws";
+export type MarketDataSourceId = "paper_sim" | "kraken_ws_v2" | "coinbase_ws" | "vest_ws";
 
 export const LIVE_MARKET_DATA_SYMBOLS = ["BTC/USD", "ETH/USD", "SOL/USD"] as const;
 

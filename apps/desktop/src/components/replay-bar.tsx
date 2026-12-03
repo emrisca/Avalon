@@ -20,13 +20,13 @@ export function ReplayBar({ status, onControl, onClose }: ReplayBarProps) {
   return (
     <Toolbar
       aria-label="Bar replay controls"
-      className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-3 py-1.5 text-xs text-[#d1d4dc]"
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-3 py-1.5 text-xs text-[var(--app-text,#d1d4dc)]"
     >
       <div className="flex items-center gap-1.5">
         <span className="text-[11px] font-semibold tracking-wide text-[#2962ff]">
           Replay
         </span>
-        <span className="mx-1 h-4 w-px bg-[#2a2e39]" aria-hidden="true" />
+        <span className="mx-1 h-4 w-px bg-[var(--app-border,#2a2e39)]" aria-hidden="true" />
         <Button
           onClick={() => onControl({ action: status.playing ? "pause" : "play" })}
           aria-label={status.playing ? "Pause replay" : "Play replay"}
@@ -37,19 +37,19 @@ export function ReplayBar({ status, onControl, onClose }: ReplayBarProps) {
         <Button
           onClick={() => onControl({ action: "step" })}
           aria-label="Step replay forward"
-          className="h-7 rounded px-2 text-[11px] text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+          className="h-7 rounded px-2 text-[11px] text-[var(--app-text,#d1d4dc)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
         >
           Step
         </Button>
         <Button
           onClick={() => onControl({ action: "reset" })}
           aria-label="Reset replay cursor"
-          className="h-7 rounded px-2 text-[11px] text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+          className="h-7 rounded px-2 text-[11px] text-[var(--app-text,#d1d4dc)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
         >
           Reset
         </Button>
 
-        <span className="mx-1 h-4 w-px bg-[#2a2e39]" aria-hidden="true" />
+        <span className="mx-1 h-4 w-px bg-[var(--app-border,#2a2e39)]" aria-hidden="true" />
         <div className="flex items-center gap-0.5" role="group" aria-label="Replay speed">
           {SPEEDS.map((sp) => (
             <Toggle
@@ -57,7 +57,7 @@ export function ReplayBar({ status, onControl, onClose }: ReplayBarProps) {
               pressed={status.speed === sp.value}
               onPressedChange={() => onControl({ action: "set_speed", speed: sp.value })}
               aria-label={`Set replay speed ${sp.label}`}
-              className="h-7 rounded px-2 text-[11px] text-[#787b86] hover:bg-[#2a2e39] hover:text-white data-pressed:bg-[#2962ff]/15 data-pressed:text-[#2962ff] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+              className="h-7 rounded px-2 text-[11px] text-[var(--app-muted,#787b86)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)] data-pressed:bg-[#2962ff]/15 data-pressed:text-[#2962ff] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
             >
               {sp.label}
             </Toggle>
@@ -77,7 +77,7 @@ export function ReplayBar({ status, onControl, onClose }: ReplayBarProps) {
           }
           className="h-1 flex-1 cursor-pointer accent-[#2962ff]"
         />
-        <span className="text-[11px] tabular-nums text-[#787b86]">
+        <span className="text-[11px] tabular-nums text-[var(--app-muted,#787b86)]">
           {status.bars_sealed} bars
         </span>
       </div>
@@ -86,7 +86,7 @@ export function ReplayBar({ status, onControl, onClose }: ReplayBarProps) {
         <Button
           onClick={onClose}
           aria-label="Close replay bar"
-          className="flex h-7 w-7 items-center justify-center rounded text-[#787b86] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+          className="flex h-7 w-7 items-center justify-center rounded text-[var(--app-muted,#787b86)] hover:bg-[var(--app-hover-bg,#2a2e39)] hover:text-[var(--app-text-strong,#ffffff)] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
         >
           ✕
         </Button>

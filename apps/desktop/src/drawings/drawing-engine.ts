@@ -226,6 +226,16 @@ export function isTradePosition(kind: DrawingToolKind) {
   return kind === "long_position" || kind === "short_position";
 }
 
+export function isFreehandKind(kind: DrawingToolKind): boolean {
+  return kind === "brush" || kind === "highlighter";
+}
+
+export function freehandHandles(anchors: readonly AnchorPoint[]): AnchorPoint[] {
+  if (anchors.length === 0) return [];
+  if (anchors.length === 1) return [anchors[0]];
+  return [anchors[0], anchors[anchors.length - 1]];
+}
+
 export function positionHandles(
   kind: PlacedDrawingKind, anchors: readonly AnchorPoint[],
   settings?: Partial<DrawingObject>,
@@ -239,6 +249,51 @@ export function positionHandles(
     ([0, 1] as const).map(timeAnchor => ({
       side, timeAnchor, timeSec: anchors[timeAnchor].timeSec, priceTick: levels[side],
     })));
+}
+
+export const DEFAULT_POSITION_SPAN_BARS = 14;
+export const DEFAULT_POSITION_STOP_VISIBLE_PCT = 6;
+
+export interface DefaultPositionSizingOptions {
+  /** Visible vertical price range in integer ticks (e.g. topPrice - bottomPrice). */
+  visiblePriceSpanTicks?: bigint | null;
+  /** Default horizontal span in bars for the active timeframe (default 14). */
+  spanBars?: number;
+}
+
+export function createDefaultPositionAnchors(
+  kind: "long_position" | "short_position",
+  entry: AnchorPoint,
+  barSecStep: number,
+  defaultRr = 2,
+  options?: DefaultPositionSizingOptions,
+): { anchors: AnchorPoint[]; stopTicks: bigint; rrRatio: number } {
+  const absEntry = entry.priceTick < 0n ? -entry.priceTick : entry.priceTick;
+  const visibleSpan = options?.visiblePriceSpanTicks;
+  let stopTicks: bigint;
+  if (visibleSpan !== undefined && visibleSpan !== null && visibleSpan > 0n) {
+    // Compact TradingView-like vertical sizing: ~6% of visible price span for Stop (~12% Target at 2:1 R:R)
+    const rawStop = (visibleSpan * BigInt(DEFAULT_POSITION_STOP_VISIBLE_PCT)) / 100n;
+    stopTicks = rawStop >= 1n ? rawStop : 1n;
+  } else {
+    // Compact fallback when visible chart range is unavailable: ~0.25% stop (~0.50% target at 2:1 R:R)
+    const rawStop = absEntry > 0n ? (absEntry * 25n) / 10_000n : 10n;
+    stopTicks = rawStop >= 4n ? rawStop : absEntry > 0n ? 4n : 10n;
+  }
+  const ratioScaled = BigInt(Math.max(100, Math.round(defaultRr * 100)));
+  const rawTarget = (stopTicks * ratioScaled) / 100n;
+  const targetTicks = rawTarget >= 1n ? rawTarget : 1n;
+  const direction = kind === "short_position" ? -1n : 1n;
+  const spanBars = Math.max(1, Math.round(options?.spanBars ?? DEFAULT_POSITION_SPAN_BARS));
+  const spanSec = Math.max(1, Math.round(Math.max(1, barSecStep) * spanBars));
+  return {
+    anchors: [
+      { timeSec: entry.timeSec, priceTick: entry.priceTick },
+      { timeSec: entry.timeSec + spanSec, priceTick: entry.priceTick + direction * targetTicks },
+    ],
+    stopTicks,
+    rrRatio: Number((targetTicks * 100n + stopTicks / 2n) / stopTicks) / 100,
+  };
 }
 
 export function resizePosition(drawing: DrawingObject, handle: PositionHandle, next: AnchorPoint) {
@@ -419,8 +474,8 @@ export const DRAWING_TOOL_META: ReadonlyArray<DrawingToolMeta> = [
   { kind: "sine_line", label: "Sine line", shortLabel: "Sine", slot: "patterns", section: "CYCLES", requiredAnchors: 2, interaction: "points", defaultColor: "#34d399" },
 
   // FORECASTING, VOLUME-BASED & MEASURERS
-  { kind: "long_position", label: "Position", shortLabel: "Position", slot: "forecast", section: "FORECASTING", requiredAnchors: 3, interaction: "points", defaultColor: "#26a69a" },
-  { kind: "short_position", label: "Short position", shortLabel: "Short", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#ef5350" },
+  { kind: "long_position", label: "Risk / Reward", shortLabel: "Risk / Reward", slot: "forecast", section: "FORECASTING", requiredAnchors: 1, interaction: "points", defaultColor: "#089981" },
+  { kind: "short_position", label: "Short position", shortLabel: "Short", slot: "forecast", section: "FORECASTING", requiredAnchors: 1, interaction: "points", defaultColor: "#f23645" },
   { kind: "position_forecast", label: "Position forecast", shortLabel: "Forecast", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#38bdf8" },
   { kind: "bars_pattern", label: "Bars pattern", shortLabel: "Bars Pat", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#818cf8" },
   { kind: "ghost_feed", label: "Ghost feed", shortLabel: "Ghost", slot: "forecast", section: "FORECASTING", requiredAnchors: 2, interaction: "points", defaultColor: "#94a3b8" },
@@ -500,7 +555,7 @@ export function loadStoredFavorites(): PlacedDrawingKind[] {
     const filtered = parsed.filter(
       (k): k is PlacedDrawingKind => typeof k === "string" && valid.has(k as PlacedDrawingKind),
     );
-    return [...new Set(filtered.map(k => k === "short_position" ? "long_position" : k))];
+    return [...new Set(filtered)];
   } catch {
     return [...DEFAULT_FAVORITE_TOOLS];
   }
@@ -1254,10 +1309,20 @@ export function hitTestDrawing(
     }
 
     // 1. Anchor handles first
-    for (let ai = 0; ai < pts.length; ai++) {
-      const p = pts[ai];
-      if (p.x !== null && p.y !== null && Math.hypot(px - p.x, py - p.y) <= ANCHOR_TOL) {
-        return { drawing: d, hitKind: "anchor", anchorIndex: ai };
+    if (isFreehandKind(d.kind)) {
+      const endpointIndices = pts.length <= 1 ? (pts.length === 1 ? [0] : []) : [0, pts.length - 1];
+      for (const ai of endpointIndices) {
+        const p = pts[ai];
+        if (p.x !== null && p.y !== null && Math.hypot(px - p.x, py - p.y) <= ANCHOR_TOL) {
+          return { drawing: d, hitKind: "anchor", anchorIndex: ai };
+        }
+      }
+    } else {
+      for (let ai = 0; ai < pts.length; ai++) {
+        const p = pts[ai];
+        if (p.x !== null && p.y !== null && Math.hypot(px - p.x, py - p.y) <= ANCHOR_TOL) {
+          return { drawing: d, hitKind: "anchor", anchorIndex: ai };
+        }
       }
     }
 

@@ -1,12 +1,19 @@
 import { formatFixedE9 } from "@allegedly/ipc-client";
 import { colorWithOpacity } from "@allegedly/ui-chrome";
-import { computePositionStatLines, DEFAULT_POSITION_SETTINGS, positionDistances } from "./position-settings";
+import {
+  computePositionStatLines,
+  computeTradingViewPositionSummary,
+  DEFAULT_POSITION_SETTINGS,
+  positionDistances,
+} from "./position-settings";
 import type { CandlestickData, HistogramData, UTCTimestamp } from "lightweight-charts";
 import type { CoordinateBridge } from "../render/webgl2-orderflow-overlay";
 import {
   FIB_EXT_LEVELS,
   FIB_LEVELS,
   computeRulerMetrics,
+  freehandHandles,
+  isFreehandKind,
   rectangleHandles,
   positionHandles,
   type AnchorPoint,
@@ -589,7 +596,7 @@ export function drawVectorDrawing(
     case "fib_retracement":
       if (p0?.x != null && p0?.y != null && p1?.x != null && p1?.y != null) {
         const leftX = Math.min(p0.x, p1.x);
-        const rightX = Math.max(p0.x, p1.x, leftX + 90);
+        const rightX = Math.max(p0.x, p1.x, leftX + 2);
         ctx.save();
         ctx.globalAlpha = 0.08;
         ctx.fillRect(leftX, Math.min(p0.y, p1.y), rightX - leftX, Math.abs(p1.y - p0.y));
@@ -610,7 +617,7 @@ export function drawVectorDrawing(
       if (p0?.x != null && p0?.y != null && p1?.x != null && p1?.y != null) {
         const baseAnchor = p2?.y != null && p2?.x != null ? p2 : p1;
         const leftX = Math.min(p0.x, p1.x, baseAnchor.x ?? p1.x);
-        const rightX = Math.max(p0.x, p1.x, baseAnchor.x ?? p1.x, leftX + 110);
+        const rightX = Math.max(p0.x, p1.x, baseAnchor.x ?? p1.x, leftX + 2);
         const span = p1.y - p0.y;
         ctx.save();
         ctx.setLineDash([3, 3]);
@@ -816,39 +823,101 @@ export function drawVectorDrawing(
         const slY = bridge.priceToY(Number(stop) * tickFloat);
         if (tpY === null || slY === null) break;
         const rx = Math.min(p0.x, p1.x);
-        const rw = Math.abs(p1.x - p0.x);
+        const rw = Math.max(4, Math.abs(p1.x - p0.x));
         const entryY = p0.y;
+        const targetFill = position.targetColor || "#089981";
+        const stopFill = position.stopColor || "#f23645";
 
+        // Shaded profit (green) and risk (red) zones anchored to the entry line
         for (const zone of [
-          { y: tpY, fill: position.targetColor, opacity: position.targetOpacity },
-          { y: slY, fill: position.stopColor, opacity: position.stopOpacity },
+          { y: tpY, fill: targetFill, opacity: position.targetOpacity, borderAlpha: 0.75 },
+          { y: slY, fill: stopFill, opacity: position.stopOpacity, borderAlpha: 0.75 },
         ]) {
           const top = Math.min(entryY, zone.y);
           const height = Math.abs(zone.y - entryY);
           ctx.fillStyle = colorWithAlpha(zone.fill, zone.opacity);
           ctx.fillRect(rx, top, rw, height);
-          ctx.strokeStyle = colorWithAlpha(style?.color ?? color, 1);
+          ctx.strokeStyle = colorWithAlpha(zone.fill, zone.borderAlpha);
+          ctx.lineWidth = 1;
           ctx.strokeRect(rx, top, rw, height);
         }
 
+        // Crisp Entry divider line
         ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = selected ? "#2962ff" : "#787b86";
+        ctx.lineWidth = selected ? 1.75 : 1.25;
         ctx.setLineDash([]);
-        ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        ctx.fillStyle = textColor;
+        ctx.moveTo(rx, entryY);
+        ctx.lineTo(rx + rw, entryY);
+        ctx.stroke();
+
+        const badgeFontSize = Math.max(10, Math.min(13, fontSize));
+        ctx.font = `600 ${badgeFontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         const tickSizeE9 = BigInt(Math.round(tickFloat * 1e9));
         const digits = Math.max(2, Math.min(9, tickFloat.toString().split(".")[1]?.length ?? 0));
-        if (position.priceLabels) {
-          for (const [tick, y] of [[target, tpY], [entryTick, entryY], [stop, slY]] as const) {
-            ctx.fillText(formatFixedE9(tick * tickSizeE9, digits), rx + rw + 5, y + 4);
+        const tvSummary = computeTradingViewPositionSummary({
+          isShort,
+          entryTick,
+          targetTicks,
+          stopTicks,
+          tickSizeE9,
+          digits,
+        });
+
+        const drawRoundedPill = (
+          text: string,
+          xPos: number,
+          centerY: number,
+          bg: string,
+          fg = "#ffffff",
+          borderColor?: string,
+        ) => {
+          if (!text) return;
+          const padX = 6;
+          const tw = ctx.measureText(text).width;
+          const ph = badgeFontSize + 6;
+          const pw = tw + padX * 2;
+          const py = centerY - ph / 2;
+          const r = 4;
+          ctx.beginPath();
+          ctx.moveTo(xPos + r, py);
+          ctx.lineTo(xPos + pw - r, py);
+          ctx.quadraticCurveTo(xPos + pw, py, xPos + pw, py + r);
+          ctx.lineTo(xPos + pw, py + ph - r);
+          ctx.quadraticCurveTo(xPos + pw, py + ph, xPos + pw - r, py + ph);
+          ctx.lineTo(xPos + r, py + ph);
+          ctx.quadraticCurveTo(xPos, py + ph, xPos, py + ph - r);
+          ctx.lineTo(xPos, py + r);
+          ctx.quadraticCurveTo(xPos, py, xPos + r, py);
+          ctx.closePath();
+          ctx.fillStyle = bg;
+          ctx.fill();
+          if (borderColor) {
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = 1;
+            ctx.stroke();
           }
+          ctx.fillStyle = fg;
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, xPos + padX, centerY + 0.5);
+        };
+
+        // Right-edge price pills (high contrast in both Dark & Light modes)
+        if (position.priceLabels) {
+          drawRoundedPill(tvSummary.targetPrice, rx + rw + 6, tpY, colorWithAlpha(targetFill, 0.94));
+          drawRoundedPill(tvSummary.entryPrice, rx + rw + 6, entryY, "rgba(38, 43, 56, 0.94)");
+          drawRoundedPill(tvSummary.stopPrice, rx + rw + 6, slY, colorWithAlpha(stopFill, 0.94));
         }
-        if (selected || position.alwaysShowStats) {
+
+        // On-chart TradingView info badges (Entry, Target price & %, Stop price & %, R:R)
+        if ((selected || position.alwaysShowStats) && position.stats !== "none") {
           const lastCandle = candles[candles.length - 1];
           const currentPriceE9 =
             lastCandle && Number.isFinite(lastCandle.close)
               ? BigInt(Math.round(lastCandle.close * 1e9))
               : null;
-          const lines = computePositionStatLines({
+          const extra = computePositionStatLines({
             isShort,
             entryTick,
             targetTicks,
@@ -858,28 +927,19 @@ export function drawVectorDrawing(
             settings: position,
             currentPriceE9,
           });
-          const sep = position.compact ? "  " : " · ";
-          const drawStatPill = (text: string, xPos: number, yPos: number, bg: string) => {
-            if (!text) return;
-            const padX = 5;
-            const tw = ctx.measureText(text).width;
-            const ph = fontSize + 5;
-            ctx.fillStyle = bg;
-            ctx.fillRect(xPos, yPos - ph + 3, tw + padX * 2, ph);
-            ctx.fillStyle = textColor;
-            ctx.fillText(text, xPos + padX, yPos);
-          };
-          if (lines.tp.length > 0) {
-            const tpLabelY = isShort ? tpY + fontSize + 5 : tpY - 5;
-            drawStatPill(lines.tp.join(sep), rx + 4, tpLabelY, colorWithAlpha(position.targetColor, 0.85));
-          }
-          if (lines.center.length > 0) {
-            drawStatPill(lines.center.join(sep), rx + 4, entryY - 5, "rgba(30, 34, 45, 0.92)");
-          }
-          if (lines.sl.length > 0) {
-            const slLabelY = isShort ? slY - 5 : slY + fontSize + 5;
-            drawStatPill(lines.sl.join(sep), rx + 4, slLabelY, colorWithAlpha(position.stopColor, 0.85));
-          }
+          const extraCenter = extra.center.filter((s) => !s.startsWith("R:R"));
+          const centerText =
+            extraCenter.length > 0
+              ? `${tvSummary.entryBadge} · ${extraCenter.join(" · ")}`
+              : tvSummary.entryBadge;
+
+          const tpCenterY = isShort ? tpY + (badgeFontSize + 10) / 2 : tpY - (badgeFontSize + 10) / 2;
+          const slCenterY = isShort ? slY - (badgeFontSize + 10) / 2 : slY + (badgeFontSize + 10) / 2;
+          const badgeX = rx + 6;
+
+          drawRoundedPill(tvSummary.targetBadge, badgeX, tpCenterY, colorWithAlpha(targetFill, 0.92));
+          drawRoundedPill(centerText, badgeX, entryY, "rgba(24, 28, 39, 0.94)", "#ffffff", "rgba(255,255,255,0.16)");
+          drawRoundedPill(tvSummary.stopBadge, badgeX, slCenterY, colorWithAlpha(stopFill, 0.92));
         }
         ctx.restore();
       }
@@ -889,7 +949,7 @@ export function drawVectorDrawing(
     case "ghost_feed":
       if (p0?.x != null && p0?.y != null && p1?.x != null && p1?.y != null) {
         const rx = Math.min(p0.x, p1.x);
-        const rw = Math.max(60, Math.abs(p1.x - p0.x));
+        const rw = Math.max(4, Math.abs(p1.x - p0.x));
         ctx.save();
         ctx.globalAlpha = 0.65;
         const barsCount = 12;
@@ -1090,12 +1150,20 @@ export function drawVectorDrawing(
           ctx.lineWidth = 14;
           ctx.globalAlpha = 0.28;
         } else {
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = style?.lineWidth ?? 2.2;
         }
         ctx.beginPath();
         ctx.moveTo(valid[0].x, valid[0].y);
-        for (let i = 1; i < valid.length; i++) {
-          ctx.lineTo(valid[i].x, valid[i].y);
+        if (valid.length === 2) {
+          ctx.lineTo(valid[1].x, valid[1].y);
+        } else {
+          for (let i = 1; i < valid.length - 1; i++) {
+            const midX = (valid[i].x + valid[i + 1].x) / 2;
+            const midY = (valid[i].y + valid[i + 1].y) / 2;
+            ctx.quadraticCurveTo(valid[i].x, valid[i].y, midX, midY);
+          }
+          const last = valid[valid.length - 1];
+          ctx.lineTo(last.x, last.y);
         }
         ctx.stroke();
         ctx.restore();
@@ -1424,8 +1492,14 @@ export function drawDrawingHandles(
   selected = false,
   style?: Partial<DrawingObject>,
 ): void {
+  if (isFreehandKind(kind) && !selected) return;
   const positionPoints = positionHandles(kind, anchors, style);
-  const points = (positionPoints.length ? positionPoints : anchors).map((anchor) => ({
+  const sourceAnchors = positionPoints.length
+    ? positionPoints
+    : isFreehandKind(kind)
+      ? freehandHandles(anchors)
+      : anchors;
+  const points = sourceAnchors.map((anchor) => ({
     x: bridge.timeToX(anchor.timeSec),
     y: bridge.priceToY(Number(anchor.priceTick) * tickFloat),
     anchor,

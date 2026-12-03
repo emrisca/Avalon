@@ -113,15 +113,15 @@ export type UiButtonProps = ComponentProps<typeof Button> & {
 
 const BUTTON_VARIANT_CLS: Record<UiButtonVariant, string> = {
   default:
-    "bg-[#ededed] text-[#0d0f12] hover:bg-white",
+    "bg-[var(--app-accent,#ededed)] text-[var(--app-chrome-bg,#0d0f12)] hover:opacity-90",
   secondary:
-    "border border-white/[0.09] bg-white/[0.05] text-[#e4e4e7] hover:border-white/[0.16] hover:bg-white/[0.09]",
+    "border border-[var(--app-border,#252830)] bg-[var(--app-panel-bg,#12141a)] text-[var(--app-text-strong,#e4e4e7)] hover:bg-[var(--app-hover-bg,#1f222a)]",
   outline:
-    "border border-white/[0.09] bg-white/[0.05] text-[#e4e4e7] hover:border-white/[0.16] hover:bg-white/[0.09]",
+    "border border-[var(--app-border,#252830)] bg-[var(--app-panel-bg,#12141a)] text-[var(--app-text-strong,#e4e4e7)] hover:bg-[var(--app-hover-bg,#1f222a)]",
   ghost:
-    "bg-transparent text-[#8b8f9c] hover:bg-white/[0.06] hover:text-[#f4f4f5]",
+    "bg-transparent text-[var(--app-muted,#8b8f9c)] hover:bg-[var(--app-hover-bg,#1f222a)] hover:text-[var(--app-text-strong,#f4f4f5)]",
   destructive:
-    "border border-[#47252c] bg-[#2a151a] text-[#f27983] hover:bg-[#3b1c23] hover:text-[#fda4af]",
+    "border border-[var(--app-destructive-border,#47252c)] bg-[var(--app-destructive-bg,#2a151a)] text-[var(--app-destructive-text,#f27983)] hover:brightness-110",
 };
 
 const BUTTON_SIZE_CLS: Record<UiButtonSize, string> = {
@@ -163,9 +163,9 @@ export function UiInput({ className = "", ...rest }: InputHTMLAttributes<HTMLInp
     <input
       {...rest}
       className={[
-        "h-[30px] w-full rounded-[6px] border border-white/[0.09] bg-[#0d0f14] px-2.5 text-[12px] text-[#f4f4f5] tabular-nums",
-        "placeholder:text-[#5c6270] transition-colors",
-        "focus:border-white/30 focus:outline-none",
+        "h-[30px] w-full rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-2.5 text-[12px] text-[var(--app-text-strong,#f4f4f5)] tabular-nums",
+        "placeholder:text-[var(--app-muted,#71717a)] transition-colors",
+        "focus:border-[var(--app-accent,#ededed)] focus:outline-none",
         "disabled:cursor-not-allowed disabled:opacity-50",
         className,
       ]
@@ -204,13 +204,13 @@ export function UiSelect({ className = "", children, value, defaultValue, onChan
         id={id}
         aria-label={rest["aria-label"]}
         aria-labelledby={rest["aria-labelledby"]}
-        className={`inline-flex h-[30px] min-w-0 items-center justify-between gap-2 rounded-[6px] border border-white/[0.09] bg-[#0d0f14] px-2.5 text-left text-[12px] text-[#f4f4f5] focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/50 disabled:opacity-50 ${className}`}
+        className={`inline-flex h-[30px] min-w-0 items-center justify-between gap-2 rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-2.5 text-left text-[12px] text-[var(--app-text-strong,#f4f4f5)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--app-accent,#ededed)] disabled:opacity-50 ${className}`}
       >
         <SelectValue className="min-w-0 flex-1 truncate" />
-        <span aria-hidden="true" className="shrink-0 text-[#9ca3af]">▾</span>
+        <span aria-hidden="true" className="shrink-0 text-[var(--app-muted,#9ca3af)]">▾</span>
       </SelectTrigger>
-      <SelectContent className="z-[100] max-h-64 min-w-[var(--anchor-width)] overflow-y-auto rounded-[6px] border border-white/[0.10] bg-[var(--app-surface-bg,#16181f)] p-1 text-[12px] text-[#f4f4f5] shadow-[0_12px_32px_rgba(0,0,0,0.5)]">
-        {items.map((item) => <SelectItem key={item.value} value={item.value} disabled={item.disabled} className="flex min-h-7 cursor-pointer items-center rounded px-2 data-highlighted:bg-white/[0.08] data-selected:bg-white/[0.10] data-disabled:opacity-40">{item.label}</SelectItem>)}
+      <SelectContent className="z-[100] max-h-64 min-w-[var(--anchor-width)] overflow-y-auto rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-surface-bg,#16181f)] p-1 text-[12px] text-[var(--app-text-strong,#f4f4f5)] shadow-[0_12px_32px_rgba(0,0,0,0.28)]">
+        {items.map((item) => <SelectItem key={item.value} value={item.value} disabled={item.disabled} className="flex min-h-7 cursor-pointer items-center rounded px-2 data-highlighted:bg-[var(--app-hover-bg,#1f222a)] data-selected:bg-[var(--app-active-bg,#262933)] data-disabled:opacity-40">{item.label}</SelectItem>)}
       </SelectContent>
     </Select>
   );
@@ -228,13 +228,13 @@ export function UiSettingRow({
   control: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-white/[0.06] px-3.5 py-2.5 hover:bg-white/[0.03]">
+    <div className="flex items-center justify-between gap-4 border-b border-[var(--app-border,#252830)] px-3.5 py-2.5 hover:bg-[var(--app-hover-bg,#1f222a)]/60">
       <div className="min-w-0">
-        <div id={labelId} className="text-[12.5px] font-medium text-[#e6e8ee]">
+        <div id={labelId} className="text-[12.5px] font-medium text-[var(--app-text-strong,#e6e8ee)]">
           {label}
         </div>
         {description && (
-          <div className="mt-0.5 text-[11px] text-[#868993]">{description}</div>
+          <div className="mt-0.5 text-[11px] text-[var(--app-muted,#868993)]">{description}</div>
         )}
       </div>
       {control}

@@ -74,13 +74,13 @@ export interface ChartSettingsDialogProps {
 }
 
 const SELECT_CLS =
-  "h-[30px] rounded-[6px] border border-white/[0.09] bg-[#0d0f14] px-2.5 text-xs text-[#f4f4f5] outline-none focus:border-white/30";
+  "h-[30px] rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-2.5 text-xs text-[var(--app-text-strong,#f4f4f5)] outline-none focus:border-[var(--app-accent,#ededed)]";
 const INPUT_NUM_CLS =
-  "h-[30px] w-24 rounded-[6px] border border-white/[0.09] bg-[#0d0f14] px-2.5 font-mono text-xs tabular-nums text-[#f4f4f5] outline-none focus:border-white/30";
+  "h-[30px] w-24 rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-2.5 font-mono text-xs tabular-nums text-[var(--app-text-strong,#f4f4f5)] outline-none focus:border-[var(--app-accent,#ededed)]";
 const CHECKBOX_CLS =
-  "h-4 w-4 cursor-pointer rounded border border-[#3c414f] bg-[#181a20] accent-[#f1f3f8]";
+  "h-4 w-4 cursor-pointer rounded border border-[var(--app-border,#3c414f)] bg-[var(--app-input-bg,#181a20)] accent-[var(--app-accent,#f1f3f8)]";
 const SECTION_HDR_CLS =
-  "pt-3 first:pt-0 text-[12px] font-medium text-[#9ca3af]";
+  "pt-3 first:pt-0 text-[12px] font-medium text-[var(--app-muted,#9ca3af)]";
 
 function ColorSwatch({
   value,

@@ -10,9 +10,11 @@
 //!   maker->taker side inversion (`"BUY"` -> `Sell`, `"SELL"` -> `Buy`).
 
 use crate::parsers::{kraken_book_crc32, parse_coinbase_trade, parse_kraken_trade};
+use crate::vest_rest::{to_vest_wire_symbol, vest_symbol_matches};
 use crate::ws_client::{json_exact_decimal_str, parse_rfc3339_utc_ns};
 use allegedly_core::{
-    BookState, InstrumentId, NormalizedTick, PriceE9, ProvenanceTier, QtyE9, TimestampNs,
+    AggressorSide, BookState, InstrumentId, NormalizedTick, PriceE9, ProvenanceModifiers,
+    ProvenanceTier, QtyE9, TimestampNs,
 };
 use futures_util::{SinkExt, StreamExt};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -28,9 +30,13 @@ use tokio::sync::watch;
 use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 pub const KRAKEN_WS_V2_URL: &str = "wss://ws.kraken.com/v2";
 pub const COINBASE_ADV_TRADE_WS_URL: &str = "wss://advanced-trade-ws.coinbase.com";
+pub const VEST_WS_URL: &str = "wss://ws-prod.hz.vestmarkets.com/ws?version=1.0";
+pub const VEST_WS_SERVER_HEADER: &str = "xwebsocketserver";
+pub const VEST_WS_SERVER_VALUE: &str = "restserver0";
 pub const DEFAULT_LIVE_EVENT_CAP: usize = 8_192;
 
 pub const LIVE_CRYPTO_CANONICAL_SYMBOLS: &[&str] = &["BTC/USD", "ETH/USD", "SOL/USD"];
@@ -42,6 +48,7 @@ pub enum FeedSource {
     PaperSim,
     KrakenWsV2,
     CoinbaseAdvTrade,
+    VestMarkets,
 }
 
 impl FeedSource {
@@ -50,6 +57,7 @@ impl FeedSource {
             Self::PaperSim => "paper_sim",
             Self::KrakenWsV2 => "kraken_ws_v2",
             Self::CoinbaseAdvTrade => "coinbase_ws",
+            Self::VestMarkets => "vest_ws",
         }
     }
 
@@ -58,6 +66,7 @@ impl FeedSource {
             "paper_sim" | "paper" | "sim" => Some(Self::PaperSim),
             "kraken_ws_v2" | "kraken" => Some(Self::KrakenWsV2),
             "coinbase_ws" | "coinbase_adv_trade" | "coinbase" => Some(Self::CoinbaseAdvTrade),
+            "vest_ws" | "vest_markets" | "vest" => Some(Self::VestMarkets),
             _ => None,
         }
     }
@@ -67,9 +76,9 @@ impl FeedSource {
     pub fn resolve_live_symbol(self, symbol: &str) -> Option<(&'static str, &'static str)> {
         let norm = symbol.trim().to_ascii_uppercase();
         let canonical = match norm.as_str() {
-            "BTC/USD" | "BTC-USD" | "XBT/USD" | "XBT-USD" => "BTC/USD",
-            "ETH/USD" | "ETH-USD" => "ETH/USD",
-            "SOL/USD" | "SOL-USD" => "SOL/USD",
+            "BTC/USD" | "BTC-USD" | "BTC-PERP" | "XBT/USD" | "XBT-USD" => "BTC/USD",
+            "ETH/USD" | "ETH-USD" | "ETH-PERP" => "ETH/USD",
+            "SOL/USD" | "SOL-USD" | "SOL-PERP" => "SOL/USD",
             _ => return None,
         };
         match self {
@@ -83,6 +92,15 @@ impl FeedSource {
                 };
                 Some((canonical, wire))
             }
+            Self::VestMarkets => {
+                let wire = match canonical {
+                    "BTC/USD" => "BTC-PERP",
+                    "ETH/USD" => "ETH-PERP",
+                    "SOL/USD" => "SOL-PERP",
+                    _ => return None,
+                };
+                Some((canonical, wire))
+            }
             Self::PaperSim => None,
         }
     }
@@ -92,6 +110,7 @@ impl FeedSource {
             Self::PaperSim => None,
             Self::KrakenWsV2 => Some(KRAKEN_WS_V2_URL),
             Self::CoinbaseAdvTrade => Some(COINBASE_ADV_TRADE_WS_URL),
+            Self::VestMarkets => Some(VEST_WS_URL),
         }
     }
 }
@@ -257,7 +276,13 @@ impl LiveFeedHandle {
             return Err("LiveFeedHandle cannot be started with FeedSource::PaperSim".to_string());
         }
 
-        let wire_symbol = if config.ws_url_override.is_some() {
+        let wire_symbol = if config.source == FeedSource::VestMarkets {
+            let trimmed = config.symbol.trim();
+            if trimmed.is_empty() {
+                return Err("Symbol cannot be empty for Vest Markets".to_string());
+            }
+            to_vest_wire_symbol(trimmed)
+        } else if config.ws_url_override.is_some() {
             config
                 .source
                 .resolve_live_symbol(&config.symbol)
@@ -540,7 +565,20 @@ async fn run_live_feed_loop(
         };
         metrics.set_book_state(next_state);
 
-        let connect_fut = timeout(Duration::from_secs(10), connect_async(&cfg.url));
+        let ws_request = match build_ws_request(&cfg) {
+            Ok(req) => req,
+            Err(reason) => {
+                metrics.set_book_state(BookState::Disconnected);
+                metrics.set_last_error(reason.clone());
+                push_event_nonblocking(
+                    &mut producer,
+                    &metrics,
+                    LiveMarketEvent::Status(BookState::Disconnected, reason),
+                );
+                break;
+            }
+        };
+        let connect_fut = timeout(Duration::from_secs(10), connect_async(ws_request));
         let connect_res = tokio::select! {
             res = connect_fut => res,
             _ = shutdown_rx.changed() => break,
@@ -703,6 +741,19 @@ async fn run_live_feed_loop(
                                 break;
                             }
                         }
+                        FeedSource::VestMarkets => {
+                            if !handle_vest_message(
+                                &val,
+                                &cfg,
+                                &mut book_seq,
+                                &mut trade_seq_fallback,
+                                &mut producer,
+                                &metrics,
+                            ) {
+                                need_resync = true;
+                                break;
+                            }
+                        }
                         FeedSource::PaperSim => break,
                     }
                 }
@@ -771,8 +822,415 @@ fn build_subscribe_messages(cfg: &WorkerConfig) -> Vec<String> {
             })
             .to_string(),
         ],
+        FeedSource::VestMarkets => vec![
+            serde_json::json!({
+                "method": "SUBSCRIBE",
+                "params": [
+                    "tickers",
+                    format!("{}@trades", cfg.wire_symbol),
+                    format!("{}@depth", cfg.wire_symbol),
+                    format!("{}@kline_1m", cfg.wire_symbol),
+                ],
+                "id": 1
+            })
+            .to_string(),
+        ],
         FeedSource::PaperSim => Vec::new(),
     }
+}
+
+fn build_ws_request(
+    cfg: &WorkerConfig,
+) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
+    let mut req = cfg
+        .url
+        .as_str()
+        .into_client_request()
+        .map_err(|e| format!("invalid ws url '{}': {e}", cfg.url))?;
+    if cfg.source == FeedSource::VestMarkets {
+        let name = http::header::HeaderName::from_static(VEST_WS_SERVER_HEADER);
+        let value = http::header::HeaderValue::from_static(VEST_WS_SERVER_VALUE);
+        req.headers_mut().insert(name, value);
+    }
+    Ok(req)
+}
+
+fn now_utc_ns() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+        .unwrap_or(0)
+}
+
+fn parse_vest_ts_ns(val: &Value) -> i64 {
+    if let Some(n) = val.as_i64() {
+        // Milliseconds if >= 1e12, seconds otherwise
+        if n.abs() >= 1_000_000_000_000 {
+            n.saturating_mul(1_000_000)
+        } else {
+            n.saturating_mul(1_000_000_000)
+        }
+    } else if let Some(s) = val.as_str() {
+        if let Ok(n) = s.trim().parse::<i64>() {
+            if n.abs() >= 1_000_000_000_000 {
+                n.saturating_mul(1_000_000)
+            } else {
+                n.saturating_mul(1_000_000_000)
+            }
+        } else {
+            parse_rfc3339_utc_ns(s).unwrap_or(0)
+        }
+    } else {
+        0
+    }
+}
+
+fn parse_vest_l2_side(levels: Option<&Vec<Value>>) -> Vec<(i64, i64)> {
+    let Some(arr) = levels else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for lv in arr {
+        let (p_str, q_str) = if let Some(pair) = lv.as_array() {
+            if pair.len() < 2 {
+                continue;
+            }
+            let Some(p) = json_exact_decimal_str(&pair[0]) else {
+                continue;
+            };
+            let Some(q) = json_exact_decimal_str(&pair[1]) else {
+                continue;
+            };
+            (p, q)
+        } else {
+            let Some(p) = lv.get("price").and_then(json_exact_decimal_str) else {
+                continue;
+            };
+            let Some(q) = lv
+                .get("qty")
+                .or_else(|| lv.get("quantity"))
+                .or_else(|| lv.get("size"))
+                .and_then(json_exact_decimal_str)
+            else {
+                continue;
+            };
+            (p, q)
+        };
+        if let (Ok(px), Ok(qty)) = (PriceE9::parse(&p_str), QtyE9::parse(&q_str))
+            && qty.0 > 0
+        {
+            out.push((px.0, qty.0));
+        }
+    }
+    out
+}
+
+fn handle_vest_message(
+    val: &Value,
+    cfg: &WorkerConfig,
+    book_seq: &mut u64,
+    trade_seq_fallback: &mut u64,
+    producer: &mut Producer<LiveMarketEvent>,
+    metrics: &LiveFeedMetrics,
+) -> bool {
+    let channel = val
+        .get("channel")
+        .or_else(|| val.get("stream"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let Some(data) = val.get("data") else {
+        return true;
+    };
+
+    // For symbol-scoped channels (e.g. `BTC-PERP@trades`, `AAPL-USD-PERP@depth`, `BTC-PERP@kline_1m`),
+    // ensure the channel prefix matches our active subscribed wire symbol.
+    if let Some((chan_sym, _)) = channel.split_once('@')
+        && !vest_symbol_matches(&cfg.wire_symbol, chan_sym)
+    {
+        return true;
+    }
+
+    if channel.ends_with("@trades") || channel == "trades" {
+        let items: Vec<&Value> = if let Some(arr) = data.as_array() {
+            arr.iter().collect()
+        } else {
+            vec![data]
+        };
+        for item in items {
+            let (p_str, q_str, raw_ts_ns, is_buyer_maker, seq) = if let Some(arr) = item.as_array() {
+                if arr.len() < 4 {
+                    continue;
+                }
+                let Some(p) = json_exact_decimal_str(&arr[1]) else {
+                    continue;
+                };
+                let Some(q) = json_exact_decimal_str(&arr[2]) else {
+                    continue;
+                };
+                let ts = parse_vest_ts_ns(&arr[3]);
+                let maker_buy = arr.get(4).and_then(Value::as_bool).unwrap_or(false);
+                let seq_num = arr
+                    .first()
+                    .and_then(Value::as_u64)
+                    .unwrap_or_else(|| {
+                        let s = *trade_seq_fallback;
+                        *trade_seq_fallback = trade_seq_fallback.saturating_add(1);
+                        s
+                    });
+                (p, q, ts, maker_buy, seq_num)
+            } else {
+                let Some(p) = item
+                    .get("price")
+                    .or_else(|| item.get("p"))
+                    .and_then(json_exact_decimal_str)
+                else {
+                    continue;
+                };
+                let Some(q) = item
+                    .get("qty")
+                    .or_else(|| item.get("q"))
+                    .or_else(|| item.get("size"))
+                    .and_then(json_exact_decimal_str)
+                else {
+                    continue;
+                };
+                let ts = item
+                    .get("time")
+                    .or_else(|| item.get("T"))
+                    .or_else(|| item.get("timestamp"))
+                    .map(parse_vest_ts_ns)
+                    .unwrap_or(0);
+                let maker_buy = item
+                    .get("isBuyerMaker")
+                    .or_else(|| item.get("m"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| {
+                        item.get("side")
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| s.eq_ignore_ascii_case("sell"))
+                    });
+                let seq_num = item
+                    .get("id")
+                    .or_else(|| item.get("t"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or_else(|| {
+                        let s = *trade_seq_fallback;
+                        *trade_seq_fallback = trade_seq_fallback.saturating_add(1);
+                        s
+                    });
+                (p, q, ts, maker_buy, seq_num)
+            };
+
+            let ts_ns = if raw_ts_ns > 0 { raw_ts_ns } else { now_utc_ns() };
+            let (Ok(px), Ok(qty)) = (PriceE9::parse(&p_str), QtyE9::parse(&q_str)) else {
+                metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
+                continue;
+            };
+            let aggressor = if is_buyer_maker {
+                AggressorSide::Sell
+            } else {
+                AggressorSide::Buy
+            };
+            let tick = NormalizedTick::new(
+                TimestampNs(ts_ns),
+                TimestampNs(ts_ns),
+                cfg.instrument_id,
+                seq,
+                px,
+                qty,
+                PriceE9(0),
+                PriceE9(0),
+                aggressor,
+                ProvenanceTier::ExactTickAggr,
+                ProvenanceModifiers::default(),
+            );
+            metrics.trades_received.fetch_add(1, Ordering::Relaxed);
+            metrics.set_book_state(BookState::Live);
+            metrics.clear_last_error();
+            push_event_nonblocking(producer, metrics, LiveMarketEvent::Trade(tick));
+        }
+        return true;
+    }
+
+    if channel.ends_with("@depth") || channel == "depth" {
+        let mut bids = parse_vest_l2_side(data.get("bids").and_then(Value::as_array));
+        let mut asks = parse_vest_l2_side(data.get("asks").and_then(Value::as_array));
+        bids.sort_by(|a, b| b.0.cmp(&a.0));
+        asks.sort_by(|a, b| a.0.cmp(&b.0));
+        let max_lv = cfg.book_depth as usize;
+        bids.truncate(max_lv);
+        asks.truncate(max_lv);
+        *book_seq = book_seq.saturating_add(1);
+        metrics.l2_updates.fetch_add(1, Ordering::Relaxed);
+        metrics.set_book_state(BookState::Live);
+        metrics.clear_last_error();
+        push_event_nonblocking(
+            producer,
+            metrics,
+            LiveMarketEvent::L2Snapshot(LiveL2Snapshot {
+                book_seq: *book_seq,
+                bids,
+                asks,
+                book_state: BookState::Live,
+                provenance_tier: ProvenanceTier::ExactTickAggr,
+            }),
+        );
+        return true;
+    }
+
+    if channel.contains("@kline") || channel == "kline" {
+        let bar = if let Some(arr) = data.as_array() {
+            if arr.len() >= 5 {
+                let ts_open_ns = parse_vest_ts_ns(&arr[0]);
+                let open = json_exact_decimal_str(&arr[1]).and_then(|s| PriceE9::parse(&s).ok());
+                let high = json_exact_decimal_str(&arr[2]).and_then(|s| PriceE9::parse(&s).ok());
+                let low = json_exact_decimal_str(&arr[3]).and_then(|s| PriceE9::parse(&s).ok());
+                let close = json_exact_decimal_str(&arr[4]).and_then(|s| PriceE9::parse(&s).ok());
+                let vol = arr
+                    .get(6)
+                    .or_else(|| arr.get(5))
+                    .and_then(json_exact_decimal_str)
+                    .and_then(|s| QtyE9::parse(&s).ok())
+                    .unwrap_or(QtyE9(0));
+                match (open, high, low, close) {
+                    (Some(o), Some(h), Some(l), Some(c)) => Some(LiveOhlcBar {
+                        ts_open_ns,
+                        open_e9: o.0,
+                        high_e9: h.0,
+                        low_e9: l.0,
+                        close_e9: c.0,
+                        volume_e9: vol.0,
+                        interval_mins: cfg.ohlc_interval_mins,
+                    }),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        } else {
+            let k = data.get("k").unwrap_or(data);
+            let ts_open_ns = k
+                .get("t")
+                .or_else(|| k.get("openTime"))
+                .map(parse_vest_ts_ns)
+                .unwrap_or(0);
+            let open = k
+                .get("o")
+                .or_else(|| k.get("open"))
+                .and_then(json_exact_decimal_str)
+                .and_then(|s| PriceE9::parse(&s).ok());
+            let high = k
+                .get("h")
+                .or_else(|| k.get("high"))
+                .and_then(json_exact_decimal_str)
+                .and_then(|s| PriceE9::parse(&s).ok());
+            let low = k
+                .get("l")
+                .or_else(|| k.get("low"))
+                .and_then(json_exact_decimal_str)
+                .and_then(|s| PriceE9::parse(&s).ok());
+            let close = k
+                .get("c")
+                .or_else(|| k.get("close"))
+                .and_then(json_exact_decimal_str)
+                .and_then(|s| PriceE9::parse(&s).ok());
+            let vol = k
+                .get("v")
+                .or_else(|| k.get("volume"))
+                .and_then(json_exact_decimal_str)
+                .and_then(|s| QtyE9::parse(&s).ok())
+                .unwrap_or(QtyE9(0));
+            match (open, high, low, close) {
+                (Some(o), Some(h), Some(l), Some(c)) => Some(LiveOhlcBar {
+                    ts_open_ns,
+                    open_e9: o.0,
+                    high_e9: h.0,
+                    low_e9: l.0,
+                    close_e9: c.0,
+                    volume_e9: vol.0,
+                    interval_mins: cfg.ohlc_interval_mins,
+                }),
+                _ => None,
+            }
+        };
+
+        if let Some(mut ohlc) = bar {
+            if ohlc.ts_open_ns <= 0 {
+                let minute_ns = 60_000_000_000i64;
+                ohlc.ts_open_ns = (now_utc_ns() / minute_ns) * minute_ns;
+            }
+            metrics.ohlc_received.fetch_add(1, Ordering::Relaxed);
+            metrics.set_book_state(BookState::Live);
+            metrics.clear_last_error();
+            push_event_nonblocking(producer, metrics, LiveMarketEvent::OhlcBar(ohlc));
+        } else {
+            metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
+        }
+        return true;
+    }
+
+    if channel == "tickers" {
+        let items: Vec<&Value> = if let Some(arr) = data.as_array() {
+            arr.iter().collect()
+        } else if let Some(arr) = data
+            .get("tickers")
+            .or_else(|| data.get("data"))
+            .and_then(Value::as_array)
+        {
+            arr.iter().collect()
+        } else {
+            vec![data]
+        };
+        for item in items {
+            let sym = item
+                .get("symbol")
+                .or_else(|| item.get("s"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !vest_symbol_matches(&cfg.wire_symbol, sym) {
+                continue;
+            }
+            if let Some(px_str) = item
+                .get("lastPrice")
+                .or_else(|| item.get("markPrice"))
+                .or_else(|| item.get("indexPrice"))
+                .or_else(|| item.get("p"))
+                .or_else(|| item.get("c"))
+                .and_then(json_exact_decimal_str)
+                && let Ok(px) = PriceE9::parse(&px_str)
+                && px.0 > 0
+            {
+                let raw_ts_ns = item
+                    .get("time")
+                    .or_else(|| item.get("timestamp"))
+                    .or_else(|| item.get("T"))
+                    .map(parse_vest_ts_ns)
+                    .unwrap_or(0);
+                let ts_ns = if raw_ts_ns > 0 { raw_ts_ns } else { now_utc_ns() };
+                let seq = *trade_seq_fallback;
+                *trade_seq_fallback = trade_seq_fallback.saturating_add(1);
+                let tick = NormalizedTick::new(
+                    TimestampNs(ts_ns),
+                    TimestampNs(ts_ns),
+                    cfg.instrument_id,
+                    seq,
+                    px,
+                    QtyE9(0),
+                    PriceE9(0),
+                    PriceE9(0),
+                    AggressorSide::Unknown,
+                    ProvenanceTier::EstimatedL1Quote,
+                    ProvenanceModifiers::default(),
+                );
+                metrics.set_book_state(BookState::Live);
+                metrics.clear_last_error();
+                push_event_nonblocking(producer, metrics, LiveMarketEvent::Trade(tick));
+            }
+        }
+        return true;
+    }
+
+    true
 }
 
 /// Returns `false` when a fail-closed fault (e.g. CRC32 mismatch) requires immediate WS resync.
@@ -1509,6 +1967,224 @@ mod tests {
 
         assert!(st.dropped_events > 0, "expected ring drops on cap=2 burst");
         assert_eq!(st.book_state, BookState::Stale);
+    }
+
+    #[test]
+    fn vest_mock_ws_header_subscribe_streams_and_reconnects() {
+        let (addr_tx, addr_rx) = std::sync::mpsc::channel();
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                addr_tx.send(addr).unwrap();
+
+                // Accept connection #1, verify header + subscribe, emit data, then drop to test reconnect
+                for conn_idx in 0..2 {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    let mut saw_header = false;
+                    let mut ws = tokio_tungstenite::accept_hdr_async(
+                        stream,
+                        |req: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                         resp: tokio_tungstenite::tungstenite::handshake::server::Response| {
+                            if let Some(val) = req.headers().get(VEST_WS_SERVER_HEADER)
+                                && val == VEST_WS_SERVER_VALUE
+                            {
+                                saw_header = true;
+                            }
+                            Ok(resp)
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    assert!(saw_header, "expected xwebsocketserver: restserver0 header");
+
+                    let sub_msg = ws.next().await.unwrap().unwrap();
+                    let sub_json: Value =
+                        serde_json::from_str(sub_msg.to_text().unwrap()).unwrap();
+                    assert_eq!(sub_json["method"], "SUBSCRIBE");
+                    assert_eq!(sub_json["id"], 1);
+                    let params = sub_json["params"].as_array().unwrap();
+                    assert_eq!(params.len(), 4);
+                    assert_eq!(params[0], "tickers");
+                    assert_eq!(params[1], "BTC-PERP@trades");
+                    assert_eq!(params[2], "BTC-PERP@depth");
+                    assert_eq!(params[3], "BTC-PERP@kline_1m");
+
+                    if conn_idx == 0 {
+                        ws.send(Message::Text(
+                            serde_json::json!({
+                                "channel": "BTC-PERP@trades",
+                                "data": {
+                                    "id": 101,
+                                    "price": "95100.50",
+                                    "qty": "0.25",
+                                    "time": 1732500000000_i64,
+                                    "isBuyerMaker": false
+                                }
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await
+                        .unwrap();
+                        ws.send(Message::Text(
+                            serde_json::json!({
+                                "channel": "BTC-PERP@depth",
+                                "data": {
+                                    "bids": [["95099.50", "1.5"]],
+                                    "asks": [["95101.00", "2.0"]]
+                                }
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await
+                        .unwrap();
+                        ws.send(Message::Text(
+                            serde_json::json!({
+                                "channel": "BTC-PERP@kline_1m",
+                                "data": [1732500000000_i64, "95000.0", "95150.0", "94990.0", "95100.5", 1732500059999_i64, "12.5"]
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await
+                        .unwrap();
+                        ws.send(Message::Text(
+                            serde_json::json!({
+                                "channel": "tickers",
+                                "data": [{"symbol": "BTC-PERP", "markPrice": "95102.00", "time": 1732500001000_i64}]
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await
+                        .unwrap();
+                        // Drop socket to trigger automatic reconnect + resubscribe
+                        let _ = ws.close(None).await;
+                    } else {
+                        ws.send(Message::Text(
+                            serde_json::json!({
+                                "channel": "BTC-PERP@trades",
+                                "data": {
+                                    "id": 102,
+                                    "price": "95105.00",
+                                    "qty": "0.50",
+                                    "time": 1732500005000_i64,
+                                    "isBuyerMaker": true
+                                }
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await
+                        .unwrap();
+                        tokio::time::sleep(Duration::from_millis(120)).await;
+                        let _ = ws.close(None).await;
+                    }
+                }
+            });
+        });
+        let addr = addr_rx.recv().unwrap();
+
+        let mut cfg = LiveFeedConfig::new(FeedSource::VestMarkets, "BTC/USD", InstrumentId(1));
+        cfg.ws_url_override = Some(format!("ws://{addr}"));
+        let mut handle = LiveFeedHandle::start(cfg).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut trades = 0u64;
+        let mut l2s = 0u64;
+        let mut ohlcs = 0u64;
+        while Instant::now() < deadline {
+            while let Some(ev) = handle.try_recv() {
+                match ev {
+                    LiveMarketEvent::Trade(_) => trades += 1,
+                    LiveMarketEvent::L2Snapshot(_) => l2s += 1,
+                    LiveMarketEvent::OhlcBar(_) => ohlcs += 1,
+                    LiveMarketEvent::Status(_, _) => {}
+                }
+            }
+            if trades >= 3 && l2s >= 1 && ohlcs >= 1 && handle.status_snapshot().reconnects >= 1 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+
+        let st = handle.status_snapshot();
+        handle.stop();
+        server_thread.join().unwrap();
+
+        assert!(trades >= 3, "expected trades + ticker mark tick, got {trades}");
+        assert!(l2s >= 1, "expected depth snapshot, got {l2s}");
+        assert!(ohlcs >= 1, "expected kline_1m bar, got {ohlcs}");
+        assert!(st.reconnects >= 1, "expected automatic reconnect after drop");
+        assert_eq!(st.parse_errors, 0);
+    }
+
+    #[test]
+    fn vest_tickers_fallback_timestamp_and_channel_prefix_filtering() {
+        let (mut producer, mut consumer) = RingBuffer::<LiveMarketEvent>::new(16);
+        let metrics = LiveFeedMetrics::new();
+        let cfg = WorkerConfig {
+            source: FeedSource::VestMarkets,
+            url: VEST_WS_URL.to_string(),
+            wire_symbol: "AAPL-USD-PERP".to_string(),
+            instrument_id: InstrumentId(42),
+            ohlc_interval_mins: 1,
+            book_depth: 25,
+        };
+        let mut book_seq = 0u64;
+        let mut trade_seq = 1u64;
+
+        // Mismatched symbol-scoped channel must be ignored.
+        let other_trade = serde_json::json!({
+            "channel": "BTC-PERP@trades",
+            "data": [{ "id": 1, "price": "95000.0", "qty": "1.0", "time": 1_732_500_000_000i64 }]
+        });
+        assert!(handle_vest_message(
+            &other_trade,
+            &cfg,
+            &mut book_seq,
+            &mut trade_seq,
+            &mut producer,
+            &metrics,
+        ));
+        assert!(consumer.pop().is_err());
+
+        // Wrapped tickers payload without `time` must match `AAPL-USD-PERP` and synthesize non-zero UTC ns.
+        let ticker_msg = serde_json::json!({
+            "channel": "tickers",
+            "data": {
+                "tickers": [
+                    { "symbol": "BTC-PERP", "lastPrice": "95000.0" },
+                    { "symbol": "AAPL-USD-PERP", "lastPrice": "234.56", "markPrice": "234.50" }
+                ]
+            }
+        });
+        assert!(handle_vest_message(
+            &ticker_msg,
+            &cfg,
+            &mut book_seq,
+            &mut trade_seq,
+            &mut producer,
+            &metrics,
+        ));
+        match consumer.pop().expect("expected matched ticker event") {
+            LiveMarketEvent::Trade(tick) => {
+                assert_eq!(tick.price_e9, 234_560_000_000);
+                assert!(
+                    tick.ts_exchange_ns > 1_700_000_000_000_000_000,
+                    "missing ticker timestamp must fall back to current UTC ns, got {}",
+                    tick.ts_exchange_ns
+                );
+            }
+            other => panic!("expected Trade event from ticker, got {other:?}"),
+        }
+        assert!(consumer.pop().is_err());
     }
 
     #[test]
