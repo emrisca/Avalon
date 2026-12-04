@@ -4604,10 +4604,9 @@ export function ChartPanel({
         });
     }
 
-    const scheduleFlush = () => {
-      if (rafId !== 0) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = 0;
+    let lastFlushMs = 0;
+    const flushPendingFrame = () => {
+      lastFlushMs = performance.now();
         if (pendingBar && pendingVol && !replayOpenRef.current) {
           const res = applyBarHysteresis(activeCandles, pendingBar, hasPagedHistory);
           activeCandles = res.bars;
@@ -4690,7 +4689,7 @@ export function ChartPanel({
           const nowMs = performance.now();
           onLivePriceSampleRef.current?.(symbol, pendingBar.close, previousClose);
           publishSeriesSnapshot();
-          if (nowMs - lastStudyRecomputeMs >= 1200) {
+          if (nowMs - lastStudyRecomputeMs >= 400) {
             lastStudyRecomputeMs = nowMs;
             onSeriesUpdatedRef.current?.();
           }
@@ -4704,7 +4703,24 @@ export function ChartPanel({
         }
         syncAlertBadgePositions();
         emitDataWindow();
+    };
+
+    const scheduleFlush = () => {
+      if (rafId !== 0) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        flushPendingFrame();
       });
+    };
+
+    // Eliminates the double-rAF hop when frames arrive from TauriTransportAdapter's
+    // already-rAF-synced binary poll loop, while still coalescing rapid intra-frame bursts.
+    const flushLiveCandleNow = () => {
+      if (rafId === 0 && performance.now() - lastFlushMs >= 4) {
+        flushPendingFrame();
+      } else {
+        scheduleFlush();
+      }
     };
 
     let tpoBackfillRequested = false;
@@ -5024,7 +5040,7 @@ export function ChartPanel({
             if (visibilityRef.current.footprint || visibilityRef.current.tpo) {
               pendingPrimitiveDirty = true;
             }
-            scheduleFlush();
+            flushLiveCandleNow();
           }
         } else if (hdr.frameType === FrameType.LIVE_L2_BOOK_BATCH) {
           // If a live depth update arrives before any trade/ticker for the current bucket,
@@ -5108,7 +5124,7 @@ export function ChartPanel({
                   pendingBuyVol = nextForming.buyVolume;
                   pendingSellVol = nextForming.sellVolume;
                   onLivePriceSampleRef.current?.(symbol, mid, previousClose);
-                  scheduleFlush();
+                  flushLiveCandleNow();
                 }
               }
             }

@@ -624,42 +624,105 @@ async fn run_live_feed_loop(
             metrics.reconnects.fetch_add(1, Ordering::Relaxed);
         }
         attempt = attempt.saturating_add(1);
-        backoff_ms = 100;
         metrics.connected.store(true, Ordering::Release);
         metrics.set_book_state(BookState::Rebuilding);
 
         let subs = build_subscribe_messages(&cfg);
         let mut sub_failed = false;
         for msg in subs {
-            if let Err(e) = ws.send(Message::Text(msg.into())).await {
-                let reason = format!("ws subscribe send failed: {e}");
-                metrics.set_book_state(BookState::Disconnected);
-                metrics.set_last_error(reason.clone());
-                push_event_nonblocking(
-                    &mut producer,
-                    &metrics,
-                    LiveMarketEvent::Status(BookState::Disconnected, reason),
-                );
-                sub_failed = true;
-                break;
+            let send_res = timeout(Duration::from_secs(5), ws.send(Message::Text(msg.into()))).await;
+            match send_res {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    let reason = format!("ws subscribe send failed: {e}");
+                    metrics.set_book_state(BookState::Disconnected);
+                    metrics.set_last_error(reason.clone());
+                    push_event_nonblocking(
+                        &mut producer,
+                        &metrics,
+                        LiveMarketEvent::Status(BookState::Disconnected, reason),
+                    );
+                    sub_failed = true;
+                    break;
+                }
+                Err(_) => {
+                    let reason = "ws subscribe send timeout".to_string();
+                    metrics.set_book_state(BookState::Disconnected);
+                    metrics.set_last_error(reason.clone());
+                    push_event_nonblocking(
+                        &mut producer,
+                        &metrics,
+                        LiveMarketEvent::Status(BookState::Disconnected, reason),
+                    );
+                    sub_failed = true;
+                    break;
+                }
             }
         }
         if sub_failed {
-            let _ = ws.close(None).await;
-            if sleep_or_shutdown(Duration::from_millis(150), &mut shutdown_rx).await {
+            drop(ws);
+            if sleep_or_shutdown(Duration::from_millis(backoff_ms), &mut shutdown_rx).await {
                 break;
             }
+            backoff_ms = (backoff_ms * 2).min(4_000);
             continue;
         }
 
         let mut kraken_book = KrakenL2Book::default();
         let mut expected_cb_seq: Option<u64> = None;
         let mut need_resync = false;
+        let mut stream_broken = false;
+        let mut received_data = false;
+
+        // Periodic client-side WebSocket keepalive ping (every 15s) + idle watchdog (45s)
+        // so exchanges/load-balancers do not reset idle sockets and half-open streams self-heal.
+        let mut ping_interval = tokio::time::interval(Duration::from_secs(15));
+        ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping_interval.tick().await; // consume immediate initial tick
+        let mut last_activity = tokio::time::Instant::now();
+        const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
         while !*shutdown_rx.borrow() {
-            let next_msg = tokio::select! {
-                msg = ws.next() => msg,
+            let next_event = tokio::select! {
+                msg = ws.next() => Some(msg),
+                _ = ping_interval.tick() => None,
                 _ = shutdown_rx.changed() => break,
+            };
+
+            let Some(next_msg) = next_event else {
+                // Keepalive tick fired
+                if last_activity.elapsed() >= WS_IDLE_TIMEOUT {
+                    let reason = "ws idle timeout — reconnecting".to_string();
+                    metrics.set_book_state(BookState::Disconnected);
+                    metrics.set_last_error(reason.clone());
+                    push_event_nonblocking(
+                        &mut producer,
+                        &metrics,
+                        LiveMarketEvent::Status(BookState::Disconnected, reason),
+                    );
+                    stream_broken = true;
+                    need_resync = true;
+                    break;
+                }
+                let ping_res = timeout(
+                    Duration::from_secs(3),
+                    ws.send(Message::Ping(Vec::new().into())),
+                )
+                .await;
+                if !matches!(ping_res, Ok(Ok(()))) {
+                    let reason = "ws keepalive ping failed — reconnecting".to_string();
+                    metrics.set_book_state(BookState::Disconnected);
+                    metrics.set_last_error(reason.clone());
+                    push_event_nonblocking(
+                        &mut producer,
+                        &metrics,
+                        LiveMarketEvent::Status(BookState::Disconnected, reason),
+                    );
+                    stream_broken = true;
+                    need_resync = true;
+                    break;
+                }
+                continue;
             };
 
             let Some(msg_res) = next_msg else {
@@ -669,6 +732,7 @@ async fn run_live_feed_loop(
                     &metrics,
                     LiveMarketEvent::Status(BookState::Disconnected, "ws stream ended".into()),
                 );
+                stream_broken = true;
                 need_resync = true;
                 break;
             };
@@ -684,14 +748,17 @@ async fn run_live_feed_loop(
                         &metrics,
                         LiveMarketEvent::Status(BookState::Disconnected, reason),
                     );
+                    stream_broken = true;
                     need_resync = true;
                     break;
                 }
             };
 
+            last_activity = tokio::time::Instant::now();
+
             match msg {
                 Message::Ping(payload) => {
-                    let _ = ws.send(Message::Pong(payload)).await;
+                    let _ = timeout(Duration::from_secs(2), ws.send(Message::Pong(payload))).await;
                     continue;
                 }
                 Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
@@ -705,6 +772,7 @@ async fn run_live_feed_loop(
                             "ws closed by peer".into(),
                         ),
                     );
+                    stream_broken = true;
                     need_resync = true;
                     break;
                 }
@@ -713,6 +781,10 @@ async fn run_live_feed_loop(
                         metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
                         continue;
                     };
+                    if !received_data {
+                        received_data = true;
+                        backoff_ms = 150;
+                    }
 
                     match cfg.source {
                         FeedSource::KrakenWsV2 => {
@@ -761,13 +833,24 @@ async fn run_live_feed_loop(
         }
 
         metrics.connected.store(false, Ordering::Release);
-        let _ = ws.close(None).await;
+        if stream_broken {
+            // Never await a closing handshake on an already-reset/broken socket (can stall indefinitely).
+            drop(ws);
+        } else {
+            let _ = timeout(Duration::from_millis(250), ws.close(None)).await;
+        }
 
         if *shutdown_rx.borrow() {
             break;
         }
-        if need_resync && sleep_or_shutdown(Duration::from_millis(50), &mut shutdown_rx).await {
-            break;
+        if need_resync {
+            let delay = if received_data { 150 } else { backoff_ms };
+            if sleep_or_shutdown(Duration::from_millis(delay), &mut shutdown_rx).await {
+                break;
+            }
+            if !received_data {
+                backoff_ms = (backoff_ms * 2).min(4_000);
+            }
         }
     }
 
