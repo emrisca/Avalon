@@ -2865,7 +2865,7 @@ export function ChartPanel({
             lineWidth: 1,
             lineStyle: LineStyle.Dotted,
             axisLabelVisible: true,
-            title: `DRAFT ${draftLimitOrder.side === "buy" ? "BUY" : "SELL"} LIMIT`,
+            title: "",
           });
           bracketPriceLinesRef.current.set("draft:entry", draftLine);
           added.push(draftLine);
@@ -2881,7 +2881,7 @@ export function ChartPanel({
               lineWidth: 1,
               lineStyle: LineStyle.Dotted,
               axisLabelVisible: true,
-              title: "ARMED TP",
+              title: "",
             });
             bracketPriceLinesRef.current.set("draft:tp", tpLine);
             added.push(tpLine);
@@ -2897,7 +2897,7 @@ export function ChartPanel({
               lineWidth: 1,
               lineStyle: LineStyle.Dotted,
               axisLabelVisible: true,
-              title: "ARMED SL",
+              title: "",
             });
             bracketPriceLinesRef.current.set("draft:sl", slLine);
             added.push(slLine);
@@ -2921,7 +2921,7 @@ export function ChartPanel({
             lineWidth: 1,
             lineStyle: isPosition ? LineStyle.Solid : LineStyle.Dashed,
             axisLabelVisible: true,
-            title: isPosition ? `${target.label} ${target.qty.toFixed(2)}` : target.label,
+            title: "",
           });
           bracketPriceLinesRef.current.set(entryKey, entryLine);
           added.push(entryLine);
@@ -2937,7 +2937,7 @@ export function ChartPanel({
               lineWidth: 1,
               lineStyle: isPosition ? LineStyle.Dashed : LineStyle.Dotted,
               axisLabelVisible: true,
-              title: isPosition ? "LIVE TP" : "ARMED TP",
+              title: "",
             });
             bracketPriceLinesRef.current.set(`${target.key}:tp`, tpLine);
             added.push(tpLine);
@@ -2953,7 +2953,7 @@ export function ChartPanel({
               lineWidth: 1,
               lineStyle: isPosition ? LineStyle.Dashed : LineStyle.Dotted,
               axisLabelVisible: true,
-              title: isPosition ? "LIVE SL" : "ARMED SL",
+              title: "",
             });
             bracketPriceLinesRef.current.set(`${target.key}:sl`, slLine);
             added.push(slLine);
@@ -7559,7 +7559,7 @@ export function ChartPanel({
                     syncAlertBadgePositionsRef.current();
                   }}
                   title="Drag to position limit order, then click ✓ to confirm"
-                  className={`pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border border-dashed bg-[#131722]/92 text-[11px] font-medium text-[#e6e8ee] shadow-[0_4px_14px_rgba(0,0,0,0.45)] select-none ${
+                  className={`pointer-events-auto absolute right-[82px] top-0 z-[22] flex h-6 cursor-ns-resize items-center overflow-hidden rounded border border-dashed bg-[#131722]/92 text-[11px] font-medium text-[#e6e8ee] shadow-[0_4px_14px_rgba(0,0,0,0.45)] select-none ${
                     isBuy ? "border-sky-400/75" : "border-rose-400/75"
                   }`}
                 >
@@ -8065,10 +8065,10 @@ export function ChartPanel({
                     title={isPosition ? `${target.label} position` : "Drag to move working limit order"}
                     className={
                       isPosition
-                        ? `pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 items-center overflow-hidden rounded border bg-[#131722] text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_10px_rgba(0,0,0,0.4)] select-none ${
+                        ? `pointer-events-auto absolute right-[82px] top-0 z-[22] flex h-6 items-center overflow-hidden rounded border bg-[#131722] text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_10px_rgba(0,0,0,0.4)] select-none ${
                             isLong ? "border-[#089981]" : "border-[#f23645]"
                           }`
-                        : `pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border bg-[#131722]/95 text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_10px_rgba(0,0,0,0.38)] select-none ${
+                        : `pointer-events-auto absolute right-[82px] top-0 z-[22] flex h-6 cursor-ns-resize items-center overflow-hidden rounded border bg-[#131722]/95 text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_10px_rgba(0,0,0,0.38)] select-none ${
                             isLong ? "border-[#089981]/75" : "border-[#f23645]/75"
                           }`
                     }

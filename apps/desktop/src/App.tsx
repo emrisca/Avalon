@@ -1518,13 +1518,17 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         .then((nextAccount) => {
           setAccount(nextAccount);
           if (bracket && (bracket.takeProfit !== undefined || bracket.stopLoss !== undefined)) {
-            const newestForSymbol = [...nextAccount.orders]
-              .reverse()
-              .find((o) => o.symbol === symbol);
-            if (newestForSymbol && newestForSymbol.status === "working") {
-              handleUpdateOrderBracket(orderBracketKey(newestForSymbol.order_id), bracket);
-            } else {
+            if (orderType === "market") {
               handleUpdateOrderBracket(positionBracketKey(symbol), bracket);
+            } else {
+              const workingForSymbol = [...nextAccount.orders]
+                .reverse()
+                .find((o) => o.symbol === symbol && o.status === "working");
+              if (workingForSymbol) {
+                handleUpdateOrderBracket(orderBracketKey(workingForSymbol.order_id), bracket);
+              } else {
+                handleUpdateOrderBracket(positionBracketKey(symbol), bracket);
+              }
             }
           }
         })
