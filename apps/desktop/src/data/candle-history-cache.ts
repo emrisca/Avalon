@@ -15,7 +15,7 @@ interface CachedSeriesRecord {
 
 const DB_NAME = "allegedly-candle-history-v1";
 const STORE_NAME = "series";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 export const MAX_CACHED_BARS_PER_SERIES = 10_000;
 export const MAX_CACHED_SERIES_KEYS = 40;
 
@@ -69,9 +69,10 @@ function openHistoryDb(): Promise<IDBDatabase | null> {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.createObjectStore(STORE_NAME, { keyPath: "key" });
+        if (db.objectStoreNames.contains(STORE_NAME)) {
+          db.deleteObjectStore(STORE_NAME);
         }
+        db.createObjectStore(STORE_NAME, { keyPath: "key" });
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => resolve(null);

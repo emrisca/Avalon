@@ -208,7 +208,23 @@ export function parseVestKlinesResponse(payload: unknown, limit = 0): Historical
       const high = Number(row[2]);
       const low = Number(row[3]);
       const close = Number(row[4]);
-      const volume = Number(row[6] ?? row[5] ?? 0);
+      // Vest `/v2/klines` returns Binance-style 9-element arrays:
+      //   [openTime, O, H, L, C, volume, closeTime, quoteVolume, trades]
+      // whereas some legacy/mock payloads use [openTime, O, H, L, C, closeTime, volume].
+      // Detect which slot holds the Unix-ms closeTime (>= 1e11) so closeTime is never misread as volume.
+      const col5 = Number(row[5]);
+      const col6 = Number(row[6]);
+      const col5IsTimestamp = Number.isFinite(col5) && col5 >= 1e11;
+      const col6IsTimestamp = Number.isFinite(col6) && col6 >= 1e11;
+      const volume = col5IsTimestamp
+        ? Number.isFinite(col6) && !col6IsTimestamp
+          ? col6
+          : 0
+        : Number.isFinite(col5)
+          ? col5
+          : Number.isFinite(col6) && !col6IsTimestamp
+            ? col6
+            : 0;
       if (
         time > 0 &&
         Number.isFinite(open) &&

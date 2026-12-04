@@ -67,6 +67,17 @@ describe("Vest Markets REST client & parsers", () => {
     });
     expect(bars[1].close).toBe(95200);
 
+    // Live Vest `/v2/klines` 9-element Binance-style format: [openTime, O, H, L, C, volume, closeTime, quoteVol, trades]
+    const liveFormatBars = parseVestKlinesResponse({
+      data: [
+        [1_796_361_420_000, 51650.04, 51701.49, 51630.24, 51697.44, 0, 1_796_361_480_000, 0, 0],
+        [1_796_361_360_000, 51483.23, 51676.51, 51481.46, 51650.04, 7.1321, 1_796_361_420_000, 368_000, 42],
+      ],
+    });
+    expect(liveFormatBars).toHaveLength(2);
+    expect(liveFormatBars[0].volume).toBe(7.1321);
+    expect(liveFormatBars[1].volume).toBe(0);
+
     const tickers = parseVestTickerLatestResponse({
       tickers: [
         {

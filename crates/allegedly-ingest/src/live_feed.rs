@@ -1173,9 +1173,23 @@ fn handle_vest_message(
                 let high = json_exact_decimal_str(&arr[2]).and_then(|s| PriceE9::parse(&s).ok());
                 let low = json_exact_decimal_str(&arr[3]).and_then(|s| PriceE9::parse(&s).ok());
                 let close = json_exact_decimal_str(&arr[4]).and_then(|s| PriceE9::parse(&s).ok());
-                let vol = arr
-                    .get(6)
-                    .or_else(|| arr.get(5))
+                // Vest klines can be either [openTime, O, H, L, C, volume, closeTime, ...] (live v2)
+                // or [openTime, O, H, L, C, closeTime, volume] (legacy). Never treat a Unix-ms closeTime
+                // (>= 1e11) as volume.
+                let col5_is_ts = arr
+                    .get(5)
+                    .and_then(|v| {
+                        v.as_i64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                    })
+                    .is_some_and(|n| n >= 100_000_000_000);
+                let vol_val = if col5_is_ts { arr.get(6) } else { arr.get(5) };
+                let vol = vol_val
+                    .filter(|v| {
+                        !v.as_i64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                            .is_some_and(|n| n >= 100_000_000_000)
+                    })
                     .and_then(json_exact_decimal_str)
                     .and_then(|s| QtyE9::parse(&s).ok())
                     .unwrap_or(QtyE9(0));
