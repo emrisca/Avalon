@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   decodeFrameHeader,
   decodeLiveTradeBatch,
+  fetchVestTrades,
   FrameType,
+  packTradeFlags,
+  ProvenanceTier,
+  type LiveTradeRecord,
   type TransportAdapter,
 } from "@allegedly/ipc-client";
 import {
@@ -19,6 +23,7 @@ import {
 export interface TimeAndSalesPanelProps {
   transport: TransportAdapter;
   symbol: string;
+  dataSource?: string;
   compactDensity?: boolean;
 }
 
@@ -30,6 +35,7 @@ export interface TimeAndSalesPanelProps {
 export function TimeAndSalesPanel({
   transport,
   symbol,
+  dataSource = "paper_sim",
   compactDensity = true,
 }: TimeAndSalesPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -292,6 +298,30 @@ export function TimeAndSalesPanel({
       }
     });
 
+    const abortCtrl = new AbortController();
+    if (dataSource === "vest_ws") {
+      void fetchVestTrades(symbol, { signal: abortCtrl.signal })
+        .then((vestTrades) => {
+          if (abortCtrl.signal.aborted || vestTrades.length === 0) return;
+          const sorted = [...vestTrades].sort((a, b) => a.timeMs - b.timeMs);
+          const records: LiveTradeRecord[] = sorted.map((t, idx) => ({
+            seq: BigInt(idx + 1),
+            tsNs: BigInt(Math.max(1, Math.round(t.timeMs))) * 1_000_000n,
+            priceE9: BigInt(Math.round(t.price * 1e9)),
+            qtyE9: BigInt(Math.round(t.qty * 1e9)),
+            flags: packTradeFlags(
+              t.isBuyerMaker ? 2 : 1,
+              ProvenanceTier.ExactTickAggr,
+              0,
+              false,
+            ),
+          }));
+          storeRef.current.recordTrades(records, settingsRef.current.groupSweepsMs, Date.now());
+          schedulePaint();
+        })
+        .catch(() => {});
+    }
+
     const themeObserver = new MutationObserver(schedulePaint);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const ro = new ResizeObserver(schedulePaint);
@@ -299,12 +329,13 @@ export function TimeAndSalesPanel({
     schedulePaint();
 
     return () => {
+      abortCtrl.abort();
       unsub();
       ro.disconnect();
       themeObserver.disconnect();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
-  }, [transport, symbol]);
+  }, [transport, symbol, dataSource]);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--app-panel-bg,#12141a)]">

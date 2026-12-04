@@ -571,6 +571,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("focus");
   const [rightTab, setRightTab] = useState<RightDrawerTab>("watchlist");
   const [domSubTab, setDomSubTab] = useState<"dom" | "tape">("dom");
+  // Prevent stale persisted Paper Sim positions (e.g. from paper_oms.sqlite) from ghost-appearing
+  // when switching to a live market data provider unless the user actively submits a paper order
+  // on that live feed during the session.
+  const [liveFeedPaperTradingActive, setLiveFeedPaperTradingActive] = useState<Set<string>>(() => new Set());
+  const [externalLiveTick, setExternalLiveTick] = useState<{ symbol: string; price: number; tsMs: number } | null>(null);
   const [rightDrawerWidth, setRightDrawerWidth] = useState<number>(loadStoredRightDrawerWidth);
   const [watchlistWidth, setWatchlistWidth] = useState(() => {
     try { return Math.min(getMaxRightDrawerWidth(), Math.max(MIN_WATCHLIST_WIDTH, Number(localStorage.getItem(WATCHLIST_WIDTH_STORAGE_KEY)) || DEFAULT_WATCHLIST_WIDTH)); }
@@ -1367,12 +1372,16 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       void fetchVestTickerLatest()
         .then((tickers) => {
           if (cancelled) return;
+          const nowMs = Date.now();
           for (const t of tickers) {
             const canonical = mapVestSymbolToCanonical(t.symbol);
             const px = t.lastPrice || t.markPrice;
             if (!Number.isFinite(px) || px <= 0) continue;
             const prevClose = Number.isFinite(t.priceChange) ? px - t.priceChange : undefined;
             handleLivePriceSample(canonical, px, prevClose);
+            if (canonical === symbol) {
+              setExternalLiveTick({ symbol: canonical, price: px, tsMs: nowMs });
+            }
           }
         })
         .catch(() => {
@@ -1380,12 +1389,12 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         });
     };
     poll();
-    const timer = window.setInterval(poll, 5_000);
+    const timer = window.setInterval(poll, 2_500);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [dataSource, handleLivePriceSample]);
+  }, [dataSource, symbol, handleLivePriceSample]);
 
   useEffect(() => {
     try {
@@ -1491,6 +1500,14 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       qty?: number,
       bracket?: OrderBracket,
     ) => {
+      if (dataSource !== "paper_sim") {
+        setLiveFeedPaperTradingActive((prev) => {
+          if (prev.has(dataSource)) return prev;
+          const next = new Set(prev);
+          next.add(dataSource);
+          return next;
+        });
+      }
       let limitPrice: string | undefined;
       if (orderType === "limit") {
         const meta = getSymbolMeta(symbol);
@@ -2971,13 +2988,18 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   setRightTab("object_tree");
                   setObjectTreeSubTab("tree");
                 }}
-                activeOrders={account.orders}
-                liveBracketTargets={deriveLiveChartBracketTargets(
-                  account,
-                  symbol,
-                  liveOrderBrackets,
-                  livePrices[symbol]?.last,
-                )}
+                activeOrders={dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource) ? account.orders : []}
+                liveBracketTargets={
+                  dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource)
+                    ? deriveLiveChartBracketTargets(
+                        account,
+                        symbol,
+                        liveOrderBrackets,
+                        livePrices[symbol]?.last,
+                      )
+                    : []
+                }
+                externalLiveTick={externalLiveTick}
                 onUpdateOrderBracket={handleUpdateOrderBracket}
                 draftLimitOrder={draftLimitOrder}
                 onDraftLimitOrderChange={setDraftLimitOrder}
@@ -3298,6 +3320,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                         <TimeAndSalesPanel
                           transport={transport}
                           symbol={symbol}
+                          dataSource={dataSource}
                           compactDensity={compactDensity}
                         />
                       ) : (
@@ -3438,13 +3461,18 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     setRightTab("object_tree");
                     setObjectTreeSubTab("tree");
                   }}
-                  activeOrders={account.orders}
-                  liveBracketTargets={deriveLiveChartBracketTargets(
-                    account,
-                    symbol,
-                    liveOrderBrackets,
-                    livePrices[symbol]?.last,
-                  )}
+                  activeOrders={dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource) ? account.orders : []}
+                  liveBracketTargets={
+                    dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource)
+                      ? deriveLiveChartBracketTargets(
+                          account,
+                          symbol,
+                          liveOrderBrackets,
+                          livePrices[symbol]?.last,
+                        )
+                      : []
+                  }
+                  externalLiveTick={externalLiveTick}
                   onUpdateOrderBracket={handleUpdateOrderBracket}
                   draftLimitOrder={draftLimitOrder}
                   onDraftLimitOrderChange={setDraftLimitOrder}

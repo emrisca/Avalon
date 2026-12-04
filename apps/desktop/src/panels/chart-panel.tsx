@@ -81,12 +81,17 @@ import {
   canStitchCoinbaseBehindVest,
   fetchHistoricalOhlc,
   fetchHistoricalOhlcWithStitch,
+  fetchVestDepth,
+  fetchVestTrades,
+  packTradeFlags,
+  ProvenanceTier,
   alignTimeSecToTimeframe,
   timeframeBucketCloseSec,
   timeframeToSeconds,
   FrameType,
 
   type HistoricalOhlcStitchInfo,
+  type LiveTradeRecord,
   type MarketDataSourceId,
   type TransportAdapter,
   type VolumeProfileBin,
@@ -391,6 +396,7 @@ export interface ChartPanelProps {
   /** Active market data source (`paper_sim` stays 100% offline per SV-01) */
   dataSource?: MarketDataSourceId;
   marketStreamReady?: boolean;
+  externalLiveTick?: { symbol: string; price: number; tsMs: number } | null;
   /** Called after historical OHLC backfill or throttled live updates so active studies recompute */
   onSeriesUpdated?: () => void;
   showInlineToolbar?: boolean;
@@ -2148,6 +2154,7 @@ export function ChartPanel({
   onShowVolumeChange,
   dataSource = "paper_sim",
   marketStreamReady = true,
+  externalLiveTick = null,
   onSeriesUpdated,
   showInlineToolbar = false,
 }: ChartPanelProps) {
@@ -2527,6 +2534,79 @@ export function ChartPanel({
   const tradeBubblesStoreRef = useRef<TradeBubblesStore>(new TradeBubblesStore());
   const tradeBubblesKeyRef = useRef<string>("");
   const tradeBubblesSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const footprintsRef = useRef<TradeFootprints | null>(null);
+  const applyExternalPriceRef = useRef<((price: number, tsMs: number) => void) | null>(null);
+
+  useEffect(() => {
+    if (!externalLiveTick || externalLiveTick.symbol !== symbol) return;
+    applyExternalPriceRef.current?.(externalLiveTick.price, externalLiveTick.tsMs);
+  }, [externalLiveTick, symbol]);
+
+  // Seed Order Book Heatmap immediately via Vest REST `/v2/depth` when enabled on Vest Markets
+  useEffect(() => {
+    if (dataSource !== "vest_ws" || !visibility.heatmap) return;
+    const abort = new AbortController();
+    const pull = () => {
+      void fetchVestDepth(symbol, { signal: abort.signal })
+        .then((snap) => {
+          if (abort.signal.aborted) return;
+          const levels: HeatmapLevel[] = [
+            ...snap.bids.map(([price, size]) => ({ price, size, side: "bid" as const })),
+            ...snap.asks.map(([price, size]) => ({ price, size, side: "ask" as const })),
+          ];
+          if (levels.length > 0) {
+            heatmapStoreRef.current.recordSnapshot(Math.floor(Date.now() / 1000), levels, 1);
+            requestOverlayRedrawRef.current?.();
+          }
+        })
+        .catch(() => {});
+    };
+    pull();
+    const timer = window.setInterval(pull, 4_000);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+    };
+  }, [dataSource, symbol, visibility.heatmap]);
+
+  // Backfill recent real Vest trades via `/v2/trades` so Large Trade Bubbles & Footprint Pro
+  // populate immediately on Vest Markets even when live `@trades` WS prints are sparse.
+  useEffect(() => {
+    if (dataSource !== "vest_ws" || (!visibility.tradeBubbles && !visibility.footprint)) return;
+    const abort = new AbortController();
+    void fetchVestTrades(symbol, { signal: abort.signal })
+      .then((vestTrades) => {
+        if (abort.signal.aborted || vestTrades.length === 0) return;
+        const sorted = [...vestTrades].sort((a, b) => a.timeMs - b.timeMs);
+        const bubbleInputs: RawTradeBubbleInput[] = [];
+        const fpRecords: LiveTradeRecord[] = [];
+        for (let i = 0; i < sorted.length; i++) {
+          const t = sorted[i];
+          if (!Number.isFinite(t.price) || t.price <= 0 || !Number.isFinite(t.qty) || t.qty <= 0) continue;
+          const side: "buy" | "sell" = t.isBuyerMaker ? "sell" : "buy";
+          bubbleInputs.push({ tsMs: t.timeMs, price: t.price, qty: t.qty, side });
+          fpRecords.push({
+            seq: BigInt(i + 1),
+            tsNs: BigInt(Math.max(1, Math.round(t.timeMs))) * 1_000_000n,
+            priceE9: BigInt(Math.round(t.price * 1e9)),
+            qtyE9: BigInt(Math.round(t.qty * 1e9)),
+            flags: packTradeFlags(side === "buy" ? 1 : 2, ProvenanceTier.ExactTickAggr, 0, false),
+          });
+        }
+        if (bubbleInputs.length > 0) {
+          tradeBubblesStoreRef.current.recordTrades(
+            bubbleInputs,
+            tradeBubblesSettingsRef.current.aggregateWindowMs,
+          );
+        }
+        if (fpRecords.length > 0 && footprintsRef.current) {
+          footprintsRef.current.add(fpRecords);
+        }
+        requestOverlayRedrawRef.current?.();
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [dataSource, symbol, timeframe, visibility.tradeBubbles, visibility.footprint]);
 
   useEffect(() => {
     const key = `${dataSource}:${symbol}`;
@@ -3714,6 +3794,7 @@ export function ChartPanel({
     const tickFloat = Number(tickSizeE9) / 1e9;
     let activeBarTimeSec = Number(activeCandles[activeCandles.length - 1]?.time ?? 0);
     const footprints = new TradeFootprints(tickSizeE9, timeframe);
+    footprintsRef.current = footprints;
     let vpSummary: VolumeProfileSummary | null = null;
     let vpBins: VolumeProfileBin[] = [];
     const tpo = new SessionTpo(tickFloat);
@@ -3758,6 +3839,7 @@ export function ChartPanel({
     let rafId = 0;
     let lastLiveTickBucketSec = -1;
     let lastRealTradeMs = 0;
+    let lastWsPriceMs = 0;
     let liveBucketTotalVol = 0;
     let liveBucketTotalBuyVol = 0;
     let lastStudyRecomputeMs = 0;
@@ -4751,7 +4833,9 @@ export function ChartPanel({
           source: dataSource,
           symbol,
           timeframe,
-          limit: 1500,
+          // Fast single-page initial fetch (~300–500 bars) so timeframe switches render immediately;
+          // older history pages pre-warm quietly in the background 450ms later.
+          limit: dataSource === "vest_ws" ? 500 : 1500,
           signal: backfillAbort.signal,
         }),
         cachePromise,
@@ -4910,6 +4994,76 @@ export function ChartPanel({
         flushPendingFrame();
       } else {
         scheduleFlush();
+      }
+    };
+
+    applyExternalPriceRef.current = (extPrice: number, extTsMs: number) => {
+      if (dataSource === "paper_sim" || replayOpenRef.current) return;
+      if (!Number.isFinite(extPrice) || extPrice <= 0) return;
+      // Only use REST ticker fallback when WebSocket ticks/depth have been quiet for >= 2s.
+      if (Date.now() - lastWsPriceMs < 2000) return;
+      const tsSec = Math.floor((extTsMs > 0 ? extTsMs : Date.now()) / 1000);
+      const lastCandle = activeCandles[activeCandles.length - 1];
+      const seedBar =
+        liveBucketBar ??
+        (lastCandle
+          ? {
+              time: lastCandle.time,
+              open: lastCandle.open,
+              high: lastCandle.high,
+              low: lastCandle.low,
+              close: lastCandle.close,
+            }
+          : null);
+      const seedVol =
+        liveBucketBar !== null
+          ? liveBucketTotalVol
+          : (activeVolumes[activeVolumes.length - 1]?.value ?? 0);
+      const seedBuyVol =
+        liveBucketBar !== null
+          ? liveBucketTotalBuyVol
+          : (activeBuyVolumes.at(-1) ?? 0);
+      const nextForming = applyLiveTickToFormingCandle(
+        seedBar
+          ? {
+              time: Number(seedBar.time),
+              open: seedBar.open,
+              high: seedBar.high,
+              low: seedBar.low,
+              close: seedBar.close,
+              volume: seedVol,
+              buyVolume: seedBuyVol,
+              sellVolume: Math.max(0, seedVol - seedBuyVol),
+            }
+          : null,
+        { price: extPrice, qty: 0, side: 0, tsSec },
+        timeframe,
+        tsSec,
+      );
+      if (nextForming && (!lastCandle || (nextForming.time as UTCTimestamp) >= lastCandle.time)) {
+        const t = nextForming.time as UTCTimestamp;
+        liveBucketSec = nextForming.time;
+        liveBucketBar = {
+          time: t,
+          open: nextForming.open,
+          high: nextForming.high,
+          low: nextForming.low,
+          close: nextForming.close,
+        };
+        liveBucketTotalVol = nextForming.volume;
+        liveBucketTotalBuyVol = nextForming.buyVolume;
+        pendingBar = liveBucketBar;
+        pendingVol = {
+          time: t,
+          value: nextForming.volume,
+          color:
+            nextForming.close >= nextForming.open
+              ? "rgba(130, 142, 165, 0.24)"
+              : "rgba(95, 103, 122, 0.2)",
+        };
+        pendingBuyVol = nextForming.buyVolume;
+        pendingSellVol = nextForming.sellVolume;
+        flushLiveCandleNow();
       }
     };
 
@@ -5212,6 +5366,7 @@ export function ChartPanel({
                   liveBucketSec = nextForming.time;
                   lastLiveTickBucketSec = nextForming.time;
                   lastRealTradeMs = Date.now();
+                  lastWsPriceMs = lastRealTradeMs;
                   liveBucketBar = {
                     time: t,
                     open: nextForming.open,
@@ -5358,6 +5513,7 @@ export function ChartPanel({
                 if (nextForming && (!lastCandle || (nextForming.time as UTCTimestamp) >= lastCandle.time)) {
                   const t = nextForming.time as UTCTimestamp;
                   liveBucketSec = nextForming.time;
+                  lastWsPriceMs = Date.now();
                   liveBucketBar = {
                     time: t,
                     open: nextForming.open,

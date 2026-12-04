@@ -682,7 +682,7 @@ async fn run_live_feed_loop(
         ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ping_interval.tick().await; // consume immediate initial tick
         let mut last_activity = tokio::time::Instant::now();
-        const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+        const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 
         while !*shutdown_rx.borrow() {
             let next_event = tokio::select! {
@@ -756,13 +756,13 @@ async fn run_live_feed_loop(
                 }
             };
 
-            last_activity = tokio::time::Instant::now();
-
             match msg {
                 Message::Ping(payload) => {
                     let _ = timeout(Duration::from_secs(2), ws.send(Message::Pong(payload))).await;
                     continue;
                 }
+                // Do NOT reset `last_activity` on Pong frames: a load balancer can keep answering
+                // Ping/Pong even after the upstream market-data subscription silently stalls.
                 Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
                 Message::Close(_) => {
                     metrics.set_book_state(BookState::Disconnected);
@@ -779,6 +779,7 @@ async fn run_live_feed_loop(
                     break;
                 }
                 Message::Text(txt) => {
+                    last_activity = tokio::time::Instant::now();
                     let Ok(val) = serde_json::from_str::<Value>(&txt) else {
                         metrics.parse_errors.fetch_add(1, Ordering::Relaxed);
                         continue;
