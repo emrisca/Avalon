@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   HISTORY_SCROLL_TRIGGER_BARS,
+  computeHistoryTriggerThreshold,
   prependOlderHistoryBars,
   shiftVisibleLogicalRange,
   shouldFetchOlderHistory,
@@ -68,6 +69,13 @@ describe("candle-history scroll-left lazy loading helpers", () => {
         maxBars: 25_000,
       }),
     ).toBe(false);
+  });
+
+  it("scales zoom-aware lookahead threshold with visible bar count and clamps to bounds", () => {
+    expect(computeHistoryTriggerThreshold(null)).toBe(150);
+    expect(computeHistoryTriggerThreshold({ from: 100, to: 180 })).toBe(150);
+    expect(computeHistoryTriggerThreshold({ from: 100, to: 500 })).toBe(500);
+    expect(computeHistoryTriggerThreshold({ from: 0, to: 4000 })).toBe(1500);
   });
 
   it("prepends strictly older bars in ascending deduplicated order and shifts logical range without jump", () => {

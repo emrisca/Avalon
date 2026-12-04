@@ -1,8 +1,26 @@
 export const HISTORY_SCROLL_TRIGGER_BARS = 50;
+export const HISTORY_LOOKAHEAD_MIN_BARS = 150;
+export const HISTORY_LOOKAHEAD_MAX_BARS = 1_500;
 
 export interface LogicalRangeLike {
   from: number;
   to: number;
+}
+
+/**
+ * Computes a zoom-aware prefetch buffer so older candles start loading well
+ * before the user ever reaches blank space — even when zoomed far out.
+ */
+export function computeHistoryTriggerThreshold(
+  logicalRange: LogicalRangeLike | null,
+  minBars = HISTORY_LOOKAHEAD_MIN_BARS,
+  maxBars = HISTORY_LOOKAHEAD_MAX_BARS,
+): number {
+  if (!logicalRange || !Number.isFinite(logicalRange.from) || !Number.isFinite(logicalRange.to)) {
+    return minBars;
+  }
+  const visibleBars = Math.max(0, logicalRange.to - logicalRange.from);
+  return Math.min(maxBars, Math.max(minBars, Math.round(visibleBars * 1.25)));
 }
 
 export interface ShouldFetchOlderHistoryInput {

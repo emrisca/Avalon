@@ -94,10 +94,17 @@ import {
 } from "@allegedly/ipc-client";
 import { applyLiveTickToFormingCandle } from "../data/live-candle";
 import {
+  computeHistoryTriggerThreshold,
   prependOlderHistoryBars,
   shiftVisibleLogicalRange,
   shouldFetchOlderHistory,
 } from "../data/candle-history";
+import {
+  mergeCachedAndFreshBars,
+  readCachedCandleHistory,
+  writeCachedCandleHistory,
+  type CachedCandleBar,
+} from "../data/candle-history-cache";
 import {
   DEFAULT_FAVORITE_TOOLS,
   DRAWING_TOOL_META,
@@ -2074,6 +2081,7 @@ export function ChartPanel({
   const [loadingOlderHistoryUi, setLoadingOlderHistoryUi] = useState<boolean>(false);
   const stitchedPillRef = useRef<HTMLDivElement | null>(null);
   const stitchedPillLabelRef = useRef<HTMLSpanElement | null>(null);
+  const historyExhaustedPillRef = useRef<HTMLDivElement | null>(null);
   const historyGenRef = useRef<number>(0);
   const barDragRef = useRef<{
     pointerId: number;
@@ -3480,7 +3488,11 @@ export function ChartPanel({
         ctx.fill();
         if (!fade.animation) {
           // Let the compositor animate opacity without repainting indicators on every frame.
-          const animation = canvas.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: "forwards" });
+          const animation = canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: 240,
+            easing: "ease-out",
+            fill: "forwards",
+          });
           fade.animation = animation;
           animation.onfinish = () => { if (fade?.canvas === canvas) clearHistoryFade(); };
         }
@@ -3695,10 +3707,54 @@ export function ChartPanel({
     if (stitchedPillRef.current) {
       stitchedPillRef.current.style.display = "none";
     }
+    if (historyExhaustedPillRef.current) {
+      historyExhaustedPillRef.current.style.display = "none";
+    }
     let hasPagedHistory = false;
     let olderHistoryUiTimer: ReturnType<typeof setTimeout> | null = null;
+    let historyAutoContinueTimer: ReturnType<typeof setTimeout> | null = null;
+    let historyPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
+    let cachePersistTimer: ReturnType<typeof setTimeout> | null = null;
+    let prewarmPagesRemaining = 2;
+    let lastExhaustedPillVisible = false;
     const historyLimit = 25_000;
     const barSecStep = Math.max(60, timeframeToSeconds(timeframe));
+
+    const scheduleCachePersist = () => {
+      if (dataSource === "paper_sim" || activeCandles.length < 2) return;
+      if (cachePersistTimer !== null) {
+        clearTimeout(cachePersistTimer);
+      }
+      cachePersistTimer = setTimeout(() => {
+        cachePersistTimer = null;
+        if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+        const barsToSave: CachedCandleBar[] = activeCandles.map((c, idx) => ({
+          time: Number(c.time),
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: activeVolumes[idx]?.value ?? 0,
+        }));
+        void writeCachedCandleHistory(dataSource, symbol, timeframe, barsToSave);
+      }, 600);
+    };
+
+    const updateExhaustedHistoryPill = (range: { from: number; to: number } | null) => {
+      const shouldShow = Boolean(
+        olderHistoryExhausted &&
+          !loadingOlderHistory &&
+          range &&
+          Number.isFinite(range.from) &&
+          range.from <= 12,
+      );
+      if (shouldShow !== lastExhaustedPillVisible) {
+        lastExhaustedPillVisible = shouldShow;
+        if (historyExhaustedPillRef.current) {
+          historyExhaustedPillRef.current.style.display = shouldShow ? "flex" : "none";
+        }
+      }
+    };
 
     const updateStitchedHistoryPill = (range: { from: number; to: number } | null) => {
       let nextPill: string | null = null;
@@ -3782,6 +3838,10 @@ export function ChartPanel({
       }
       hasPagedHistory = true;
       const prevRange = chart.timeScale().getVisibleLogicalRange();
+      const addedTimes = merged.candles
+        .slice(0, merged.addedCount)
+        .map((bar) => Number(bar.time));
+      fadeHistory(addedTimes);
       fullCandles = merged.candles;
       fullVolumes = merged.volumes;
       fullBuyVolumes = merged.buyVolumes;
@@ -3801,35 +3861,77 @@ export function ChartPanel({
       onSeriesUpdatedRef.current?.();
       pendingPrimitiveDirty = true;
       scheduleFlush();
+      scheduleCachePersist();
       return merged.addedCount;
     };
 
-    const handleVisibleLogicalRangeChange = (range: { from: number; to: number } | null) => {
-      updateStitchedHistoryPill(range);
-      if (
-        !shouldFetchOlderHistory({
-          logicalRange: range,
-          loading: loadingOlderHistory,
-          exhausted: olderHistoryExhausted,
-          activeBarCount: activeCandles.length,
-          maxBars: historyLimit,
-        })
+    const requestOlderHistoryPage = (
+      range: { from: number; to: number } | null,
+      options: { silent?: boolean; force?: boolean } = {},
+    ) => {
+      const { silent = false, force = false } = options;
+      const triggerThreshold = computeHistoryTriggerThreshold(range);
+      if (!force) {
+        if (
+          !shouldFetchOlderHistory({
+            logicalRange: range,
+            loading: loadingOlderHistory,
+            exhausted: olderHistoryExhausted,
+            activeBarCount: activeCandles.length,
+            maxBars: historyLimit,
+            triggerThreshold,
+          })
+        ) {
+          return;
+        }
+      } else if (
+        loadingOlderHistory ||
+        olderHistoryExhausted ||
+        activeCandles.length <= 0 ||
+        activeCandles.length >= historyLimit
       ) {
         return;
       }
+
       const remaining = historyLimit - activeCandles.length;
 
       if (dataSource === "paper_sim") {
         loadingOlderHistory = true;
         const older = generateOlderSimCandles(symbol, timeframe, activeCandles[0], Math.min(500, remaining));
-        prependOlderBars(older.candles, older.volumes, older.buyVolumes, older.sellVolumes);
+        const added = prependOlderBars(older.candles, older.volumes, older.buyVolumes, older.sellVolumes);
         loadingOlderHistory = false;
+        if (added > 0 && !backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
+          const updatedRange = chart.timeScale().getVisibleLogicalRange();
+          if (
+            shouldFetchOlderHistory({
+              logicalRange: updatedRange,
+              loading: false,
+              exhausted: olderHistoryExhausted,
+              activeBarCount: activeCandles.length,
+              maxBars: historyLimit,
+              triggerThreshold: computeHistoryTriggerThreshold(updatedRange),
+            })
+          ) {
+            if (historyAutoContinueTimer !== null) clearTimeout(historyAutoContinueTimer);
+            historyAutoContinueTimer = setTimeout(() => {
+              historyAutoContinueTimer = null;
+              if (!backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
+                requestOlderHistoryPage(chart.timeScale().getVisibleLogicalRange());
+              }
+            }, 40);
+          }
+        }
         return;
       }
 
       if ((dataSource === "vest_ws" || dataSource === "coinbase_ws") && historicalLoaded) {
-        setOlderHistoryLoadingState(true);
+        if (silent) {
+          loadingOlderHistory = true;
+        } else {
+          setOlderHistoryLoadingState(true);
+        }
         const oldestTime = Number(activeCandles[0].time);
+        let addedThisPage = 0;
 
         const applyOlderPage = (bars: { time: number; open: number; high: number; low: number; close: number; volume: number }[]) => {
           const oCandles = bars.map((c) => ({
@@ -3862,7 +3964,10 @@ export function ChartPanel({
               });
               if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
               const addedVest = vestBars.length > 0 ? applyOlderPage(vestBars) : 0;
-              if (addedVest > 0) return;
+              if (addedVest > 0) {
+                addedThisPage = addedVest;
+                return;
+              }
               vestHistoryExhausted = true;
               if (!canStitchCoinbaseBehindVest(symbol)) {
                 olderHistoryExhausted = true;
@@ -3887,6 +3992,7 @@ export function ChartPanel({
             if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
             const addedCb = cbBars.length > 0 ? applyOlderPage(cbBars) : 0;
             if (addedCb > 0) {
+              addedThisPage = addedCb;
               if (!historyStitch) {
                 historyStitch = {
                   primarySource: "vest_ws",
@@ -3918,6 +4024,7 @@ export function ChartPanel({
             return;
           }
           const added = applyOlderPage(bars);
+          addedThisPage = added;
           if (added === 0) olderHistoryExhausted = true;
         };
 
@@ -3926,11 +4033,52 @@ export function ChartPanel({
             // Ignore transient scroll-back network errors
           })
           .finally(() => {
-            if (historyGenRef.current === historyGen) {
-              setOlderHistoryLoadingState(false);
+            if (historyGenRef.current !== historyGen || backfillAbort.signal.aborted) return;
+            setOlderHistoryLoadingState(false);
+            const currentRange = chart.timeScale().getVisibleLogicalRange();
+            updateExhaustedHistoryPill(currentRange);
+
+            if (addedThisPage > 0 && !olderHistoryExhausted) {
+              // Auto-fill loop: if the user's viewport is still inside the lookahead
+              // zone (e.g. fast scroll or zoomed out), chain the next page cleanly.
+              const needsMoreForViewport = shouldFetchOlderHistory({
+                logicalRange: currentRange,
+                loading: false,
+                exhausted: olderHistoryExhausted,
+                activeBarCount: activeCandles.length,
+                maxBars: historyLimit,
+                triggerThreshold: computeHistoryTriggerThreshold(currentRange),
+              });
+              if (needsMoreForViewport) {
+                if (historyAutoContinueTimer !== null) clearTimeout(historyAutoContinueTimer);
+                historyAutoContinueTimer = setTimeout(() => {
+                  historyAutoContinueTimer = null;
+                  if (!backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
+                    requestOlderHistoryPage(chart.timeScale().getVisibleLogicalRange());
+                  }
+                }, 180);
+              } else if (silent && prewarmPagesRemaining > 0 && activeCandles.length < 3_000) {
+                prewarmPagesRemaining -= 1;
+                if (historyPrewarmTimer !== null) clearTimeout(historyPrewarmTimer);
+                historyPrewarmTimer = setTimeout(() => {
+                  historyPrewarmTimer = null;
+                  if (!backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
+                    requestOlderHistoryPage(chart.timeScale().getVisibleLogicalRange(), {
+                      silent: true,
+                      force: true,
+                    });
+                  }
+                }, 450);
+              }
             }
           });
       }
+    };
+
+    const handleVisibleLogicalRangeChange = (range: { from: number; to: number } | null) => {
+      updateStitchedHistoryPill(range);
+      updateExhaustedHistoryPill(range);
+      requestOlderHistoryPage(range);
     };
     const syncAlertBadgePositions = () => {
       const currentAlerts = alertsRef.current;
@@ -4109,70 +4257,131 @@ export function ChartPanel({
     chart.timeScale().subscribeVisibleLogicalRangeChange(handleVisibleRangeWithAlerts);
 
     if (dataSource !== "paper_sim") {
-      void fetchHistoricalOhlcWithStitch({
-        source: dataSource,
-        symbol,
-        timeframe,
-        limit: 1500,
-        signal: backfillAbort.signal,
-      })
-        .then(({ bars, primaryExhausted, stitch }) => {
+      let cachedBarsResolved: CachedCandleBar[] = [];
+      let liveBackfillApplied = false;
+
+      const applyInitialHistoryBars = (
+        bars: readonly CachedCandleBar[],
+        options: { markHistoricalLoaded: boolean },
+      ) => {
+        if (!bars || bars.length < 2) return;
+        const existingTimes = new Set(activeCandles.map((bar) => Number(bar.time)));
+        fadeHistory(bars.map((bar) => Number(bar.time)).filter((time) => !existingTimes.has(time)));
+        activeCandles = bars.map((c) => ({
+          time: c.time as UTCTimestamp,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+        }));
+        activeVolumes = bars.map((c) => ({
+          time: c.time as UTCTimestamp,
+          value: c.volume,
+          color: c.close >= c.open ? "rgba(130, 142, 165, 0.24)" : "rgba(95, 103, 122, 0.2)",
+        }));
+        activeBuyVolumes = bars.map((c) => c.volume * (c.close >= c.open ? 0.62 : 0.38));
+        activeSellVolumes = bars.map((c, idx) =>
+          Math.max(0, c.volume - activeBuyVolumes[idx]),
+        );
+        fullCandles = [...activeCandles];
+        fullVolumes = [...activeVolumes];
+        fullBuyVolumes = [...activeBuyVolumes];
+        fullSellVolumes = [...activeSellVolumes];
+        notifyReplayDataset();
+        if (options.markHistoricalLoaded) {
+          historicalLoaded = true;
+        }
+        pendingBar = null;
+        pendingVol = null;
+        liveBucketSec = -1;
+        liveBucketBar = null;
+        liveBucketBaseVol = 0;
+        liveBucketBaseBuyVol = 0;
+        liveBucketTotalVol = 0;
+        liveBucketTotalBuyVol = 0;
+        lastLiveTickBucketSec = -1;
+        liveBucketSubVols.clear();
+        const lastBar = activeCandles[activeCandles.length - 1];
+        activeBarTimeSec = Number(lastBar.time);
+        applyMainSeriesData(activeCandles, activeVolumes);
+        refreshVolume();
+        publishSeriesSnapshot();
+        const initialRange = {
+          from: Math.max(0, activeCandles.length - 150),
+          to: activeCandles.length + 24,
+        };
+        chart.timeScale().setVisibleLogicalRange(initialRange);
+        updateStitchedHistoryPill(initialRange);
+        updateExhaustedHistoryPill(initialRange);
+        primitive.requestUpdate();
+        onLivePriceSampleRef.current?.(symbol, lastBar.close, previousClose);
+        onSeriesUpdatedRef.current?.();
+        pendingPrimitiveDirty = true;
+        scheduleFlush();
+      };
+
+      // 1) Read local IndexedDB history cache in parallel for instant deep history on reopen/switch
+      const cachePromise = readCachedCandleHistory(dataSource, symbol, timeframe)
+        .then((cached) => {
+          cachedBarsResolved = cached;
+          if (
+            !liveBackfillApplied &&
+            cached.length >= 2 &&
+            !backfillAbort.signal.aborted &&
+            historyGenRef.current === historyGen
+          ) {
+            applyInitialHistoryBars(cached, { markHistoricalLoaded: false });
+          }
+          return cached;
+        })
+        .catch(() => [] as CachedCandleBar[]);
+
+      // 2) Fetch fresh live history and merge behind any deeper cached bars
+      void Promise.all([
+        fetchHistoricalOhlcWithStitch({
+          source: dataSource,
+          symbol,
+          timeframe,
+          limit: 1500,
+          signal: backfillAbort.signal,
+        }),
+        cachePromise,
+      ])
+        .then(([{ bars, primaryExhausted, stitch }, cached]) => {
           if (!bars || bars.length < 2 || backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+          liveBackfillApplied = true;
           vestHistoryExhausted = dataSource === "vest_ws" && primaryExhausted;
           historyStitch = stitch;
-          const existingTimes = new Set(activeCandles.map(bar => Number(bar.time)));
-          fadeHistory(bars.map(bar => Number(bar.time)).filter(time => !existingTimes.has(time)));
-          activeCandles = bars.map((c) => ({
-            time: c.time as UTCTimestamp,
-            open: c.open,
-            high: c.high,
-            low: c.low,
-            close: c.close,
-          }));
-          activeVolumes = bars.map((c) => ({
-            time: c.time as UTCTimestamp,
-            value: c.volume,
-            color: c.close >= c.open ? "rgba(130, 142, 165, 0.24)" : "rgba(95, 103, 122, 0.2)",
-          }));
-          activeBuyVolumes = bars.map((c) => c.volume * (c.close >= c.open ? 0.62 : 0.38));
-          activeSellVolumes = bars.map((c, idx) =>
-            Math.max(0, c.volume - activeBuyVolumes[idx]),
-          );
-          fullCandles = [...activeCandles];
-          fullVolumes = [...activeVolumes];
-          fullBuyVolumes = [...activeBuyVolumes];
-          fullSellVolumes = [...activeSellVolumes];
-          notifyReplayDataset();
-          historicalLoaded = true;
-          pendingBar = null;
-          pendingVol = null;
-          liveBucketSec = -1;
-          liveBucketBar = null;
-          liveBucketBaseVol = 0;
-          liveBucketBaseBuyVol = 0;
-          liveBucketTotalVol = 0;
-          liveBucketTotalBuyVol = 0;
-          lastLiveTickBucketSec = -1;
-          liveBucketSubVols.clear();
-          const lastBar = activeCandles[activeCandles.length - 1];
-          activeBarTimeSec = Number(lastBar.time);
-          applyMainSeriesData(activeCandles, activeVolumes);
-          refreshVolume();
-          publishSeriesSnapshot();
-          const initialRange = {
-            from: Math.max(0, activeCandles.length - 150),
-            to: activeCandles.length + 24,
-          };
-          chart.timeScale().setVisibleLogicalRange(initialRange);
-          updateStitchedHistoryPill(initialRange);
-          primitive.requestUpdate();
-          onLivePriceSampleRef.current?.(symbol, lastBar.close, previousClose);
-          onSeriesUpdatedRef.current?.();
-          pendingPrimitiveDirty = true;
-          scheduleFlush();
+
+          const cachedToMerge = cached.length > 0 ? cached : cachedBarsResolved;
+          const mergedBars =
+            cachedToMerge.length > 0
+              ? mergeCachedAndFreshBars(cachedToMerge, bars, historyLimit)
+              : bars;
+
+          applyInitialHistoryBars(mergedBars, { markHistoricalLoaded: true });
+          scheduleCachePersist();
+
+          // Quietly pre-warm up to 2 extra pages off-screen so panning left feels instant
+          if (!olderHistoryExhausted && activeCandles.length < 3_000 && prewarmPagesRemaining > 0) {
+            prewarmPagesRemaining -= 1;
+            if (historyPrewarmTimer !== null) clearTimeout(historyPrewarmTimer);
+            historyPrewarmTimer = setTimeout(() => {
+              historyPrewarmTimer = null;
+              if (!backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
+                requestOlderHistoryPage(chart.timeScale().getVisibleLogicalRange(), {
+                  silent: true,
+                  force: true,
+                });
+              }
+            }, 450);
+          }
         })
         .catch(() => {
-          // Continue displaying candles built from the selected live stream.
+          // Continue displaying cached or live-stream candles if initial fetch fails.
+          if (cachedBarsResolved.length >= 2 && !backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
+            historicalLoaded = true;
+          }
         });
     }
 
@@ -5598,6 +5807,18 @@ export function ChartPanel({
         clearTimeout(olderHistoryUiTimer);
         olderHistoryUiTimer = null;
       }
+      if (historyAutoContinueTimer !== null) {
+        clearTimeout(historyAutoContinueTimer);
+        historyAutoContinueTimer = null;
+      }
+      if (historyPrewarmTimer !== null) {
+        clearTimeout(historyPrewarmTimer);
+        historyPrewarmTimer = null;
+      }
+      if (cachePersistTimer !== null) {
+        clearTimeout(cachePersistTimer);
+        cachePersistTimer = null;
+      }
       setLoadingOlderHistoryUi(false);
       backfillAbort.abort();
       unsub();
@@ -6304,21 +6525,44 @@ export function ChartPanel({
           <span ref={stitchedPillLabelRef}>Coinbase history</span>
         </div>
 
-        {/* Subtle non-flickering status hint while fetching older scroll-back candles */}
+        {/* Subtle left-edge shimmer + non-flickering status hint while fetching older scroll-back candles */}
         {loadingOlderHistoryUi && (
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="older-history-loading"
-            className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140] bg-[#14171f]/95 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] shadow-md select-none"
-          >
-            <span
+          <>
+            <div
               aria-hidden="true"
-              className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400"
+              data-testid="older-history-shimmer"
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-24 animate-pulse bg-gradient-to-r from-[#2962ff]/[0.09] via-[#2962ff]/[0.03] to-transparent"
             />
-            <span>Loading history…</span>
-          </div>
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="older-history-loading"
+              className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140] bg-[#14171f]/95 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] shadow-md select-none"
+            >
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400"
+              />
+              <span>Loading history…</span>
+            </div>
+          </>
         )}
+
+        {/* Quiet marker shown only when scrolled to the earliest available provider bar */}
+        <div
+          ref={historyExhaustedPillRef}
+          role="status"
+          aria-live="polite"
+          data-testid="history-exhausted-indicator"
+          style={{ display: "none" }}
+          className="pointer-events-none absolute bottom-10 left-3 z-20 items-center gap-1.5 rounded border border-[#2c3140]/80 bg-[#14171f]/85 px-2 py-0.5 font-mono text-[10px] text-[#868c9b] select-none"
+        >
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full bg-[#787b86]"
+          />
+          <span>Start of available history</span>
+        </div>
 
         {/* Draggable Floating Favorites Drawing & Orderflow Toolbar */}
         {showFloatingBar && (floatingBarHost ? createPortal(
