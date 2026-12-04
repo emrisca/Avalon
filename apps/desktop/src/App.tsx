@@ -999,21 +999,25 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const pendingLivePricesRef = useRef<
     Map<string, { last: number; change: number; changePct: number }>
   >(new Map());
-  const livePriceFlushRafRef = useRef<number>(0);
+  const livePriceFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLivePriceCommitMsRef = useRef<number>(0);
 
   useEffect(() => {
     return () => {
-      if (livePriceFlushRafRef.current !== 0) {
-        cancelAnimationFrame(livePriceFlushRafRef.current);
-        livePriceFlushRafRef.current = 0;
+      if (livePriceFlushTimerRef.current !== null) {
+        clearTimeout(livePriceFlushTimerRef.current);
+        livePriceFlushTimerRef.current = null;
       }
     };
   }, []);
 
   const scheduleLivePricesFlush = useCallback(() => {
-    if (livePriceFlushRafRef.current !== 0) return;
-    livePriceFlushRafRef.current = requestAnimationFrame(() => {
-      livePriceFlushRafRef.current = 0;
+    if (livePriceFlushTimerRef.current !== null) return;
+    const elapsed = performance.now() - lastLivePriceCommitMsRef.current;
+    const delayMs = elapsed >= 250 ? 16 : Math.max(16, 250 - elapsed);
+    livePriceFlushTimerRef.current = setTimeout(() => {
+      livePriceFlushTimerRef.current = null;
+      lastLivePriceCommitMsRef.current = performance.now();
       const pending = pendingLivePricesRef.current;
       if (pending.size === 0) return;
       const entries = Array.from(pending.entries());
@@ -1037,7 +1041,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         }
         return changed && next ? next : prev;
       });
-    });
+    }, delayMs);
   }, []);
 
   const handleLivePriceSample = useCallback((sym: string, last: number, previousClose?: number | null) => {

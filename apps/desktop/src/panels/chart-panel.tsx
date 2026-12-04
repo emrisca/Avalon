@@ -5989,7 +5989,7 @@ export function ChartPanel({
   const floatingBarContent = () => (
     <div ref={floatingBarRef} role="toolbar" aria-label="Favorite drawing tools"
       style={floatingBarPos ? { left: `${floatingBarPos.x}px`, top: `${floatingBarPos.y}px` } : undefined}
-      className={`absolute ${floatingBarHost ? "z-[60]" : "z-25"} flex items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d]/95 px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] backdrop-blur-md select-none ${floatingBarPos ? "" : "bottom-9 left-1/2 -translate-x-1/2"}`}>
+      className={`absolute ${floatingBarHost ? "z-[60]" : "z-25"} flex items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d] px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] select-none ${floatingBarPos ? "" : "bottom-9 left-1/2 -translate-x-1/2"}`}>
       <button type="button" aria-label="Drag favorites toolbar" title="Drag to move toolbar (or use Arrow keys)"
         onPointerDown={handleBarGripPointerDown} onPointerMove={handleBarGripPointerMove} onPointerUp={handleBarGripPointerUp}
         onPointerCancel={handleBarGripPointerUp} onKeyDown={handleBarGripKeyDown}
@@ -6265,7 +6265,7 @@ export function ChartPanel({
             role="status"
             aria-live="polite"
             data-testid="older-history-loading"
-            className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140] bg-[#14171f]/88 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] shadow-md backdrop-blur-xs select-none"
+            className="pointer-events-none absolute bottom-10 left-3 z-20 flex items-center gap-1.5 rounded border border-[#2c3140] bg-[#14171f]/95 px-2 py-0.5 font-mono text-[10px] text-[#9aa1b2] shadow-md select-none"
           >
             <span
               aria-hidden="true"
@@ -6569,7 +6569,7 @@ export function ChartPanel({
 
         {/* Optional OHLC Table View Overlay */}
         {tableViewOpen && (
-          <div className="absolute bottom-10 left-3 z-30 w-[420px] max-w-[90%] rounded-lg border border-[#2c3140] bg-[#14171f]/95 shadow-2xl backdrop-blur-md">
+          <div className="absolute bottom-10 left-3 z-30 w-[420px] max-w-[90%] rounded-lg border border-[#2c3140] bg-[#14171f] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#252936] px-3 py-1.5">
               <span className="font-mono text-[11px] font-semibold text-[#e6e8ee]">
                 {symbol} · {timeframe} Table View (Latest 10 Bars)

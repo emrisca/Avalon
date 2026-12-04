@@ -85,7 +85,7 @@ function AlertToastCard({
       data-testid="alert-toast-card"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="pointer-events-auto relative overflow-hidden rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#1e222d)] text-[var(--app-text,#e6e8ee)] shadow-[0_12px_32px_rgba(0,0,0,0.32)] backdrop-blur-md transition-all"
+      className="pointer-events-auto relative overflow-hidden rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#1e222d)] text-[var(--app-text,#e6e8ee)] shadow-[0_12px_32px_rgba(0,0,0,0.32)] transition-all"
     >
       {/* Directional accent strip */}
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${tone.accentBar}`} />
