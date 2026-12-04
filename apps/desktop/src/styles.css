@@ -546,3 +546,96 @@ body,
 [data-cursor-style="eraser"] canvas {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M3.5 14 11 6.5a1.5 1.5 0 0 1 2.1 0l2.4 2.4a1.5 1.5 0 0 1 0 2.1L10.5 16H5.5l-2-2Z' fill='%23f8fafc' stroke='%23111318' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E") 5 15, pointer !important;
 }
+
+/* Minimal Black & White A launch screen */
+.allegedly-launch-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: #000;
+  transition: opacity 220ms ease-out;
+}
+
+.allegedly-launch-stage[data-exiting="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.allegedly-launch-logo {
+  display: block;
+  width: min(34vw, 240px);
+  height: auto;
+}
+
+.allegedly-launch-loading {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + min(20vw, 140px) + 28px);
+  transform: translateX(-50%);
+  width: 88px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 99px;
+}
+
+.allegedly-launch-loading::before,
+.allegedly-launch-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.allegedly-launch-loading::before {
+  background: rgba(255, 255, 255, 0.13);
+  animation: allegedly-launch-erase 0.85s linear 1.35s forwards;
+}
+
+.allegedly-launch-loading::after {
+  width: 40%;
+  background: #fff;
+  animation:
+    allegedly-launch-load 1.35s cubic-bezier(0.45, 0, 0.55, 1) 1,
+    allegedly-launch-final-sweep 0.85s linear 1.35s forwards;
+}
+
+@keyframes allegedly-launch-load {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes allegedly-launch-final-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes allegedly-launch-erase {
+  0%,
+  28.57% {
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .allegedly-launch-loading::before {
+    animation: none;
+  }
+  .allegedly-launch-loading::after {
+    animation: none;
+    width: 45%;
+    left: 27.5%;
+  }
+}
