@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { formatDisplaySymbol } from "../data/symbols";
+import type { DraftLimitOrder } from "../trading/live-order-brackets";
 import {
   computePerpSizing,
   perpAmountFromMarginPercent,
@@ -46,6 +47,8 @@ export interface PaperOmsPanelProps {
   ) => void;
   replayMode?: boolean;
   replayAvailableMargin?: number;
+  draftLimitOrder?: DraftLimitOrder | null;
+  onDraftLimitOrderChange?: (next: DraftLimitOrder | null) => void;
   onSubmitReplayOrder?: (params: {
     side: "buy" | "sell";
     orderType: "market" | "limit" | "stop";
@@ -156,6 +159,8 @@ export function PaperOmsPanel({
   onSubmitOrder,
   replayMode = false,
   replayAvailableMargin,
+  draftLimitOrder = null,
+  onDraftLimitOrderChange,
   onSubmitReplayOrder,
   onKillSwitch,
   onSwitchToDom,
@@ -205,10 +210,29 @@ export function PaperOmsPanel({
   const askPrice = refPrice + halfSpread;
   const spread = askPrice - bidPrice;
 
-  // Keep default limit/stop price synced when switching symbol or toggling side
+  // Keep default limit/stop price synced when switching symbol
   useEffect(() => {
     setPriceText((side === "buy" ? askPrice : bidPrice).toFixed(decimals));
+    if (orderType === "limit" && !replayMode && onDraftLimitOrderChange) {
+      const anchored = Number(refPrice.toFixed(decimals));
+      onDraftLimitOrderChange({
+        symbol,
+        side,
+        qty: effectiveOrderQty,
+        price: anchored,
+        takeProfit: tpEnabled ? tpPrice : undefined,
+        stopLoss: slEnabled ? slPrice : undefined,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, decimals]);
+
+  // Reflect chart drags of the draft limit bar back into the Order Panel price field
+  useEffect(() => {
+    if (!draftLimitOrder || draftLimitOrder.symbol !== symbol) return;
+    const formatted = draftLimitOrder.price.toFixed(decimals);
+    setPriceText((prev) => (prev === formatted ? prev : formatted));
+  }, [draftLimitOrder?.price, draftLimitOrder?.symbol, symbol, decimals]);
 
   const parsedQty = Math.max(0.01, Number.parseFloat(qtyText) || 0.5);
   const parsedPerpAmount = Math.max(0, Number.parseFloat(perpAmountText) || 0);
@@ -260,6 +284,31 @@ export function PaperOmsPanel({
   const slPrice =
     side === "buy" ? Math.max(tickSize, effectivePrice - slTicks * tickSize) : effectivePrice + slTicks * tickSize;
 
+  // Keep draft limit side/qty/TP/SL synced when changed in the Order Panel (without moving its pinned price)
+  useEffect(() => {
+    if (!draftLimitOrder || draftLimitOrder.symbol !== symbol || orderType !== "limit" || replayMode) return;
+    const nextPrice = Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : draftLimitOrder.price;
+    const nextTp = tpEnabled ? tpPrice : draftLimitOrder.takeProfit;
+    const nextSl = slEnabled ? slPrice : draftLimitOrder.stopLoss;
+    if (
+      draftLimitOrder.side !== side ||
+      Math.abs(draftLimitOrder.qty - effectiveOrderQty) > 1e-6 ||
+      Math.abs(draftLimitOrder.price - nextPrice) > 1e-9 ||
+      draftLimitOrder.takeProfit !== nextTp ||
+      draftLimitOrder.stopLoss !== nextSl
+    ) {
+      onDraftLimitOrderChange?.({
+        ...draftLimitOrder,
+        side,
+        qty: effectiveOrderQty,
+        price: nextPrice,
+        takeProfit: nextTp,
+        stopLoss: nextSl,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [side, effectiveOrderQty, parsedPrice, tpEnabled, slEnabled, tpTicks, slTicks]);
+
   const rawPos = account.net_position_e9[symbol] ?? "0";
   const netPosBig = BigInt(rawPos);
   const netPos = formatFixedE9(netPosBig, 3);
@@ -295,18 +344,23 @@ export function PaperOmsPanel({
       return;
     }
     const mappedType: "market" | "limit" = orderType === "market" ? "market" : "limit";
+    const resolvedTp = tpEnabled ? tpPrice : draftLimitOrder?.takeProfit;
+    const resolvedSl = slEnabled ? slPrice : draftLimitOrder?.stopLoss;
     onSubmitOrder(
       side,
       mappedType,
       mappedType === "limit" ? effectivePrice : undefined,
       effectiveOrderQty,
-      slEnabled || tpEnabled
+      resolvedTp !== undefined || resolvedSl !== undefined
         ? {
-            stopLoss: slEnabled ? slPrice : undefined,
-            takeProfit: tpEnabled ? tpPrice : undefined,
+            stopLoss: resolvedSl,
+            takeProfit: resolvedTp,
           }
         : undefined,
     );
+    if (mappedType === "limit") {
+      onDraftLimitOrderChange?.(null);
+    }
   };
 
   const isTradeView = panelMode === "trade";
@@ -469,7 +523,9 @@ export function PaperOmsPanel({
                 aria-pressed={side === "sell"}
                 onClick={() => {
                   setSide("sell");
-                  setPriceText(bidPrice.toFixed(decimals));
+                  if (orderType !== "limit") {
+                    setPriceText(bidPrice.toFixed(decimals));
+                  }
                 }}
                 className={`flex flex-col items-start rounded-l-[7px] px-3 py-2 text-left transition-colors ${
                   side === "sell"
@@ -530,8 +586,26 @@ export function PaperOmsPanel({
                     aria-checked={selected}
                     onClick={() => {
                       setOrderType(id);
-                      if (id !== "market") {
-                        setPriceText((side === "buy" ? askPrice : bidPrice).toFixed(decimals));
+                      if (id === "limit") {
+                        // Anchor the draft limit order at the last known price — once anchored,
+                        // it stays pinned there for the user to drag and confirm on the chart.
+                        const anchoredPrice = Number(refPrice.toFixed(decimals));
+                        setPriceText(anchoredPrice.toFixed(decimals));
+                        if (!replayMode) {
+                          onDraftLimitOrderChange?.({
+                            symbol,
+                            side,
+                            qty: effectiveOrderQty,
+                            price: anchoredPrice,
+                            takeProfit: tpEnabled ? tpPrice : undefined,
+                            stopLoss: slEnabled ? slPrice : undefined,
+                          });
+                        }
+                      } else {
+                        if (id === "stop") {
+                          setPriceText((side === "buy" ? askPrice : bidPrice).toFixed(decimals));
+                        }
+                        onDraftLimitOrderChange?.(null);
                       }
                     }}
                     className={`border-b-2 pb-2 text-center text-[12px] font-medium transition-colors ${

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { PaperAccountSnapshot } from "@allegedly/ipc-client";
 import {
   calculateProjectedPnl,
+  calculateRiskReward,
   checkBracketHit,
+  checkLimitOrderTriggered,
   deriveLiveChartBracketTargets,
   formatSignedPnl,
   orderBracketKey,
@@ -27,6 +29,20 @@ describe("live-order-brackets", () => {
     expect(checkBracketHit("sell", 90, { takeProfit: 90, stopLoss: 105 })).toBe("tp");
     expect(checkBracketHit("sell", 105.5, { takeProfit: 90, stopLoss: 105 })).toBe("sl");
     expect(checkBracketHit("sell", 98, { takeProfit: 90, stopLoss: 105 })).toBeNull();
+  });
+
+  it("computes risk-reward ratio and evaluates limit order trigger thresholds", () => {
+    expect(calculateRiskReward("buy", 100, 120, 90)).toBeCloseTo(2.0);
+    expect(calculateRiskReward("sell", 100, 85, 105)).toBeCloseTo(3.0);
+    expect(calculateRiskReward("buy", 100, 95, 90)).toBeNull();
+    expect(calculateRiskReward("buy", 100, 120, undefined)).toBeNull();
+
+    expect(checkLimitOrderTriggered("buy", 60_000, 59_950)).toBe(true);
+    expect(checkLimitOrderTriggered("buy", 60_000, 60_000)).toBe(true);
+    expect(checkLimitOrderTriggered("buy", 60_000, 60_050)).toBe(false);
+
+    expect(checkLimitOrderTriggered("sell", 62_000, 62_100)).toBe(true);
+    expect(checkLimitOrderTriggered("sell", 62_000, 61_900)).toBe(false);
   });
 
   it("derives live chart bracket targets for open positions and working orders", () => {

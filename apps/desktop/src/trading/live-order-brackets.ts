@@ -5,6 +5,15 @@ export interface OrderBracket {
   stopLoss?: number;
 }
 
+export interface DraftLimitOrder {
+  symbol: string;
+  side: "buy" | "sell";
+  qty: number;
+  price: number;
+  takeProfit?: number;
+  stopLoss?: number;
+}
+
 export type OrderBracketMap = Record<string, OrderBracket>;
 
 export interface LiveChartBracketTarget {
@@ -49,6 +58,38 @@ export function formatSignedPnl(pnl: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+export function calculateRiskReward(
+  side: "buy" | "sell",
+  entryPrice: number,
+  takeProfit?: number,
+  stopLoss?: number,
+): number | null {
+  if (
+    typeof takeProfit !== "number" ||
+    typeof stopLoss !== "number" ||
+    !Number.isFinite(entryPrice) ||
+    !Number.isFinite(takeProfit) ||
+    !Number.isFinite(stopLoss)
+  ) {
+    return null;
+  }
+  const reward = side === "buy" ? takeProfit - entryPrice : entryPrice - takeProfit;
+  const risk = side === "buy" ? entryPrice - stopLoss : stopLoss - entryPrice;
+  if (reward <= 0 || risk <= 0) return null;
+  return reward / risk;
+}
+
+export function checkLimitOrderTriggered(
+  side: "buy" | "sell",
+  limitPrice: number,
+  currentPrice: number,
+): boolean {
+  if (!Number.isFinite(limitPrice) || !Number.isFinite(currentPrice) || limitPrice <= 0 || currentPrice <= 0) {
+    return false;
+  }
+  return side === "buy" ? currentPrice <= limitPrice : currentPrice >= limitPrice;
 }
 
 export function checkBracketHit(

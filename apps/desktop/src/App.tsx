@@ -141,9 +141,11 @@ import {
 } from "./components/object-tree-panel";
 import {
   checkBracketHit,
+  checkLimitOrderTriggered,
   deriveLiveChartBracketTargets,
   orderBracketKey,
   positionBracketKey,
+  type DraftLimitOrder,
   type OrderBracket,
   type OrderBracketMap,
 } from "./trading/live-order-brackets";
@@ -535,6 +537,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const liveOrderBracketsRef = useRef<OrderBracketMap>(liveOrderBrackets);
   liveOrderBracketsRef.current = liveOrderBrackets;
   const bracketClosingSymbolsRef = useRef<Set<string>>(new Set());
+  const fillingLimitOrdersRef = useRef<Set<string>>(new Set());
+  const [draftLimitOrder, setDraftLimitOrder] = useState<DraftLimitOrder | null>(null);
   const [replayStatus, setReplayStatus] = useState<ReplayStatusSnapshot>(DEFAULT_REPLAY_STATUS);
   const [activeStudies, setActiveStudies] = useState<StudyRunResponse[]>([]);
   const [studyConfigs, setStudyConfigs] = useState<Record<string, IndicatorConfig>>({});
@@ -1070,6 +1074,12 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     }
   }, [liveOrderBrackets]);
 
+  useEffect(() => {
+    if (rightTab !== "trade" || replayOpen) {
+      setDraftLimitOrder(null);
+    }
+  }, [rightTab, replayOpen]);
+
   const pendingLivePricesRef = useRef<
     Map<string, { last: number; change: number; changePct: number }>
   >(new Map());
@@ -1131,7 +1141,74 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     const prevPrice = prevPriceBySymbolRef.current.get(sym) ?? null;
     prevPriceBySymbolRef.current.set(sym, last);
 
-    // Evaluate live position TP / SL brackets synchronously on incoming ticks
+    // 1) Evaluate working limit orders — when triggered, fill and promote Armed TP/SL -> Live Position TP/SL
+    if (!replayOpen && Number.isFinite(last) && last > 0) {
+      for (const ord of accountRef.current.orders) {
+        if (
+          ord.symbol !== sym ||
+          ord.status !== "working" ||
+          !ord.limit_price_e9 ||
+          fillingLimitOrdersRef.current.has(ord.order_id)
+        ) {
+          continue;
+        }
+        const limitPrice = Number(ord.limit_price_e9) / 1e9;
+        const side: "buy" | "sell" = ord.side.toLowerCase() === "buy" ? "buy" : "sell";
+        if (!checkLimitOrderTriggered(side, limitPrice, last)) continue;
+
+        fillingLimitOrdersRef.current.add(ord.order_id);
+        const ordKey = orderBracketKey(ord.order_id);
+        const armedBracket = liveOrderBracketsRef.current[ordKey];
+        const posKey = positionBracketKey(sym);
+        void transport
+          .invokeJson<unknown, PaperAccountSnapshot>("submit_paper_order", {
+            symbol: sym,
+            side,
+            order_type: "market",
+            qty_e9: ord.qty_e9,
+          })
+          .then((nextAccount) => {
+            setAccount({
+              ...nextAccount,
+              orders: nextAccount.orders.map((o) =>
+                o.order_id === ord.order_id
+                  ? { ...o, status: "filled", fill_price_e9: ord.limit_price_e9 }
+                  : o,
+              ),
+            });
+            if (armedBracket && (armedBracket.takeProfit !== undefined || armedBracket.stopLoss !== undefined)) {
+              setLiveOrderBrackets((prev) => {
+                const copy = { ...prev };
+                delete copy[ordKey];
+                copy[posKey] = {
+                  takeProfit: armedBracket.takeProfit ?? copy[posKey]?.takeProfit,
+                  stopLoss: armedBracket.stopLoss ?? copy[posKey]?.stopLoss,
+                };
+                return copy;
+              });
+              chartHistoryActionsRef.current?.showToast?.(
+                `Limit filled @ ${limitPrice.toLocaleString("en-US", {
+                  minimumFractionDigits: meta.decimals,
+                  maximumFractionDigits: meta.decimals,
+                })} — TP/SL now live`,
+              );
+            } else {
+              chartHistoryActionsRef.current?.showToast?.(
+                `Limit filled @ ${limitPrice.toLocaleString("en-US", {
+                  minimumFractionDigits: meta.decimals,
+                  maximumFractionDigits: meta.decimals,
+                })}`,
+              );
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            fillingLimitOrdersRef.current.delete(ord.order_id);
+          });
+      }
+    }
+
+    // 2) Evaluate live position TP / SL brackets synchronously on incoming ticks
     if (!replayOpen && Number.isFinite(last) && last > 0 && !bracketClosingSymbolsRef.current.has(sym)) {
       const rawPos = accountRef.current.net_position_e9[sym];
       const posKey = positionBracketKey(sym);
@@ -1471,6 +1548,60 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       })
       .catch(() => {});
   }, [transport]);
+
+  const handleConfirmDraftLimitOrder = useCallback(
+    (draft: DraftLimitOrder) => {
+      handleSubmitOrder(
+        draft.side,
+        "limit",
+        draft.price,
+        draft.qty,
+        draft.takeProfit !== undefined || draft.stopLoss !== undefined
+          ? { takeProfit: draft.takeProfit, stopLoss: draft.stopLoss }
+          : undefined,
+      );
+      setDraftLimitOrder(null);
+      const meta = getSymbolMeta(draft.symbol);
+      chartHistoryActionsRef.current?.showToast?.(
+        `${draft.side === "buy" ? "Buy" : "Sell"} Limit placed @ ${draft.price.toLocaleString("en-US", {
+          minimumFractionDigits: meta.decimals,
+          maximumFractionDigits: meta.decimals,
+        })}`,
+      );
+    },
+    [handleSubmitOrder],
+  );
+
+  const handleMoveWorkingOrder = useCallback((orderId: string, nextPrice: number) => {
+    if (!Number.isFinite(nextPrice) || nextPrice <= 0) return;
+    const priceE9 = BigInt(Math.max(1, Math.round(nextPrice * 1e9))).toString();
+    setAccount((prev) => ({
+      ...prev,
+      orders: prev.orders.map((ord) =>
+        ord.order_id === orderId && ord.status === "working"
+          ? { ...ord, limit_price_e9: priceE9 }
+          : ord,
+      ),
+    }));
+  }, []);
+
+  const handleCancelWorkingOrder = useCallback((orderId: string) => {
+    setAccount((prev) => ({
+      ...prev,
+      orders: prev.orders.map((ord) =>
+        ord.order_id === orderId && ord.status === "working"
+          ? { ...ord, status: "canceled" }
+          : ord,
+      ),
+    }));
+    const key = orderBracketKey(orderId);
+    setLiveOrderBrackets((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }, []);
 
   const handleReplayDatasetChange = useCallback(
     (bars: readonly HistoricalOhlcBar[], sourceLabel: string) => {
@@ -2820,6 +2951,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   livePrices[symbol]?.last,
                 )}
                 onUpdateOrderBracket={handleUpdateOrderBracket}
+                draftLimitOrder={draftLimitOrder}
+                onDraftLimitOrderChange={setDraftLimitOrder}
+                onConfirmDraftLimitOrder={handleConfirmDraftLimitOrder}
+                onMoveWorkingOrder={handleMoveWorkingOrder}
+                onCancelWorkingOrder={handleCancelWorkingOrder}
                 alerts={alerts}
                 onRequestCreateAlert={handleRequestCreateAlert}
                 onEditAlert={handleOpenEditAlert}
@@ -3153,6 +3289,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     exportedToml={exportedToml}
                     replayMode={replayOpen}
                     replayAvailableMargin={replayOpen ? Math.max(0, backtestSummary.equity) : undefined}
+                    draftLimitOrder={draftLimitOrder}
+                    onDraftLimitOrderChange={setDraftLimitOrder}
                     onSubmitReplayOrder={handleReplayPanelOrder}
                     onSubmitOrder={handleSubmitOrder}
                     onKillSwitch={replayOpen ? handleReplayCancelAllOrders : handleKillSwitch}
@@ -3256,6 +3394,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     livePrices[symbol]?.last,
                   )}
                   onUpdateOrderBracket={handleUpdateOrderBracket}
+                  draftLimitOrder={draftLimitOrder}
+                  onDraftLimitOrderChange={setDraftLimitOrder}
+                  onConfirmDraftLimitOrder={handleConfirmDraftLimitOrder}
+                  onMoveWorkingOrder={handleMoveWorkingOrder}
+                  onCancelWorkingOrder={handleCancelWorkingOrder}
                   alerts={alerts}
                   onRequestCreateAlert={handleRequestCreateAlert}
                   onEditAlert={handleOpenEditAlert}
@@ -3310,6 +3453,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   exportedToml={exportedToml}
                   replayMode={replayOpen}
                   replayAvailableMargin={replayOpen ? Math.max(0, backtestSummary.equity) : undefined}
+                  draftLimitOrder={draftLimitOrder}
+                  onDraftLimitOrderChange={setDraftLimitOrder}
                   onSubmitReplayOrder={handleReplayPanelOrder}
                   onSubmitOrder={handleSubmitOrder}
                   onKillSwitch={replayOpen ? handleReplayCancelAllOrders : handleKillSwitch}

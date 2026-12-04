@@ -107,7 +107,9 @@ import {
 } from "../data/candle-history-cache";
 import {
   calculateProjectedPnl,
+  calculateRiskReward,
   formatSignedPnl,
+  type DraftLimitOrder,
   type LiveChartBracketTarget,
 } from "../trading/live-order-brackets";
 import {
@@ -331,6 +333,11 @@ export interface ChartPanelProps {
     key: string,
     patch: { takeProfit?: number | null; stopLoss?: number | null },
   ) => void;
+  draftLimitOrder?: DraftLimitOrder | null;
+  onDraftLimitOrderChange?: (next: DraftLimitOrder | null) => void;
+  onConfirmDraftLimitOrder?: (draft: DraftLimitOrder) => void;
+  onMoveWorkingOrder?: (orderId: string, nextPrice: number) => void;
+  onCancelWorkingOrder?: (orderId: string) => void;
   alerts?: readonly ChartAlert[];
   onRequestCreateAlert?: (price?: number) => void;
   onEditAlert?: (alert: ChartAlert) => void;
@@ -2004,6 +2011,11 @@ export function ChartPanel({
   activeOrders = [],
   liveBracketTargets = [],
   onUpdateOrderBracket,
+  draftLimitOrder = null,
+  onDraftLimitOrderChange,
+  onConfirmDraftLimitOrder,
+  onMoveWorkingOrder,
+  onCancelWorkingOrder,
   alerts: controlledAlerts,
   onRequestCreateAlert,
   onEditAlert,
@@ -2174,7 +2186,17 @@ export function ChartPanel({
   const syncAlertBadgePositionsRef = useRef<() => void>(() => {});
   const liveBracketTargetsRef = useRef<readonly LiveChartBracketTarget[]>(liveBracketTargets);
   liveBracketTargetsRef.current = liveBracketTargets;
+  const draftLimitOrderRef = useRef<DraftLimitOrder | null>(draftLimitOrder);
+  draftLimitOrderRef.current = draftLimitOrder;
   const bracketBadgeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const entryDragRef = useRef<{
+    kind: "draft" | "order";
+    orderId?: string;
+    badgeKey: string;
+    startY: number;
+    moved: boolean;
+    price: number | null;
+  } | null>(null);
   const bracketDragRef = useRef<{
     targetKey: string;
     leg: "tp" | "sl";
@@ -2185,6 +2207,7 @@ export function ChartPanel({
     moved: boolean;
     price: number | null;
     isNewFromEntry: boolean;
+    isDraft: boolean;
     tempLine: IPriceLine | null;
   } | null>(null);
   const bracketPreviewBadgeRef = useRef<HTMLDivElement | null>(null);
@@ -2827,73 +2850,132 @@ export function ChartPanel({
     }
 
     if (cfg.trading.positionsAndOrders) {
-      for (const ord of activeOrders) {
-        if (ord.symbol !== symbol || !ord.limit_price_e9) continue;
-        if (ord.status !== "working" && ord.status !== "pending") continue;
-        const p = Number(ord.limit_price_e9) / 1e9;
-        if (!Number.isFinite(p) || p <= 0) continue;
-        const isBuy = ord.side.toLowerCase() === "buy";
-        added.push(
-          cs.createPriceLine({
-            price: p,
-            color: isBuy ? "#26a69a" : "#ef5350",
+      if (!replayOpen) {
+        const bDrag = bracketDragRef.current;
+        const eDrag = entryDragRef.current;
+
+        // 1) Draft Limit Order (when user is on the Limit tab staging an order)
+        if (draftLimitOrder && draftLimitOrder.symbol === symbol && draftLimitOrder.price > 0) {
+          const draftPx =
+            eDrag?.kind === "draft" && eDrag.price !== null ? eDrag.price : draftLimitOrder.price;
+          const draftColor = draftLimitOrder.side === "buy" ? "#38bdf8" : "#fb7185";
+          const draftLine = cs.createPriceLine({
+            price: draftPx,
+            color: draftColor,
             lineWidth: 1,
             lineStyle: LineStyle.Dotted,
             axisLabelVisible: true,
-            title: `${isBuy ? "BUY" : "SELL"} ${ord.order_type.toUpperCase()}`,
-          }),
-        );
-      }
+            title: `DRAFT ${draftLimitOrder.side === "buy" ? "BUY" : "SELL"} LIMIT`,
+          });
+          bracketPriceLinesRef.current.set("draft:entry", draftLine);
+          added.push(draftLine);
 
-      if (!replayOpen) {
-        const bDrag = bracketDragRef.current;
+          if (typeof draftLimitOrder.takeProfit === "number" && draftLimitOrder.takeProfit > 0) {
+            const tpPx =
+              bDrag?.isDraft && bDrag.leg === "tp" && bDrag.price !== null
+                ? bDrag.price
+                : draftLimitOrder.takeProfit;
+            const tpLine = cs.createPriceLine({
+              price: tpPx,
+              color: "rgba(8, 153, 129, 0.58)",
+              lineWidth: 1,
+              lineStyle: LineStyle.Dotted,
+              axisLabelVisible: true,
+              title: "ARMED TP",
+            });
+            bracketPriceLinesRef.current.set("draft:tp", tpLine);
+            added.push(tpLine);
+          }
+          if (typeof draftLimitOrder.stopLoss === "number" && draftLimitOrder.stopLoss > 0) {
+            const slPx =
+              bDrag?.isDraft && bDrag.leg === "sl" && bDrag.price !== null
+                ? bDrag.price
+                : draftLimitOrder.stopLoss;
+            const slLine = cs.createPriceLine({
+              price: slPx,
+              color: "rgba(242, 54, 69, 0.58)",
+              lineWidth: 1,
+              lineStyle: LineStyle.Dotted,
+              axisLabelVisible: true,
+              title: "ARMED SL",
+            });
+            bracketPriceLinesRef.current.set("draft:sl", slLine);
+            added.push(slLine);
+          }
+        }
+
+        // 2) Live Open Positions & Confirmed Working Limit Orders
         for (const target of liveBracketTargets) {
           if (target.symbol !== symbol) continue;
           const isLong = target.side === "buy";
-          if (target.kind === "position") {
-            const entryLine = cs.createPriceLine({
-              price: target.entryPrice,
-              color: isLong ? "#089981" : "#f23645",
-              lineWidth: 1,
-              lineStyle: LineStyle.Solid,
-              axisLabelVisible: true,
-              title: `${target.label} ${target.qty.toFixed(2)}`,
-            });
-            bracketPriceLinesRef.current.set(`${target.key}:entry`, entryLine);
-            added.push(entryLine);
-          }
+          const isPosition = target.kind === "position";
+          const entryKey = `${target.key}:entry`;
+          const entryPx =
+            eDrag?.kind === "order" && eDrag.badgeKey === entryKey && eDrag.price !== null
+              ? eDrag.price
+              : target.entryPrice;
+
+          const entryLine = cs.createPriceLine({
+            price: entryPx,
+            color: isLong ? "#089981" : "#f23645",
+            lineWidth: 1,
+            lineStyle: isPosition ? LineStyle.Solid : LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: isPosition ? `${target.label} ${target.qty.toFixed(2)}` : target.label,
+          });
+          bracketPriceLinesRef.current.set(entryKey, entryLine);
+          added.push(entryLine);
+
           if (typeof target.takeProfit === "number" && Number.isFinite(target.takeProfit) && target.takeProfit > 0) {
             const tpPrice =
-              bDrag && bDrag.targetKey === target.key && bDrag.leg === "tp" && bDrag.price !== null
+              bDrag && !bDrag.isDraft && bDrag.targetKey === target.key && bDrag.leg === "tp" && bDrag.price !== null
                 ? bDrag.price
                 : target.takeProfit;
             const tpLine = cs.createPriceLine({
               price: tpPrice,
-              color: "#089981",
+              color: isPosition ? "#089981" : "rgba(8, 153, 129, 0.58)",
               lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
+              lineStyle: isPosition ? LineStyle.Dashed : LineStyle.Dotted,
               axisLabelVisible: true,
-              title: "TP",
+              title: isPosition ? "LIVE TP" : "ARMED TP",
             });
             bracketPriceLinesRef.current.set(`${target.key}:tp`, tpLine);
             added.push(tpLine);
           }
           if (typeof target.stopLoss === "number" && Number.isFinite(target.stopLoss) && target.stopLoss > 0) {
             const slPrice =
-              bDrag && bDrag.targetKey === target.key && bDrag.leg === "sl" && bDrag.price !== null
+              bDrag && !bDrag.isDraft && bDrag.targetKey === target.key && bDrag.leg === "sl" && bDrag.price !== null
                 ? bDrag.price
                 : target.stopLoss;
             const slLine = cs.createPriceLine({
               price: slPrice,
-              color: "#f23645",
+              color: isPosition ? "#f23645" : "rgba(242, 54, 69, 0.58)",
               lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
+              lineStyle: isPosition ? LineStyle.Dashed : LineStyle.Dotted,
               axisLabelVisible: true,
-              title: "SL",
+              title: isPosition ? "LIVE SL" : "ARMED SL",
             });
             bracketPriceLinesRef.current.set(`${target.key}:sl`, slLine);
             added.push(slLine);
           }
+        }
+      } else {
+        for (const ord of activeOrders) {
+          if (ord.symbol !== symbol || !ord.limit_price_e9) continue;
+          if (ord.status !== "working" && ord.status !== "pending") continue;
+          const p = Number(ord.limit_price_e9) / 1e9;
+          if (!Number.isFinite(p) || p <= 0) continue;
+          const isBuy = ord.side.toLowerCase() === "buy";
+          added.push(
+            cs.createPriceLine({
+              price: p,
+              color: isBuy ? "#26a69a" : "#ef5350",
+              lineWidth: 1,
+              lineStyle: LineStyle.Dotted,
+              axisLabelVisible: true,
+              title: `${isBuy ? "BUY" : "SELL"} ${ord.order_type.toUpperCase()}`,
+            }),
+          );
         }
       }
     }
@@ -2957,7 +3039,7 @@ export function ChartPanel({
 
     priceLinesRef.current = added;
     syncAlertBadgePositionsRef.current();
-  }, [effectiveSettings, alerts, activeOrders, liveBracketTargets, replayOpen, symbol, tickSizeE9]);
+  }, [effectiveSettings, alerts, activeOrders, liveBracketTargets, draftLimitOrder, replayOpen, symbol, tickSizeE9]);
 
   // Countdown to bar close clock (rendered inside price-scale badge via primitive, zero React re-renders)
   useEffect(() => {
@@ -4186,31 +4268,54 @@ export function ChartPanel({
 
       const showTrading = chartSettingsRef.current.trading.positionsAndOrders && !replayOpenRef.current;
       const bDrag = bracketDragRef.current;
+      const eDrag = entryDragRef.current;
+
+      const placeBadge = (badgeKey: string, price: number | undefined) => {
+        const badgeEl = bracketBadgeRefs.current.get(badgeKey);
+        if (!badgeEl) return;
+        if (!showTrading || price === undefined || !Number.isFinite(price) || price <= 0) {
+          badgeEl.style.display = "none";
+          return;
+        }
+        const y = candleSeries.priceToCoordinate(price);
+        if (y === null || !Number.isFinite(y) || y < 8 || y > Math.max(24, containerH - 28)) {
+          badgeEl.style.display = "none";
+          return;
+        }
+        badgeEl.style.display = "flex";
+        badgeEl.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
+      };
+
+      const draft = draftLimitOrderRef.current;
+      if (draft && draft.symbol === symbol) {
+        const draftPx = eDrag?.kind === "draft" && eDrag.price !== null ? eDrag.price : draft.price;
+        const draftTp =
+          bDrag && !bDrag.isNewFromEntry && bDrag.isDraft && bDrag.leg === "tp" && bDrag.price !== null
+            ? bDrag.price
+            : draft.takeProfit;
+        const draftSl =
+          bDrag && !bDrag.isNewFromEntry && bDrag.isDraft && bDrag.leg === "sl" && bDrag.price !== null
+            ? bDrag.price
+            : draft.stopLoss;
+        placeBadge("draft:entry", draftPx);
+        placeBadge("draft:tp", draftTp);
+        placeBadge("draft:sl", draftSl);
+      }
+
       for (const target of liveBracketTargetsRef.current) {
         if (target.symbol !== symbol) continue;
-        const placeBadge = (badgeKey: string, price: number | undefined) => {
-          const badgeEl = bracketBadgeRefs.current.get(badgeKey);
-          if (!badgeEl) return;
-          if (!showTrading || price === undefined || !Number.isFinite(price) || price <= 0) {
-            badgeEl.style.display = "none";
-            return;
-          }
-          const y = candleSeries.priceToCoordinate(price);
-          if (y === null || !Number.isFinite(y) || y < 8 || y > Math.max(24, containerH - 28)) {
-            badgeEl.style.display = "none";
-            return;
-          }
-          badgeEl.style.display = "flex";
-          badgeEl.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
-        };
-
-        placeBadge(`${target.key}:entry`, target.entryPrice);
+        const entryKey = `${target.key}:entry`;
+        const entryPx =
+          eDrag?.kind === "order" && eDrag.badgeKey === entryKey && eDrag.price !== null
+            ? eDrag.price
+            : target.entryPrice;
+        placeBadge(entryKey, entryPx);
         const tpPrice =
-          bDrag && !bDrag.isNewFromEntry && bDrag.targetKey === target.key && bDrag.leg === "tp" && bDrag.price !== null
+          bDrag && !bDrag.isNewFromEntry && !bDrag.isDraft && bDrag.targetKey === target.key && bDrag.leg === "tp" && bDrag.price !== null
             ? bDrag.price
             : target.takeProfit;
         const slPrice =
-          bDrag && !bDrag.isNewFromEntry && bDrag.targetKey === target.key && bDrag.leg === "sl" && bDrag.price !== null
+          bDrag && !bDrag.isNewFromEntry && !bDrag.isDraft && bDrag.targetKey === target.key && bDrag.leg === "sl" && bDrag.price !== null
             ? bDrag.price
             : target.stopLoss;
         placeBadge(`${target.key}:tp`, tpPrice);
@@ -7138,7 +7243,418 @@ export function ChartPanel({
               );
             })}
 
-        {/* TradingView-style Live Order / Position Entry Bars + Draggable TP / SL Bars */}
+        {/* TradingView-inspired Draft Limit Staging Bar + Armed TP/SL */}
+        {effectiveSettings.trading.positionsAndOrders &&
+          !replayOpen &&
+          draftLimitOrder &&
+          draftLimitOrder.symbol === symbol &&
+          (() => {
+            const digits = getPrecisionDigits(effectiveSettings, symMeta.decimals);
+            const isBuy = draftLimitOrder.side === "buy";
+            const formatPx = (p: number) =>
+              p.toLocaleString("en-US", {
+                minimumFractionDigits: digits,
+                maximumFractionDigits: digits,
+              });
+            const rr = calculateRiskReward(
+              draftLimitOrder.side,
+              draftLimitOrder.price,
+              draftLimitOrder.takeProfit,
+              draftLimitOrder.stopLoss,
+            );
+
+            const startDraftBracketPull = (
+              leg: "tp" | "sl",
+              event: React.PointerEvent<HTMLButtonElement>,
+            ) => {
+              if (event.button !== 0 || !onDraftLimitOrderChange) return;
+              event.stopPropagation();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const cs = candleSeriesRef.current;
+              const existingLine = bracketPriceLinesRef.current.get(`draft:${leg}`);
+              const tempLine =
+                !existingLine && cs
+                  ? cs.createPriceLine({
+                      price: draftLimitOrder.price,
+                      color: leg === "tp" ? "rgba(8, 153, 129, 0.65)" : "rgba(242, 54, 69, 0.65)",
+                      lineWidth: 1,
+                      lineStyle: LineStyle.Dotted,
+                      axisLabelVisible: true,
+                      title: leg === "tp" ? "ARMED TP" : "ARMED SL",
+                    })
+                  : null;
+              bracketDragRef.current = {
+                targetKey: "draft",
+                leg,
+                side: draftLimitOrder.side,
+                qty: draftLimitOrder.qty,
+                entryPrice: draftLimitOrder.price,
+                startY: event.clientY,
+                moved: false,
+                price: null,
+                isNewFromEntry: true,
+                isDraft: true,
+                tempLine,
+              };
+            };
+
+            const moveDraftBracketPull = (
+              leg: "tp" | "sl",
+              event: React.PointerEvent<HTMLButtonElement>,
+            ) => {
+              const drag = bracketDragRef.current;
+              const container = chartContainerRef.current;
+              if (!drag || !drag.isDraft || !drag.isNewFromEntry || drag.leg !== leg || !container) return;
+              if (Math.abs(event.clientY - drag.startY) < 3 && !drag.moved) return;
+              drag.moved = true;
+              const y = event.clientY - container.getBoundingClientRect().top;
+              const price = candleSeriesRef.current?.coordinateToPrice(y);
+              if (price == null || !Number.isFinite(price) || price <= 0) return;
+              drag.price = price;
+              const line = drag.tempLine ?? bracketPriceLinesRef.current.get(`draft:${leg}`);
+              line?.applyOptions({ price });
+              const preview = bracketPreviewBadgeRef.current;
+              if (preview) {
+                const pnl = calculateProjectedPnl(
+                  draftLimitOrder.side,
+                  draftLimitOrder.qty,
+                  draftLimitOrder.price,
+                  price,
+                );
+                preview.style.display = "flex";
+                preview.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
+                preview.style.borderStyle = "dashed";
+                preview.style.borderColor =
+                  leg === "tp" ? "rgba(8,153,129,0.75)" : "rgba(242,54,69,0.75)";
+                preview.textContent = `○ ARMED ${leg === "tp" ? "TP" : "SL"}  ${formatSignedPnl(pnl)}  ${formatPx(price)}`;
+              }
+            };
+
+            const endDraftBracketPull = (
+              leg: "tp" | "sl",
+              commit: boolean,
+              event: React.PointerEvent<HTMLButtonElement>,
+            ) => {
+              const drag = bracketDragRef.current;
+              if (!drag || !drag.isDraft || !drag.isNewFromEntry || drag.leg !== leg) return;
+              bracketDragRef.current = null;
+              if (drag.tempLine && candleSeriesRef.current) {
+                try {
+                  candleSeriesRef.current.removePriceLine(drag.tempLine);
+                } catch {
+                  // ignore stale preview line
+                }
+              }
+              if (bracketPreviewBadgeRef.current) {
+                bracketPreviewBadgeRef.current.style.display = "none";
+              }
+              if (commit && drag.moved && drag.price !== null && onDraftLimitOrderChange) {
+                const snapped = Number(drag.price.toFixed(digits));
+                onDraftLimitOrderChange({
+                  ...draftLimitOrder,
+                  ...(leg === "tp" ? { takeProfit: snapped } : { stopLoss: snapped }),
+                });
+                event.stopPropagation();
+              } else {
+                const orig = leg === "tp" ? draftLimitOrder.takeProfit : draftLimitOrder.stopLoss;
+                if (orig !== undefined) {
+                  bracketPriceLinesRef.current.get(`draft:${leg}`)?.applyOptions({ price: orig });
+                }
+                syncAlertBadgePositionsRef.current();
+              }
+            };
+
+            const renderDraftArmedLeg = (leg: "tp" | "sl", price: number | undefined) => {
+              if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return null;
+              const isTp = leg === "tp";
+              const badgeKey = `draft:${leg}`;
+              const pnl = calculateProjectedPnl(
+                draftLimitOrder.side,
+                draftLimitOrder.qty,
+                draftLimitOrder.price,
+                price,
+              );
+
+              return (
+                <div
+                  key={badgeKey}
+                  data-testid={`draft-bracket-bar-${leg}`}
+                  ref={(node) => {
+                    if (node) bracketBadgeRefs.current.set(badgeKey, node);
+                    else bracketBadgeRefs.current.delete(badgeKey);
+                  }}
+                  style={{ display: "none", touchAction: "none" }}
+                  onPointerDown={(event) => {
+                    if (
+                      event.button !== 0 ||
+                      !onDraftLimitOrderChange ||
+                      (event.target as HTMLElement).closest("button")
+                    ) {
+                      return;
+                    }
+                    event.stopPropagation();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    bracketDragRef.current = {
+                      targetKey: "draft",
+                      leg,
+                      side: draftLimitOrder.side,
+                      qty: draftLimitOrder.qty,
+                      entryPrice: draftLimitOrder.price,
+                      startY: event.clientY,
+                      moved: false,
+                      price: null,
+                      isNewFromEntry: false,
+                      isDraft: true,
+                      tempLine: null,
+                    };
+                  }}
+                  onPointerMove={(event) => {
+                    const drag = bracketDragRef.current;
+                    const container = chartContainerRef.current;
+                    if (!drag || !drag.isDraft || drag.isNewFromEntry || drag.leg !== leg || !container) return;
+                    if (Math.abs(event.clientY - drag.startY) < 3 && !drag.moved) return;
+                    drag.moved = true;
+                    const y = event.clientY - container.getBoundingClientRect().top;
+                    const nextPrice = candleSeriesRef.current?.coordinateToPrice(y);
+                    if (nextPrice == null || !Number.isFinite(nextPrice) || nextPrice <= 0) return;
+                    drag.price = nextPrice;
+                    bracketPriceLinesRef.current.get(badgeKey)?.applyOptions({ price: nextPrice });
+                    const nextPnl = calculateProjectedPnl(
+                      draftLimitOrder.side,
+                      draftLimitOrder.qty,
+                      draftLimitOrder.price,
+                      nextPrice,
+                    );
+                    const pnlNode = event.currentTarget.querySelector<HTMLElement>("[data-bracket-pnl]");
+                    if (pnlNode) pnlNode.textContent = formatSignedPnl(nextPnl);
+                    const pxNode = event.currentTarget.querySelector<HTMLElement>("[data-bracket-px]");
+                    if (pxNode) pxNode.textContent = formatPx(nextPrice);
+                    event.currentTarget.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
+                  }}
+                  onPointerUp={(event) => {
+                    const drag = bracketDragRef.current;
+                    if (!drag || !drag.isDraft || drag.isNewFromEntry || drag.leg !== leg) return;
+                    bracketDragRef.current = null;
+                    if (!drag.moved || drag.price === null || !onDraftLimitOrderChange) return;
+                    const snapped = Number(drag.price.toFixed(digits));
+                    onDraftLimitOrderChange({
+                      ...draftLimitOrder,
+                      ...(isTp ? { takeProfit: snapped } : { stopLoss: snapped }),
+                    });
+                    event.stopPropagation();
+                  }}
+                  onPointerCancel={() => {
+                    const drag = bracketDragRef.current;
+                    if (!drag || !drag.isDraft || drag.leg !== leg) return;
+                    bracketDragRef.current = null;
+                    bracketPriceLinesRef.current.get(badgeKey)?.applyOptions({ price });
+                    syncAlertBadgePositionsRef.current();
+                  }}
+                  title={`Drag to adjust Armed ${isTp ? "Take Profit" : "Stop Loss"} (activates when limit fills)`}
+                  className={`pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border border-dashed bg-[#131722]/85 text-[11px] font-medium shadow-[0_2px_8px_rgba(0,0,0,0.3)] select-none ${
+                    isTp ? "border-[#089981]/60 text-[#92d6bd]" : "border-[#f23645]/60 text-[#efaaa9]"
+                  }`}
+                >
+                  <span className="flex h-full items-center gap-1 px-1.5 font-mono text-[9.5px] font-semibold tracking-wide">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full border ${
+                        isTp ? "border-[#26a69a]" : "border-[#f23645]"
+                      }`}
+                    />
+                    {isTp ? "ARMED TP" : "ARMED SL"}
+                  </span>
+                  <span
+                    data-bracket-pnl
+                    className={`border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums ${
+                      isTp ? "text-[#26a69a]/85" : "text-[#f23645]/85"
+                    }`}
+                  >
+                    {formatSignedPnl(pnl)}
+                  </span>
+                  <span
+                    data-bracket-px
+                    className="border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums text-[#a6acb8]"
+                  >
+                    {formatPx(price)}
+                  </span>
+                  {onDraftLimitOrderChange && (
+                    <button
+                      type="button"
+                      title={`Remove Armed ${isTp ? "Take Profit" : "Stop Loss"}`}
+                      aria-label={`Remove Armed ${isTp ? "Take Profit" : "Stop Loss"}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDraftLimitOrderChange({
+                          ...draftLimitOrder,
+                          ...(isTp ? { takeProfit: undefined } : { stopLoss: undefined }),
+                        });
+                      }}
+                      className="flex h-full w-5 items-center justify-center border-l border-white/10 text-[#868c9b] hover:bg-white/10 hover:text-white"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              );
+            };
+
+            return (
+              <div className="contents">
+                <div
+                  data-testid="draft-limit-bar"
+                  ref={(node) => {
+                    if (node) bracketBadgeRefs.current.set("draft:entry", node);
+                    else bracketBadgeRefs.current.delete("draft:entry");
+                  }}
+                  style={{ display: "none", touchAction: "none" }}
+                  onPointerDown={(event) => {
+                    if (
+                      event.button !== 0 ||
+                      !onDraftLimitOrderChange ||
+                      (event.target as HTMLElement).closest("button")
+                    ) {
+                      return;
+                    }
+                    event.stopPropagation();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    entryDragRef.current = {
+                      kind: "draft",
+                      badgeKey: "draft:entry",
+                      startY: event.clientY,
+                      moved: false,
+                      price: null,
+                    };
+                  }}
+                  onPointerMove={(event) => {
+                    const drag = entryDragRef.current;
+                    const container = chartContainerRef.current;
+                    if (!drag || drag.kind !== "draft" || !container) return;
+                    if (Math.abs(event.clientY - drag.startY) < 3 && !drag.moved) return;
+                    drag.moved = true;
+                    const y = event.clientY - container.getBoundingClientRect().top;
+                    const nextPrice = candleSeriesRef.current?.coordinateToPrice(y);
+                    if (nextPrice == null || !Number.isFinite(nextPrice) || nextPrice <= 0) return;
+                    drag.price = nextPrice;
+                    bracketPriceLinesRef.current.get("draft:entry")?.applyOptions({ price: nextPrice });
+                    const pxNode = event.currentTarget.querySelector<HTMLElement>("[data-entry-px]");
+                    if (pxNode) pxNode.textContent = formatPx(nextPrice);
+                    event.currentTarget.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
+                  }}
+                  onPointerUp={(event) => {
+                    const drag = entryDragRef.current;
+                    if (!drag || drag.kind !== "draft") return;
+                    entryDragRef.current = null;
+                    if (!drag.moved || drag.price === null || !onDraftLimitOrderChange) return;
+                    const snapped = Number(drag.price.toFixed(digits));
+                    onDraftLimitOrderChange({ ...draftLimitOrder, price: snapped });
+                    event.stopPropagation();
+                  }}
+                  onPointerCancel={() => {
+                    if (entryDragRef.current?.kind !== "draft") return;
+                    entryDragRef.current = null;
+                    bracketPriceLinesRef.current
+                      .get("draft:entry")
+                      ?.applyOptions({ price: draftLimitOrder.price });
+                    syncAlertBadgePositionsRef.current();
+                  }}
+                  title="Drag to position limit order, then click ✓ to confirm"
+                  className={`pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border border-dashed bg-[#131722]/92 text-[11px] font-medium text-[#e6e8ee] shadow-[0_4px_14px_rgba(0,0,0,0.45)] select-none ${
+                    isBuy ? "border-sky-400/75" : "border-rose-400/75"
+                  }`}
+                >
+                  <span
+                    className={`flex h-full items-center gap-1.5 px-2 font-mono text-[10px] font-semibold ${
+                      isBuy ? "text-sky-300" : "text-rose-300"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 animate-pulse rounded-full ${
+                        isBuy ? "bg-sky-400" : "bg-rose-400"
+                      }`}
+                    />
+                    {isBuy ? "BUY LIMIT" : "SELL LIMIT"}
+                  </span>
+                  <span className="border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums text-[#d1d4dc]">
+                    {draftLimitOrder.qty.toFixed(2)}
+                  </span>
+                  <span
+                    data-entry-px
+                    className="border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums text-[#f0f3fa]"
+                  >
+                    {formatPx(draftLimitOrder.price)}
+                  </span>
+                  {rr !== null && (
+                    <span className="border-l border-white/10 bg-white/[0.04] px-1.5 font-mono text-[9.5px] font-semibold tabular-nums text-amber-300">
+                      {rr.toFixed(1)}R
+                    </span>
+                  )}
+                  {onDraftLimitOrderChange && (
+                    <>
+                      <button
+                        type="button"
+                        title="Drag to stage Take Profit (activates when limit fills)"
+                        aria-label="Drag staged Take Profit"
+                        onPointerDown={(e) => startDraftBracketPull("tp", e)}
+                        onPointerMove={(e) => moveDraftBracketPull("tp", e)}
+                        onPointerUp={(e) => endDraftBracketPull("tp", true, e)}
+                        onPointerCancel={(e) => endDraftBracketPull("tp", false, e)}
+                        className="flex h-full cursor-ns-resize items-center border-l border-white/10 px-1.5 font-mono text-[10px] font-semibold text-[#26a69a] hover:bg-[#089981]/20"
+                      >
+                        TP
+                      </button>
+                      <button
+                        type="button"
+                        title="Drag to stage Stop Loss (activates when limit fills)"
+                        aria-label="Drag staged Stop Loss"
+                        onPointerDown={(e) => startDraftBracketPull("sl", e)}
+                        onPointerMove={(e) => moveDraftBracketPull("sl", e)}
+                        onPointerUp={(e) => endDraftBracketPull("sl", true, e)}
+                        onPointerCancel={(e) => endDraftBracketPull("sl", false, e)}
+                        className="flex h-full cursor-ns-resize items-center border-l border-white/10 px-1.5 font-mono text-[10px] font-semibold text-[#f23645] hover:bg-[#f23645]/20"
+                      >
+                        SL
+                      </button>
+                    </>
+                  )}
+                  {onConfirmDraftLimitOrder && (
+                    <button
+                      type="button"
+                      data-testid="confirm-draft-limit-btn"
+                      title="Confirm & place Limit Order at this price"
+                      aria-label="Confirm limit order"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onConfirmDraftLimitOrder(draftLimitOrder);
+                      }}
+                      className="flex h-full items-center justify-center border-l border-white/10 bg-[#089981]/85 px-2 font-mono text-[11px] font-bold text-white hover:bg-[#089981]"
+                    >
+                      ✓
+                    </button>
+                  )}
+                  {onDraftLimitOrderChange && (
+                    <button
+                      type="button"
+                      title="Cancel draft limit order"
+                      aria-label="Dismiss draft limit order"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDraftLimitOrderChange(null);
+                      }}
+                      className="flex h-full w-5 items-center justify-center border-l border-white/10 text-[#9598a1] hover:bg-white/10 hover:text-white"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                {renderDraftArmedLeg("tp", draftLimitOrder.takeProfit)}
+                {renderDraftArmedLeg("sl", draftLimitOrder.stopLoss)}
+              </div>
+            );
+          })()}
+
+        {/* Live Open Positions (Active TP/SL ●) & Confirmed Working Limit Orders (Armed TP/SL ○) */}
         {effectiveSettings.trading.positionsAndOrders &&
           !replayOpen &&
           liveBracketTargets
@@ -7146,11 +7662,22 @@ export function ChartPanel({
             .map((target) => {
               const digits = getPrecisionDigits(effectiveSettings, symMeta.decimals);
               const isLong = target.side === "buy";
+              const isPosition = target.kind === "position";
+              const workingOrderId =
+                target.kind === "order" && target.key.startsWith("order:")
+                  ? target.key.slice("order:".length)
+                  : undefined;
               const formatPx = (p: number) =>
                 p.toLocaleString("en-US", {
                   minimumFractionDigits: digits,
                   maximumFractionDigits: digits,
                 });
+              const rr = calculateRiskReward(
+                target.side,
+                target.entryPrice,
+                target.takeProfit,
+                target.stopLoss,
+              );
 
               const startPullFromEntry = (
                 leg: "tp" | "sl",
@@ -7165,11 +7692,23 @@ export function ChartPanel({
                   !existingLine && cs
                     ? cs.createPriceLine({
                         price: target.entryPrice,
-                        color: leg === "tp" ? "#089981" : "#f23645",
+                        color: isPosition
+                          ? leg === "tp"
+                            ? "#089981"
+                            : "#f23645"
+                          : leg === "tp"
+                            ? "rgba(8, 153, 129, 0.6)"
+                            : "rgba(242, 54, 69, 0.6)",
                         lineWidth: 1,
-                        lineStyle: LineStyle.Dashed,
+                        lineStyle: isPosition ? LineStyle.Dashed : LineStyle.Dotted,
                         axisLabelVisible: true,
-                        title: leg === "tp" ? "TP" : "SL",
+                        title: isPosition
+                          ? leg === "tp"
+                            ? "LIVE TP"
+                            : "LIVE SL"
+                          : leg === "tp"
+                            ? "ARMED TP"
+                            : "ARMED SL",
                       })
                     : null;
                 bracketDragRef.current = {
@@ -7182,6 +7721,7 @@ export function ChartPanel({
                   moved: false,
                   price: null,
                   isNewFromEntry: true,
+                  isDraft: false,
                   tempLine,
                 };
               };
@@ -7192,7 +7732,14 @@ export function ChartPanel({
               ) => {
                 const drag = bracketDragRef.current;
                 const container = chartContainerRef.current;
-                if (!drag || !drag.isNewFromEntry || drag.targetKey !== target.key || drag.leg !== leg || !container) {
+                if (
+                  !drag ||
+                  drag.isDraft ||
+                  !drag.isNewFromEntry ||
+                  drag.targetKey !== target.key ||
+                  drag.leg !== leg ||
+                  !container
+                ) {
                   return;
                 }
                 if (Math.abs(event.clientY - drag.startY) < 3 && !drag.moved) return;
@@ -7208,8 +7755,17 @@ export function ChartPanel({
                   const pnl = calculateProjectedPnl(target.side, target.qty, target.entryPrice, price);
                   preview.style.display = "flex";
                   preview.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
-                  preview.style.borderColor = leg === "tp" ? "rgba(8,153,129,0.85)" : "rgba(242,54,69,0.85)";
-                  preview.textContent = `${leg === "tp" ? "TP" : "SL"}  ${formatSignedPnl(pnl)}  ${formatPx(price)}`;
+                  preview.style.borderStyle = isPosition ? "solid" : "dashed";
+                  preview.style.borderColor =
+                    leg === "tp" ? "rgba(8,153,129,0.85)" : "rgba(242,54,69,0.85)";
+                  const prefix = isPosition
+                    ? leg === "tp"
+                      ? "● TP"
+                      : "● SL"
+                    : leg === "tp"
+                      ? "○ ARMED TP"
+                      : "○ ARMED SL";
+                  preview.textContent = `${prefix}  ${formatSignedPnl(pnl)}  ${formatPx(price)}`;
                 }
               };
 
@@ -7219,7 +7775,15 @@ export function ChartPanel({
                 event: React.PointerEvent<HTMLButtonElement>,
               ) => {
                 const drag = bracketDragRef.current;
-                if (!drag || !drag.isNewFromEntry || drag.targetKey !== target.key || drag.leg !== leg) return;
+                if (
+                  !drag ||
+                  drag.isDraft ||
+                  !drag.isNewFromEntry ||
+                  drag.targetKey !== target.key ||
+                  drag.leg !== leg
+                ) {
+                  return;
+                }
                 bracketDragRef.current = null;
                 if (drag.tempLine && candleSeriesRef.current) {
                   try {
@@ -7256,7 +7820,9 @@ export function ChartPanel({
                 return (
                   <div
                     key={badgeKey}
-                    data-testid={`live-bracket-bar-${leg}`}
+                    data-testid={
+                      isPosition ? `live-bracket-bar-${leg}` : `armed-bracket-bar-${leg}`
+                    }
                     ref={(node) => {
                       if (node) bracketBadgeRefs.current.set(badgeKey, node);
                       else bracketBadgeRefs.current.delete(badgeKey);
@@ -7282,6 +7848,7 @@ export function ChartPanel({
                         moved: false,
                         price: null,
                         isNewFromEntry: false,
+                        isDraft: false,
                         tempLine: null,
                       };
                     }}
@@ -7290,6 +7857,7 @@ export function ChartPanel({
                       const container = chartContainerRef.current;
                       if (
                         !drag ||
+                        drag.isDraft ||
                         drag.isNewFromEntry ||
                         drag.targetKey !== target.key ||
                         drag.leg !== leg ||
@@ -7318,7 +7886,13 @@ export function ChartPanel({
                     }}
                     onPointerUp={(event) => {
                       const drag = bracketDragRef.current;
-                      if (!drag || drag.isNewFromEntry || drag.targetKey !== target.key || drag.leg !== leg) {
+                      if (
+                        !drag ||
+                        drag.isDraft ||
+                        drag.isNewFromEntry ||
+                        drag.targetKey !== target.key ||
+                        drag.leg !== leg
+                      ) {
                         return;
                       }
                       bracketDragRef.current = null;
@@ -7332,44 +7906,77 @@ export function ChartPanel({
                     }}
                     onPointerCancel={() => {
                       const drag = bracketDragRef.current;
-                      if (!drag || drag.targetKey !== target.key || drag.leg !== leg) return;
+                      if (!drag || drag.isDraft || drag.targetKey !== target.key || drag.leg !== leg) return;
                       bracketDragRef.current = null;
                       bracketPriceLinesRef.current.get(badgeKey)?.applyOptions({ price });
                       syncAlertBadgePositionsRef.current();
                     }}
-                    title={`Drag to adjust ${isTp ? "Take Profit" : "Stop Loss"}`}
-                    className={`pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border text-[11px] font-medium shadow-[0_2px_8px_rgba(0,0,0,0.35)] select-none ${
-                      isTp
-                        ? "border-[#089981]/80 bg-[#131722] text-[#e0e3eb]"
-                        : "border-[#f23645]/80 bg-[#131722] text-[#e0e3eb]"
-                    }`}
+                    title={
+                      isPosition
+                        ? `Drag to adjust Live ${isTp ? "Take Profit" : "Stop Loss"}`
+                        : `Drag to adjust Armed ${isTp ? "Take Profit" : "Stop Loss"} (activates when limit fills)`
+                    }
+                    className={
+                      isPosition
+                        ? `pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border text-[11px] font-medium shadow-[0_2px_10px_rgba(0,0,0,0.4)] select-none ${
+                            isTp
+                              ? "border-[#089981] bg-[#131722] text-[#f0f3fa]"
+                              : "border-[#f23645] bg-[#131722] text-[#f0f3fa]"
+                          }`
+                        : `pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border border-dashed bg-[#131722]/85 text-[11px] font-medium shadow-[0_2px_8px_rgba(0,0,0,0.3)] select-none ${
+                            isTp
+                              ? "border-[#089981]/60 text-[#92d6bd]"
+                              : "border-[#f23645]/60 text-[#efaaa9]"
+                          }`
+                    }
                   >
-                    <span
-                      className={`flex h-full items-center px-1.5 font-mono text-[10px] font-bold tracking-wide text-white ${
-                        isTp ? "bg-[#089981]" : "bg-[#f23645]"
-                      }`}
-                    >
-                      {isTp ? "TP" : "SL"}
-                    </span>
+                    {isPosition ? (
+                      <span
+                        className={`flex h-full items-center gap-1 px-1.5 font-mono text-[10px] font-bold tracking-wide text-white ${
+                          isTp ? "bg-[#089981]" : "bg-[#f23645]"
+                        }`}
+                      >
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-white/95" />
+                        {isTp ? "TP" : "SL"}
+                      </span>
+                    ) : (
+                      <span className="flex h-full items-center gap-1 px-1.5 font-mono text-[9.5px] font-semibold tracking-wide">
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full border ${
+                            isTp ? "border-[#26a69a]" : "border-[#f23645]"
+                          }`}
+                        />
+                        {isTp ? "ARMED TP" : "ARMED SL"}
+                      </span>
+                    )}
                     <span
                       data-bracket-pnl
-                      className={`px-1.5 font-mono text-[10px] tabular-nums ${
-                        isTp ? "text-[#26a69a]" : "text-[#f23645]"
+                      className={`border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums ${
+                        isPosition
+                          ? isTp
+                            ? "text-[#26a69a]"
+                            : "text-[#f23645]"
+                          : isTp
+                            ? "text-[#26a69a]/80"
+                            : "text-[#f23645]/80"
                       }`}
                     >
                       {formatSignedPnl(pnl)}
                     </span>
                     <span
                       data-bracket-px
-                      className="border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums text-[#d1d4dc]"
+                      className={`border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums ${
+                        isPosition ? "text-[#e6e8ee]" : "text-[#9ea4b2]"
+                      }`}
                     >
                       {formatPx(price)}
                     </span>
                     {onUpdateOrderBracket && (
                       <button
                         type="button"
-                        title={`Remove ${isTp ? "Take Profit" : "Stop Loss"}`}
-                        aria-label={`Remove ${isTp ? "Take Profit" : "Stop Loss"}`}
+                        title={`Remove ${isPosition ? "" : "Armed "}${isTp ? "Take Profit" : "Stop Loss"}`}
+                        aria-label={`Remove ${isPosition ? "" : "Armed "}${isTp ? "Take Profit" : "Stop Loss"}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           onUpdateOrderBracket(
@@ -7386,36 +7993,135 @@ export function ChartPanel({
                 );
               };
 
+              const entryBadgeKey = `${target.key}:entry`;
+
               return (
                 <div key={target.key} className="contents">
-                  {/* Live Order / Position Entry Bar with TP / SL Drag-Out Handles */}
+                  {/* Live Position Bar OR Draggable Working Limit Order Bar */}
                   <div
                     data-testid={`live-entry-bar-${target.kind}`}
                     ref={(node) => {
-                      const k = `${target.key}:entry`;
-                      if (node) bracketBadgeRefs.current.set(k, node);
-                      else bracketBadgeRefs.current.delete(k);
+                      if (node) bracketBadgeRefs.current.set(entryBadgeKey, node);
+                      else bracketBadgeRefs.current.delete(entryBadgeKey);
                     }}
                     style={{ display: "none", touchAction: "none" }}
-                    className={`pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 items-center overflow-hidden rounded border bg-[#131722] text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_8px_rgba(0,0,0,0.35)] select-none ${
-                      isLong ? "border-[#089981]/80" : "border-[#f23645]/80"
-                    }`}
+                    onPointerDown={(event) => {
+                      if (
+                        isPosition ||
+                        !workingOrderId ||
+                        !onMoveWorkingOrder ||
+                        event.button !== 0 ||
+                        (event.target as HTMLElement).closest("button")
+                      ) {
+                        return;
+                      }
+                      event.stopPropagation();
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      entryDragRef.current = {
+                        kind: "order",
+                        orderId: workingOrderId,
+                        badgeKey: entryBadgeKey,
+                        startY: event.clientY,
+                        moved: false,
+                        price: null,
+                      };
+                    }}
+                    onPointerMove={(event) => {
+                      const drag = entryDragRef.current;
+                      const container = chartContainerRef.current;
+                      if (!drag || drag.kind !== "order" || drag.badgeKey !== entryBadgeKey || !container) {
+                        return;
+                      }
+                      if (Math.abs(event.clientY - drag.startY) < 3 && !drag.moved) return;
+                      drag.moved = true;
+                      const y = event.clientY - container.getBoundingClientRect().top;
+                      const nextPrice = candleSeriesRef.current?.coordinateToPrice(y);
+                      if (nextPrice == null || !Number.isFinite(nextPrice) || nextPrice <= 0) return;
+                      drag.price = nextPrice;
+                      bracketPriceLinesRef.current.get(entryBadgeKey)?.applyOptions({ price: nextPrice });
+                      const pxNode = event.currentTarget.querySelector<HTMLElement>("[data-entry-px]");
+                      if (pxNode) pxNode.textContent = formatPx(nextPrice);
+                      event.currentTarget.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
+                    }}
+                    onPointerUp={(event) => {
+                      const drag = entryDragRef.current;
+                      if (!drag || drag.kind !== "order" || drag.badgeKey !== entryBadgeKey) return;
+                      entryDragRef.current = null;
+                      if (!drag.moved || drag.price === null || !workingOrderId || !onMoveWorkingOrder) {
+                        return;
+                      }
+                      const snapped = Number(drag.price.toFixed(digits));
+                      onMoveWorkingOrder(workingOrderId, snapped);
+                      event.stopPropagation();
+                    }}
+                    onPointerCancel={() => {
+                      if (entryDragRef.current?.badgeKey !== entryBadgeKey) return;
+                      entryDragRef.current = null;
+                      bracketPriceLinesRef.current
+                        .get(entryBadgeKey)
+                        ?.applyOptions({ price: target.entryPrice });
+                      syncAlertBadgePositionsRef.current();
+                    }}
+                    title={isPosition ? `${target.label} position` : "Drag to move working limit order"}
+                    className={
+                      isPosition
+                        ? `pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 items-center overflow-hidden rounded border bg-[#131722] text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_10px_rgba(0,0,0,0.4)] select-none ${
+                            isLong ? "border-[#089981]" : "border-[#f23645]"
+                          }`
+                        : `pointer-events-auto absolute right-[82px] top-0 z-20 flex h-6 cursor-ns-resize items-center overflow-hidden rounded border bg-[#131722]/95 text-[11px] font-medium text-[#e0e3eb] shadow-[0_2px_10px_rgba(0,0,0,0.38)] select-none ${
+                            isLong ? "border-[#089981]/75" : "border-[#f23645]/75"
+                          }`
+                    }
                   >
-                    <span
-                      className={`flex h-full items-center px-1.5 font-mono text-[10px] font-bold text-white ${
-                        isLong ? "bg-[#089981]" : "bg-[#f23645]"
-                      }`}
-                    >
-                      {target.label}
-                    </span>
-                    <span className="px-1.5 font-mono text-[10px] tabular-nums text-[#d1d4dc]">
+                    {isPosition ? (
+                      <span
+                        className={`flex h-full items-center gap-1 px-1.5 font-mono text-[10px] font-bold text-white ${
+                          isLong ? "bg-[#089981]" : "bg-[#f23645]"
+                        }`}
+                      >
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-white/95" />
+                        {target.label}
+                      </span>
+                    ) : (
+                      <span className="flex h-full items-center">
+                        <span
+                          aria-hidden="true"
+                          className={`h-full w-[3px] ${isLong ? "bg-[#089981]" : "bg-[#f23645]"}`}
+                        />
+                        <span
+                          className={`px-1.5 font-mono text-[10px] font-semibold ${
+                            isLong ? "text-[#26a69a]" : "text-[#f23645]"
+                          }`}
+                        >
+                          {target.label}
+                        </span>
+                      </span>
+                    )}
+                    <span className="border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums text-[#d1d4dc]">
                       {target.qty.toFixed(2)}
                     </span>
+                    {!isPosition && (
+                      <span
+                        data-entry-px
+                        className="border-l border-white/10 px-1.5 font-mono text-[10px] tabular-nums text-[#f0f3fa]"
+                      >
+                        {formatPx(target.entryPrice)}
+                      </span>
+                    )}
+                    {rr !== null && (
+                      <span className="border-l border-white/10 bg-white/[0.04] px-1.5 font-mono text-[9.5px] font-semibold tabular-nums text-amber-300">
+                        {rr.toFixed(1)}R
+                      </span>
+                    )}
                     {onUpdateOrderBracket && (
                       <>
                         <button
                           type="button"
-                          title="Drag to set Take Profit"
+                          title={
+                            isPosition
+                              ? "Drag to set Live Take Profit"
+                              : "Drag to arm Take Profit (activates on limit fill)"
+                          }
                           aria-label={`Drag Take Profit for ${target.label}`}
                           onPointerDown={(e) => startPullFromEntry("tp", e)}
                           onPointerMove={(e) => movePullFromEntry("tp", e)}
@@ -7427,7 +8133,11 @@ export function ChartPanel({
                         </button>
                         <button
                           type="button"
-                          title="Drag to set Stop Loss"
+                          title={
+                            isPosition
+                              ? "Drag to set Live Stop Loss"
+                              : "Drag to arm Stop Loss (activates on limit fill)"
+                          }
                           aria-label={`Drag Stop Loss for ${target.label}`}
                           onPointerDown={(e) => startPullFromEntry("sl", e)}
                           onPointerMove={(e) => movePullFromEntry("sl", e)}
@@ -7438,6 +8148,20 @@ export function ChartPanel({
                           SL
                         </button>
                       </>
+                    )}
+                    {!isPosition && workingOrderId && onCancelWorkingOrder && (
+                      <button
+                        type="button"
+                        title="Cancel working limit order"
+                        aria-label={`Cancel ${target.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCancelWorkingOrder(workingOrderId);
+                        }}
+                        className="flex h-full w-5 items-center justify-center border-l border-white/10 text-[#9598a1] hover:bg-[#f23645]/20 hover:text-rose-300"
+                      >
+                        ×
+                      </button>
                     )}
                   </div>
 
