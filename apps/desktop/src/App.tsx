@@ -483,6 +483,17 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       return [];
     }
   });
+  const [objectTreeIndicatorOrder, setObjectTreeIndicatorOrder] = useState<string[]>(() => {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    try {
+      const raw = window.localStorage.getItem("allegedly.object_tree_indicator_order.v1");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [drawingsSnapshot, setDrawingsSnapshot] = useState<readonly DrawingObject[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [indicatorHiddenState, setIndicatorHiddenState] = useState<{
@@ -1012,6 +1023,17 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       // ignore storage quota errors
     }
   }, [drawingGroups]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "allegedly.object_tree_indicator_order.v1",
+        JSON.stringify(objectTreeIndicatorOrder),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [objectTreeIndicatorOrder]);
 
   const pendingLivePricesRef = useRef<
     Map<string, { last: number; change: number; changePct: number }>
@@ -2279,6 +2301,25 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     [drawingsSnapshot],
   );
 
+  const handleReorderDrawingGroup = useCallback(
+    (groupId: string, targetGroupId: string, position: "before" | "after") => {
+      if (groupId === targetGroupId) return;
+      setDrawingGroups((prev) => {
+        const fromIdx = prev.findIndex((g) => g.id === groupId);
+        const toIdx = prev.findIndex((g) => g.id === targetGroupId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+        const next = [...prev];
+        const [moved] = next.splice(fromIdx, 1);
+        const adjustedTo = next.findIndex((g) => g.id === targetGroupId);
+        if (adjustedTo === -1) return prev;
+        const insertAt = position === "after" ? adjustedTo + 1 : adjustedTo;
+        next.splice(insertAt, 0, moved);
+        return next;
+      });
+    },
+    [],
+  );
+
   const objectTreeIndicators: ObjectTreeIndicatorItem[] = useMemo(() => {
     const items: ObjectTreeIndicatorItem[] = [];
     if (overlayVisibility.vwapKeyLevels) {
@@ -2353,8 +2394,42 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         color: effectiveStudyConfigs[st.id]?.color ?? "#2962ff",
       });
     }
-    return items;
-  }, [overlayVisibility, showVolume, activeStudies, effectiveStudyConfigs, indicatorHiddenState]);
+    if (objectTreeIndicatorOrder.length === 0) return items;
+    const rank = new Map(objectTreeIndicatorOrder.map((id, idx) => [id, idx]));
+    return [...items].sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return 0;
+    });
+  }, [
+    overlayVisibility,
+    showVolume,
+    activeStudies,
+    effectiveStudyConfigs,
+    indicatorHiddenState,
+    objectTreeIndicatorOrder,
+  ]);
+
+  const handleReorderObjectTreeIndicator = useCallback(
+    (indicatorId: string, targetIndicatorId: string, position: "before" | "after") => {
+      if (indicatorId === targetIndicatorId) return;
+      const currentIds = objectTreeIndicators.map((it) => it.id);
+      const fromIdx = currentIds.indexOf(indicatorId);
+      const toIdx = currentIds.indexOf(targetIndicatorId);
+      if (fromIdx === -1 || toIdx === -1) return;
+      const next = [...currentIds];
+      const [moved] = next.splice(fromIdx, 1);
+      const adjustedTo = next.indexOf(targetIndicatorId);
+      if (adjustedTo === -1) return;
+      const insertAt = position === "after" ? adjustedTo + 1 : adjustedTo;
+      next.splice(insertAt, 0, moved);
+      setObjectTreeIndicatorOrder(next);
+    },
+    [objectTreeIndicators],
+  );
 
   const activeAlertSourceLabels = useMemo(
     () => objectTreeIndicators.map((it) => it.label),
@@ -2846,9 +2921,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     onAssignDrawingGroup={(drawingId, groupId) =>
                       chartHistoryActionsRef.current?.updateDrawing?.(drawingId, { groupId })
                     }
-                    onReorderDrawing={(drawingId, targetId) =>
-                      chartHistoryActionsRef.current?.reorderDrawing?.(drawingId, targetId)
+                    onReorderDrawing={(drawingId, targetId, position) =>
+                      chartHistoryActionsRef.current?.reorderDrawing?.(drawingId, targetId, position)
                     }
+                    onReorderGroup={handleReorderDrawingGroup}
+                    onReorderIndicator={handleReorderObjectTreeIndicator}
                     onCollapse={() => setRightTab(null)}
                   />
                 )}

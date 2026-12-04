@@ -237,7 +237,7 @@ export interface ChartHistoryActions {
   updateDrawing?: (id: string, patch: Partial<DrawingObject>) => void;
   deleteDrawing?: (id: string) => void;
   openDrawingSettings?: (id: string) => void;
-  reorderDrawing?: (id: string, targetId: string) => void;
+  reorderDrawing?: (id: string, targetId: string, position?: "before" | "after") => void;
   toggleStudyHidden?: (id: string) => void;
   toggleOrderflowHidden?: (key: keyof OverlayVisibility) => void;
   openOrderflowSettings?: (key: keyof OverlayVisibility) => void;
@@ -2530,10 +2530,11 @@ export function ChartPanel({
         setDrawingSettingsOpen(true);
         redrawTriggerRef.current();
       },
-      reorderDrawing: (id, targetId) => {
-        if (drawingEngineRef.current!.reorder(id, targetId, "before")) {
+      reorderDrawing: (id, targetId, position = "before") => {
+        if (drawingEngineRef.current!.reorder(id, targetId, position)) {
           setDrawingVersion((v) => v + 1);
           syncHistoryMeta();
+          redrawTriggerRef.current();
         }
       },
       toggleStudyHidden: (id) => toggleStudyVisibility(id),

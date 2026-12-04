@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SettingsCogIcon } from "@allegedly/ui-chrome";
 import { getDrawingToolMeta, type DrawingObject } from "../drawings/drawing-engine";
+import { formatDisplaySymbol } from "../data/symbols";
 import { DrawingToolIcon } from "./drawing-tool-icons";
 
 export interface ObjectTreeIndicatorItem {
@@ -69,8 +70,67 @@ export interface ObjectTreePanelProps {
   onOpenDrawingSettings: (id: string) => void;
   onRemoveDrawing: (id: string) => void;
   onAssignDrawingGroup: (drawingId: string, groupId: string | null) => void;
-  onReorderDrawing: (drawingId: string, targetId: string) => void;
+  onReorderDrawing: (
+    drawingId: string,
+    targetId: string,
+    position?: "before" | "after",
+  ) => void;
+  onReorderGroup?: (
+    groupId: string,
+    targetGroupId: string,
+    position: "before" | "after",
+  ) => void;
+  onReorderIndicator?: (
+    indicatorId: string,
+    targetIndicatorId: string,
+    position: "before" | "after",
+  ) => void;
   onCollapse: () => void;
+}
+
+type DragItem =
+  | { kind: "drawing"; id: string; label: string; groupId: string | null }
+  | { kind: "group"; id: string; label: string }
+  | { kind: "indicator"; id: string; label: string };
+
+type DropTarget =
+  | { kind: "drawing"; id: string; groupId: string | null; position: "before" | "after" }
+  | { kind: "group"; id: string; position: "before" | "after" | "inside" }
+  | { kind: "indicator"; id: string; position: "before" | "after" }
+  | { kind: "ungrouped" };
+
+const DRAG_THRESHOLD_PX = 4;
+
+function GripIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 10 14"
+      className="h-3 w-2.5 shrink-0 text-[#666b77]"
+      fill="currentColor"
+    >
+      <circle cx="3" cy="3" r="1" />
+      <circle cx="7" cy="3" r="1" />
+      <circle cx="3" cy="7" r="1" />
+      <circle cx="7" cy="7" r="1" />
+      <circle cx="3" cy="11" r="1" />
+      <circle cx="7" cy="11" r="1" />
+    </svg>
+  );
+}
+
+function DropInsertionLine({ position }: { position: "before" | "after" }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-x-1.5 z-20 flex items-center ${
+        position === "before" ? "-top-[1px]" : "-bottom-[1px]"
+      }`}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2962ff]" />
+      <span className="h-[2px] flex-1 rounded-full bg-[#2962ff]" />
+    </div>
+  );
 }
 
 function EyeIcon({ hidden }: { hidden: boolean }) {
@@ -203,48 +263,272 @@ export function ObjectTreePanel({
   onRemoveDrawing,
   onAssignDrawingGroup,
   onReorderDrawing,
+  onReorderGroup,
+  onReorderIndicator,
   onCollapse,
 }: ObjectTreePanelProps) {
   const [paneExpanded, setPaneExpanded] = useState(true);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupName, setEditingGroupName] = useState("");
-  const [draggedDrawingId, setDraggedDrawingId] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<DragItem | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
 
+  const treeContainerRef = useRef<HTMLDivElement | null>(null);
+  const pendingDragRef = useRef<{
+    item: DragItem;
+    startX: number;
+    startY: number;
+    pointerId: number;
+  } | null>(null);
+  const activeDragRef = useRef<DragItem | null>(null);
+  const dropTargetRef = useRef<DropTarget | null>(null);
+  const suppressClickUntilRef = useRef(0);
+
+  const displaySymbol = formatDisplaySymbol(symbol);
   const ungroupedDrawings = drawings.filter(
     (d) => !d.groupId || !groups.some((g) => g.id === d.groupId),
   );
+
+  const resolveDropTarget = useCallback(
+    (clientX: number, clientY: number, drag: DragItem): DropTarget | null => {
+      const container = treeContainerRef.current;
+      if (!container) return null;
+
+      const cRect = container.getBoundingClientRect();
+      // Allow a small horizontal tolerance while dragging inside the sidebar;
+      // if the pointer is far outside the panel, cancel drop targeting.
+      if (
+        cRect.width > 0 &&
+        (clientX < cRect.left - 32 || clientX > cRect.right + 32)
+      ) {
+        return null;
+      }
+
+      const nodes = container.querySelectorAll<HTMLElement>("[data-tree-drop]");
+      for (const el of nodes) {
+        const rect = el.getBoundingClientRect();
+        if (rect.height === 0) continue;
+        if (clientY < rect.top || clientY > rect.bottom) continue;
+
+        const targetKind = el.dataset.treeDrop;
+        const targetId = el.dataset.treeDropId ?? "";
+        const targetGroupId = el.dataset.treeDropGroupId || null;
+        const midY = rect.top + rect.height / 2;
+        const position: "before" | "after" = clientY < midY ? "before" : "after";
+
+        if (drag.kind === "drawing") {
+          if (targetKind === "drawing" && targetId && targetId !== drag.id) {
+            return {
+              kind: "drawing",
+              id: targetId,
+              groupId: targetGroupId,
+              position,
+            };
+          }
+          if (targetKind === "group" && targetId) {
+            return { kind: "group", id: targetId, position: "inside" };
+          }
+          if (
+            (targetKind === "root" || targetKind === "ungrouped") &&
+            drag.groupId !== null
+          ) {
+            return { kind: "ungrouped" };
+          }
+        } else if (drag.kind === "group") {
+          if (targetKind === "group" && targetId && targetId !== drag.id) {
+            return { kind: "group", id: targetId, position };
+          }
+        } else if (drag.kind === "indicator") {
+          if (targetKind === "indicator" && targetId && targetId !== drag.id) {
+            return { kind: "indicator", id: targetId, position };
+          }
+        }
+      }
+
+      return null;
+    },
+    [],
+  );
+
+  const commitDrop = useCallback(
+    (drag: DragItem, target: DropTarget) => {
+      if (drag.kind === "drawing") {
+        if (target.kind === "group") {
+          if (drag.groupId !== target.id) {
+            onAssignDrawingGroup(drag.id, target.id);
+          }
+          const grp = groups.find((g) => g.id === target.id);
+          if (grp?.collapsed) {
+            onToggleGroupCollapsed(grp.id);
+          }
+          return;
+        }
+        if (target.kind === "ungrouped") {
+          if (drag.groupId !== null) {
+            onAssignDrawingGroup(drag.id, null);
+          }
+          return;
+        }
+        if (target.kind === "drawing" && target.id !== drag.id) {
+          if (drag.groupId !== target.groupId) {
+            onAssignDrawingGroup(drag.id, target.groupId);
+          }
+          // Object tree displays drawings in reverse z-order (top = front-most),
+          // so visual "before" maps to engine "after" and vice versa.
+          const enginePosition = target.position === "before" ? "after" : "before";
+          onReorderDrawing(drag.id, target.id, enginePosition);
+        }
+        return;
+      }
+
+      if (drag.kind === "group" && target.kind === "group" && target.position !== "inside") {
+        onReorderGroup?.(drag.id, target.id, target.position);
+        return;
+      }
+
+      if (drag.kind === "indicator" && target.kind === "indicator") {
+        onReorderIndicator?.(drag.id, target.id, target.position);
+      }
+    },
+    [
+      groups,
+      onAssignDrawingGroup,
+      onReorderDrawing,
+      onReorderGroup,
+      onReorderIndicator,
+      onToggleGroupCollapsed,
+    ],
+  );
+
+  const clearDragState = useCallback(() => {
+    pendingDragRef.current = null;
+    activeDragRef.current = null;
+    dropTargetRef.current = null;
+    setActiveDrag(null);
+    setDropTarget(null);
+    setPointerPos(null);
+    document.body.style.userSelect = "";
+  }, []);
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      let drag = activeDragRef.current;
+
+      if (!drag && pending) {
+        if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) < DRAG_THRESHOLD_PX) {
+          return;
+        }
+        drag = pending.item;
+        activeDragRef.current = drag;
+        setActiveDrag(drag);
+        document.body.style.userSelect = "none";
+      }
+
+      if (!drag) return;
+
+      setPointerPos({ x: e.clientX, y: e.clientY });
+      const nextTarget = resolveDropTarget(e.clientX, e.clientY, drag);
+      dropTargetRef.current = nextTarget;
+      setDropTarget(nextTarget);
+    };
+
+    const handlePointerUp = () => {
+      const drag = activeDragRef.current;
+      const target = dropTargetRef.current;
+      if (drag) {
+        suppressClickUntilRef.current = Date.now() + 250;
+        if (target) {
+          commitDrop(drag, target);
+        }
+      }
+      if (drag || pendingDragRef.current) {
+        clearDragState();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && (activeDragRef.current || pendingDragRef.current)) {
+        clearDragState();
+      }
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.userSelect = "";
+    };
+  }, [clearDragState, commitDrop, resolveDropTarget]);
+
+  const startPointerDrag = (e: React.PointerEvent, item: DragItem) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, input, select, textarea, [data-no-drag='true']")) {
+      return;
+    }
+    pendingDragRef.current = {
+      item,
+      startX: e.clientX,
+      startY: e.clientY,
+      pointerId: e.pointerId,
+    };
+  };
 
   const renderDrawingRow = (d: DrawingObject, indented = false) => {
     const meta = getDrawingToolMeta(d.kind);
     const label = d.label?.trim() || meta.label;
     const isSelected = d.id === selectedDrawingId;
     const isHidden = Boolean(d.hidden) || allDrawingsHidden;
+    const resolvedGroupId =
+      d.groupId && groups.some((g) => g.id === d.groupId) ? d.groupId : null;
+    const isBeingDragged =
+      activeDrag?.kind === "drawing" && activeDrag.id === d.id;
+    const rowDropPosition =
+      dropTarget?.kind === "drawing" && dropTarget.id === d.id
+        ? dropTarget.position
+        : null;
 
     return (
       <div
         key={d.id}
-        draggable
-        onDragStart={() => setDraggedDrawingId(d.id)}
-        onDragEnd={() => setDraggedDrawingId(null)}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          if (draggedDrawingId && draggedDrawingId !== d.id) {
-            onReorderDrawing(draggedDrawingId, d.id);
-          }
-          setDraggedDrawingId(null);
+        data-tree-drop="drawing"
+        data-tree-drop-id={d.id}
+        data-tree-drop-group-id={resolvedGroupId ?? ""}
+        onPointerDown={(e) =>
+          startPointerDrag(e, {
+            kind: "drawing",
+            id: d.id,
+            label,
+            groupId: resolvedGroupId,
+          })
+        }
+        onClick={() => {
+          if (Date.now() < suppressClickUntilRef.current) return;
+          onSelectDrawing(d.id);
         }}
-        onClick={() => onSelectDrawing(d.id)}
         onDoubleClick={() => onOpenDrawingSettings(d.id)}
-        className={`group flex h-9 cursor-pointer items-center justify-between gap-1.5 rounded-md pr-1.5 text-[12px] transition-colors ${
-          indented ? "pl-8" : "pl-4"
+        className={`group relative flex h-9 cursor-grab select-none items-center justify-between gap-1.5 rounded-md pr-1.5 text-[12px] transition-colors active:cursor-grabbing ${
+          indented ? "pl-7" : "pl-2.5"
         } ${
-          isSelected
-            ? "bg-[var(--app-surface-bg,#2a2e39)] text-white"
-            : "text-[#d1d4dc] hover:bg-white/[0.06] hover:text-white"
+          isBeingDragged
+            ? "opacity-40"
+            : isSelected
+              ? "bg-[var(--app-surface-bg,#2a2e39)] text-white"
+              : "text-[#d1d4dc] hover:bg-white/[0.06] hover:text-white"
         }`}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        {rowDropPosition && <DropInsertionLine position={rowDropPosition} />}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="opacity-0 transition-opacity group-hover:opacity-100">
+            <GripIcon />
+          </span>
           <DrawingToolIcon kind={d.kind} className="h-3.5 w-3.5 shrink-0 text-[#9598a1]" />
           <span className={`truncate ${isHidden ? "text-[#787b86]" : ""}`}>
             {label}
@@ -414,12 +698,20 @@ export function ObjectTreePanel({
           </div>
 
           {/* Tree Content */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <div ref={treeContainerRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
             {/* Root Chart Series Node */}
             <button
               type="button"
-              onClick={() => setPaneExpanded((v) => !v)}
-              className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold text-[#f0f3fa] hover:bg-white/[0.06]"
+              data-tree-drop="root"
+              onClick={() => {
+                if (Date.now() < suppressClickUntilRef.current) return;
+                setPaneExpanded((v) => !v);
+              }}
+              className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-semibold text-[#f0f3fa] transition-colors hover:bg-white/[0.06] ${
+                dropTarget?.kind === "ungrouped"
+                  ? "bg-[#2962ff]/15 ring-1 ring-inset ring-[#2962ff]/70"
+                  : ""
+              }`}
             >
               <span aria-hidden="true" className="w-3 text-[10px] text-[#868c9b]">
                 {paneExpanded ? "▾" : "▸"}
@@ -430,78 +722,129 @@ export function ObjectTreePanel({
                 <rect x="10.2" y="4.5" width="2.6" height="5.5" fill="currentColor" />
               </svg>
               <span className="truncate">
-                {symbol} · {providerTag}, {timeframe}
+                {displaySymbol} · {providerTag}, {timeframe}
               </span>
             </button>
 
             {paneExpanded && (
               <div className="mt-0.5 space-y-0.5">
                 {/* Indicators */}
-                {indicators.map((item) => (
-                  <div
-                    key={item.id}
-                    onDoubleClick={() => onOpenIndicatorSettings(item)}
-                    className="group flex h-9 items-center justify-between gap-1.5 rounded-md pl-4 pr-1.5 text-[12px] text-[#d1d4dc] hover:bg-white/[0.06] hover:text-white"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <IndicatorWaveIcon color={item.color} />
-                      <span className={`truncate ${item.hidden ? "text-[#787b86]" : ""}`}>
-                        {item.label}
-                      </span>
+                {indicators.map((item) => {
+                  const isBeingDragged =
+                    activeDrag?.kind === "indicator" && activeDrag.id === item.id;
+                  const indDropPosition =
+                    dropTarget?.kind === "indicator" && dropTarget.id === item.id
+                      ? dropTarget.position
+                      : null;
+
+                  return (
+                    <div
+                      key={item.id}
+                      data-tree-drop="indicator"
+                      data-tree-drop-id={item.id}
+                      onPointerDown={(e) =>
+                        startPointerDrag(e, {
+                          kind: "indicator",
+                          id: item.id,
+                          label: item.label,
+                        })
+                      }
+                      onDoubleClick={() => onOpenIndicatorSettings(item)}
+                      className={`group relative flex h-9 cursor-grab select-none items-center justify-between gap-1.5 rounded-md pl-2.5 pr-1.5 text-[12px] text-[#d1d4dc] hover:bg-white/[0.06] hover:text-white active:cursor-grabbing ${
+                        isBeingDragged ? "opacity-40" : ""
+                      }`}
+                    >
+                      {indDropPosition && <DropInsertionLine position={indDropPosition} />}
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        <span className="opacity-0 transition-opacity group-hover:opacity-100">
+                          <GripIcon />
+                        </span>
+                        <IndicatorWaveIcon color={item.color} />
+                        <span className={`truncate ${item.hidden ? "text-[#787b86]" : ""}`}>
+                          {item.label}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          title={item.hidden ? "Show indicator" : "Hide indicator"}
+                          aria-label={item.hidden ? `Show ${item.label}` : `Hide ${item.label}`}
+                          onClick={() => onToggleIndicatorHidden(item)}
+                          className={`flex h-6 w-6 items-center justify-center rounded hover:bg-white/[0.06] hover:text-white ${
+                            item.hidden
+                              ? "text-[#9598a1] opacity-100"
+                              : "text-[#787b86] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                          }`}
+                        >
+                          <EyeIcon hidden={item.hidden} />
+                        </button>
+                        <button
+                          type="button"
+                          title="Indicator settings"
+                          aria-label={`Settings for ${item.label}`}
+                          onClick={() => onOpenIndicatorSettings(item)}
+                          className="flex h-6 w-6 items-center justify-center rounded text-[#787b86] opacity-0 hover:bg-white/[0.06] hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
+                        >
+                          <SettingsCogIcon className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove indicator"
+                          aria-label={`Remove ${item.label}`}
+                          onClick={() => onRemoveIndicator(item)}
+                          className="flex h-6 w-6 items-center justify-center rounded text-[#787b86] opacity-0 hover:bg-white/[0.06] hover:text-rose-300 group-hover:opacity-100 focus-visible:opacity-100"
+                        >
+                          <TrashIcon />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <button
-                        type="button"
-                        title={item.hidden ? "Show indicator" : "Hide indicator"}
-                        aria-label={item.hidden ? `Show ${item.label}` : `Hide ${item.label}`}
-                        onClick={() => onToggleIndicatorHidden(item)}
-                        className={`flex h-6 w-6 items-center justify-center rounded hover:bg-white/[0.06] hover:text-white ${
-                          item.hidden
-                            ? "text-[#9598a1] opacity-100"
-                            : "text-[#787b86] opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                        }`}
-                      >
-                        <EyeIcon hidden={item.hidden} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Indicator settings"
-                        aria-label={`Settings for ${item.label}`}
-                        onClick={() => onOpenIndicatorSettings(item)}
-                        className="flex h-6 w-6 items-center justify-center rounded text-[#787b86] opacity-0 hover:bg-white/[0.06] hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
-                      >
-                        <SettingsCogIcon className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Remove indicator"
-                        aria-label={`Remove ${item.label}`}
-                        onClick={() => onRemoveIndicator(item)}
-                        className="flex h-6 w-6 items-center justify-center rounded text-[#787b86] opacity-0 hover:bg-white/[0.06] hover:text-rose-300 group-hover:opacity-100 focus-visible:opacity-100"
-                      >
-                        <TrashIcon />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {/* Drawing Groups (Folders) */}
                 {groups.map((grp) => {
                   const members = drawings.filter((d) => d.groupId === grp.id);
+                  const isBeingDragged =
+                    activeDrag?.kind === "group" && activeDrag.id === grp.id;
+                  const isFolderDropInside =
+                    dropTarget?.kind === "group" &&
+                    dropTarget.id === grp.id &&
+                    dropTarget.position === "inside";
+                  const folderDropPosition =
+                    dropTarget?.kind === "group" &&
+                    dropTarget.id === grp.id &&
+                    dropTarget.position !== "inside"
+                      ? dropTarget.position
+                      : null;
+
                   return (
-                    <div
-                      key={grp.id}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        if (draggedDrawingId) {
-                          onAssignDrawingGroup(draggedDrawingId, grp.id);
-                        }
-                        setDraggedDrawingId(null);
-                      }}
-                    >
-                      <div className="group flex h-9 items-center justify-between gap-1.5 rounded-md pl-3 pr-1.5 text-[12px] text-[#d1d4dc] hover:bg-white/[0.06]">
+                    <div key={grp.id}>
+                      <div
+                        data-tree-drop="group"
+                        data-tree-drop-id={grp.id}
+                        onPointerDown={(e) => {
+                          if (editingGroupId === grp.id) return;
+                          startPointerDrag(e, {
+                            kind: "group",
+                            id: grp.id,
+                            label: grp.name,
+                          });
+                        }}
+                        className={`group relative flex h-9 cursor-grab select-none items-center justify-between gap-1.5 rounded-md pl-1.5 pr-1.5 text-[12px] text-[#d1d4dc] transition-colors active:cursor-grabbing ${
+                          isBeingDragged
+                            ? "opacity-40"
+                            : isFolderDropInside
+                              ? "bg-[#2962ff]/15 text-white ring-1 ring-inset ring-[#2962ff]/70"
+                              : "hover:bg-white/[0.06]"
+                        }`}
+                      >
+                        {folderDropPosition && (
+                          <DropInsertionLine position={folderDropPosition} />
+                        )}
                         <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <span className="opacity-0 transition-opacity group-hover:opacity-100">
+                            <GripIcon />
+                          </span>
                           <button
                             type="button"
                             aria-label={grp.collapsed ? `Expand ${grp.name}` : `Collapse ${grp.name}`}
@@ -581,7 +924,7 @@ export function ObjectTreePanel({
                           </button>
                         </div>
                       </div>
-                      {!grp.collapsed && members.map((m) => renderDrawingRow(m, true))}
+                      {!grp.collapsed && [...members].reverse().map((m) => renderDrawingRow(m, true))}
                     </div>
                   );
                 })}
@@ -589,14 +932,37 @@ export function ObjectTreePanel({
                 {/* Ungrouped Drawings (top-to-bottom reverse z-order like TradingView) */}
                 {[...ungroupedDrawings].reverse().map((d) => renderDrawingRow(d, false))}
 
+                {/* Dedicated ungrouped drop zone when dragging an item out of a folder */}
+                {activeDrag?.kind === "drawing" && activeDrag.groupId !== null && (
+                  <div
+                    data-tree-drop="ungrouped"
+                    className={`mt-1 flex h-8 items-center justify-center rounded-md border border-dashed text-[11px] transition-colors ${
+                      dropTarget?.kind === "ungrouped"
+                        ? "border-[#2962ff] bg-[#2962ff]/15 text-[#93c5fd]"
+                        : "border-white/15 bg-white/[0.02] text-[#787b86]"
+                    }`}
+                  >
+                    Drop here to move out of folder
+                  </div>
+                )}
+
                 {indicators.length === 0 && drawings.length === 0 && (
                   <div className="px-4 py-6 text-center text-[11px] text-[#787b86]">
-                    No active indicators or drawings on {symbol}.
+                    No active indicators or drawings on {displaySymbol}.
                   </div>
                 )}
               </div>
             )}
           </div>
+          {activeDrag && pointerPos && (
+            <div
+              aria-hidden="true"
+              style={{ left: pointerPos.x + 12, top: pointerPos.y - 14 }}
+              className="pointer-events-none fixed z-50 flex max-w-[200px] items-center gap-1.5 rounded-md border border-[#2962ff]/60 bg-[#1e222d] px-2.5 py-1 text-[11px] font-medium text-[#f0f3fa] shadow-lg"
+            >
+              <span className="truncate">{activeDrag.label}</span>
+            </div>
+          )}
         </div>
       ) : (
         /* Data Window Tab */
@@ -623,7 +989,7 @@ export function ObjectTreePanel({
               <div className="space-y-2.5 border-b border-[var(--app-border,#2a2e39)] pb-3">
                 <div className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-[#f0f3fa]">
                   <span>
-                    {symbol} · {timeframe} · {providerTag}
+                    {displaySymbol} · {timeframe} · {providerTag}
                   </span>
                 </div>
 
