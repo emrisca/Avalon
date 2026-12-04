@@ -3,7 +3,7 @@ title: Allegedly Domain Glossary
 type: glossary
 status: living
 owner: orchestrator
-updated: 2026-11-25
+updated: 2026-12-03
 code_refs: []
 ---
 
@@ -118,3 +118,41 @@ _Avoid_: Cache DB, `.mvdepth`, `.scid`
 **Workspace Revision (`state_rev`)**:
 A strictly monotonic `u64` counter owned by the Rust core and included on every multi-window layout and drawing mutation (`IPC-Contract.md`) to prevent stale pop-out window writes from clobbering newer state.
 _Avoid_: Layout timestamp, version hash
+
+## Order-Flow, Scripting & Local AI Extensions (Added `v0.1.9`–`v0.1.12` & `ADR-0011`)
+
+**Order Book Heatmap**:
+A time-series visualization of historical resting L2/L3 liquidity intensity behind price bars, revealing passive limit-order walls, liquidity shifts, and absorption zones.
+_Avoid_: Depth chart (static single-snapshot curve)
+
+**Large Trade Bubbles**:
+On-chart circular trade prints scaled by executed notional or contract size and colored by aggressor side (buy vs. sell), highlighting institutional sweeps and block executions at exact sub-bar timestamps.
+_Avoid_: Trade dots, volume circles
+
+**Pulling & Stacking**:
+Real-time tracking of resting limit-order additions (**stacking**, positive delta) and cancellations (**pulling**, negative delta) at each DOM price level between book updates.
+_Avoid_: Spoof column (use *Pulling & Stacking*; spoofing is a heuristic interpretation)
+
+**Stacked Imbalance**:
+Three or more consecutive price ticks within a single Footprint Bar exhibiting directional diagonal Imbalance on the same side (buy or sell), often marking institutional initiation or support/resistance shelves.
+_Avoid_: Cluster streak
+
+**Unfinished Auction**:
+A Footprint Bar extreme (bar high or low) where both bid and ask volume traded non-zero at the extreme tick, indicating incomplete two-way auction exhaustion at that extreme.
+_Avoid_: Poor extreme (TPO term is *poor high/low*)
+
+**StudyVisualArtifact**:
+The canonical, runtime-agnostic output schema (`meta`, `inputs`, `plots`, `fillBands`, `hlines`, `barColors`, `drawings`, `tables`, optional `strategyState`) shared across Native Rust, Wasmtime, Luau, and the optional Pine Runner Sidecar (`ADR-0011`).
+_Avoid_: Indicator payload
+
+**Pine Runner Sidecar**:
+An optional, strictly process-isolated external CLI process (`AGPL-3.0-only` boundary, zero linkage into Allegedly core) that executes Pine Script v5/v6 scripts over an arm's-length JSON `scan` / `run` protocol and emits `StudyVisualArtifact` outputs (`ADR-0011`).
+_Avoid_: Embedded Pine engine
+
+**`allegedly-mcp`**:
+Allegedly's opt-in, disabled-by-default (`SV-01`), execution-free local Model Context Protocol (MCP) server (`stdio` / `127.0.0.1`) exposing chart state, historical/resampled bars, order-flow summaries, and replay post-mortems to user-chosen local AI clients at `$0` platform cost (`ADR-0011`).
+_Avoid_: Cloud AI agent
+
+**Continuous Futures Symbology (`.v.0` / `.c.0` / `.n.0` / `.FUT`)**:
+Standardized Databento-compatible continuous contract notation specifying front-month roll rules by volume (`.v.0`), calendar date (`.c.0`), open interest (`.n.0`), or full contract chain (`.FUT`), paired with Unadjusted, Back-Adjusted, or Ratio-Adjusted price stitching.
+_Avoid_: Generic continuous ticker

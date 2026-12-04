@@ -3,7 +3,7 @@ title: "Allegedly Dependency License & Linkage Registry"
 type: risk-registry
 status: verified
 owner: legal-licensing
-updated: 2026-11-24
+updated: 2026-12-03
 code_refs: []
 ---
 
@@ -69,6 +69,8 @@ code_refs: []
 | **`ccxt/ccxt` (`v4.5.94`)**, **`hummingbot/hummingbot` (`v2.18.0`)**, **`alpacahq/alpaca-py`**, **`alpacahq/alpaca-trade-api-js`**, **`tastyware/tastytrade`**, **`tastytrade-api-js`**, **`massive-com/client-python`**, **`ib-api-reloaded/ib_async`** | `MIT` / `Apache-2.0` / `BSD-2-Clause` | Protocol reference / optional external scripts | Retain notices if adapted; inspect & strip default exchange broker IDs if referencing `ccxt` | **COMPATIBLE (APPROVED REFERENCES)** | `R03-S30`, `R04-S32`–`S34`, `R08-S17` |
 | **`questdb/questdb` (`v10.2.0`)** & **`ClickHouse/ClickHouse`** | **`Apache-2.0`** (QuestDB OSS core; Enterprise is Commercial) | Optional external user-hosted DB connector (wire protocol only) | Do not bundle server daemons; do not depend on QuestDB Enterprise `#XNYS` calendars | **COMPATIBLE (EXTERNAL CONNECTOR ONLY)** | `R07-S09`–`S11`, `R08-S17` |
 | **`apache/echarts` (`v6.1.0`)**, **`pixijs/pixijs` (`v8.23.0`)**, **`zipline-reloaded` (`v3.2.1`)**, **`jesse-ai/jesse`** | `Apache-2.0` / `MIT` | Optional (ECharts for equity curves) / Rejected (domain fit) | Standard permissive notices if ECharts used for backtest reports | **COMPATIBLE (ECharts OK for BI Charts; Others Rejected on Fit)** | `R01-S15`, `R01-S21`, `R07-S25`, `R08-S07` |
+| **`QuantPad/pine-runner` (`@quantpad/pine-runner`)** wrapping `pinets@0.9.27` | **`AGPL-3.0-only`** (`LICENSE` verified `2026-12-03`) | **Strict Out-of-Process Child Sidecar ONLY** (`scan`/`run` JSON protocol; **NEVER** linked, bundled, or listed in Allegedly core `package.json`/`Cargo.toml`) | Zero linkage into `Apache-2.0` core; any Allegedly-maintained wrapper lives in a separate `AGPL-3.0-only` repo with Corresponding Source published (`[ATTORNEY REVIEW RECOMMENDED]` before any bundled installer distribution) | **COMPATIBLE ONLY AS ARM'S-LENGTH PROCESS SIDECAR (IN-PROCESS LINK BANNED)** | `QuantPad-Audit`, `ADR-0011` |
+| **FRED (Federal Reserve Bank of St. Louis)** & **SEC EDGAR** Public APIs | **US Government Public Domain / Public Data** (FRED terms apply to third-party copyrighted series; SEC EDGAR requires descriptive `User-Agent`) | Runtime HTTP client (`allegedly-ingest`, local cache only) | Preserve series attribution & honest `ProvenanceTier`; respect SEC EDGAR rate limits (`<= 10 req/s`) and `User-Agent` policy | **COMPATIBLE (APPROVED `$0` PUBLIC DATA FEEDS)** | `QuantPad-Audit`, `ADR-0011` |
 
 ---
 
@@ -118,7 +120,7 @@ To enforce `[[06-Risk/Kill-Criteria]]` (`KC-04`) automatically on every pull req
    - **Hard CI Failure** on any transitive dependency carrying `GPL-*`, `AGPL-*`, `LGPL-*`, `BUSL-1.1`, `Commons-Clause`, `SSPL-*`, `Proprietary`, or `NOASSERTION` / unlicensed crates.
 2. **Frontend Workspace (`package.json` + SPDX CI Check):**
    - Allowlist strictly `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `OFL-1.1`, `CC0-1.0`, `0BSD`.
-   - Explicit package denylist blocking **`dockview-enterprise`**, **`hqchart`**, and any **`@tradingview/charting_library`** package name.
+   - Explicit package denylist blocking **`dockview-enterprise`**, **`hqchart`**, **`@tradingview/charting_library`**, **`pinets`**, and **`@quantpad/pine-runner`** in Allegedly core lockfiles (Pine runner is strictly isolated outside core per `ADR-0011`).
 3. **Mandatory Attribution Artifacts Built into Every Release:**
    - Generate `THIRD_PARTY_NOTICES.md` automatically in CI (via `cargo-about` + frontend license bundler) and embed it inside the installer and the in-app **Help → About & Legal Notices** view.
    - Explicitly render the verbatim **TradingView Lightweight Charts `NOTICE`** (`TradingView Lightweight Charts™ · Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/`) and **SIL OFL-1.1** notices for `JetBrains Mono` and `Inter`.

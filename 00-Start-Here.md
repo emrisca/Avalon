@@ -4,7 +4,7 @@ type: index
 status: active
 phase: Post-Stage-D UI, Charting & Live Feed Integration (Main)
 owner: orchestrator
-updated: 2026-11-28
+updated: 2026-12-03
 ---
 
 # Allegedly — Research & Plan of Record
@@ -26,7 +26,7 @@ Allegedly is a fast, local-first, Apache-2.0 desktop trading terminal for macOS 
 | **Phase 4** | Roadmap, Milestones (`v0.1`-`v1.0`), Epics/Stories, `v0.1` Sprint Plan & DoD | **COMPLETE (`PASS`, `12/12` closed)** |
 | **Phase 5** | Final Holistic Red-Team Audit & `Plan-of-Record.md` | **COMPLETE (`PASS`, `6/6` closed)** |
 | **Stage D (`v0.1` Core)** | 9 Rust Crates, Tauri v2, React 19, `@ui-sdk/react`, WebGL2, Luau, Stepped Replay, M2 `.app` (`15.07 MB`) & `.dmg` (`5.26 MB`) | **PASS at `3dda8d6` (`18/18` closed, `6/6` CI green)** |
-| **Post-Stage-D (`main`)** | Live Kraken/Coinbase WS feeds, `21` bar types, indicator/drawing settings, magnet snap, Object Tree, Alerts, Flipdot intro, rounded `A` icon | **Active on `main` (`07a8514`) - pending `v0.1.0` re-audit & Windows runtime gates** |
+| **Post-Stage-D (`main`, `v0.1.12`)** | Live Vest/Coinbase/Kraken WS+REST feeds, stitched history, Order Book Heatmap, Large Trade Bubbles, 6-col DOM Pulling & Stacking, Footprint Pro, Time & Sales Tape, async non-blocking IPC, Bend 2.0 order-flow proofs, QuantPad adoption roadmap (`ADR-0011`) | **Active on `main` (`v0.1.12`) — `WP-1`–`WP-7` planned; Windows runtime & soak gates open** |
 
 See [[README]] for app screenshots and the itemized progress summary, and see [[OpenMarket-Gap-Analysis]] plus [[Unverified-Claims]] for open `UV-02`-`UV-10` and `P0`-`P2` backlog items.
 
@@ -45,6 +45,7 @@ See [[README]] for app screenshots and the itemized progress summary, and see [[
 - [[R04-Execution-Brokers-Props]] | [[R05-Orderflow-Profile-Tooling]] | [[R06-Scripting-Indicator-Engine]]
 - [[R07-Storage-Replay-Backtest]] | [[R08-Prior-Art]] | [[R09-Legal-Licensing]] | [[R10-UX-Teardown-Control-Model]]
 - [[OpenMarket-Gap-Analysis]] — Clean-room parity and defect audit across charting, scripting, order flow, alerts, and market feeds
+- [[QuantPad-Audit]] — Deep technical audit of QuantPad (`quantpad.ai`, `QuantPad/pine-runner`) covering process-isolated Pine execution, local MCP, SuperDOM grouping, macro/continuous data, and Parquet resampling
 
 ## 03 — Proof-of-Concept Spikes (`S01`-`S08`, Verified on Apple M2)
 - [[S01-Chart-WebGL-Sync]] (`0.000 CSS px` sync drift, `0.30-0.40 ms` WebGL2 draw, `5,000`-bar Rust viewport window)
@@ -70,12 +71,14 @@ See [[README]] for app screenshots and the itemized progress summary, and see [[
 - **ADRs:**
   - [[0001-license-brand-and-platform-scope|ADR-0001]] | [[0002-desktop-shell-and-binary-ipc|ADR-0002]] | [[0003-chart-base-and-viewport-windowing|ADR-0003]] | [[0004-orderflow-gpu-and-hotpath-renderer|ADR-0004]] | [[0005-study-runtime-and-scripting-language|ADR-0005]]
   - [[0006-tiered-storage-and-replay|ADR-0006]] | [[0007-backtest-engine-adopt-vs-build|ADR-0007]] | [[0008-market-data-provider-abstraction-and-provenance|ADR-0008]] | [[0009-oms-broker-and-prop-firm-strategy|ADR-0009]] | [[0010-ui-kit-docking-and-settings-as-code|ADR-0010]]
+  - [[0011-pine-runner-sidecar-and-local-mcp|ADR-0011]] — Process-isolated Pine Runner sidecar (`AGPL-3.0-only` boundary), `StudyVisualArtifact`, local `allegedly-mcp`, FRED/SEC EDGAR & continuous futures
 
 ## 05 — Roadmap (Phase 4 — Red-Team `PASS`)
 - [[Milestones]] — Canonical `v0.1`, `v0.2`, `v0.5`, `v1.0`, `Post-v1.0` releases (macOS and Windows first, Linux deferred)
 - [[Epics-and-Stories]] — 10 Epics (`E01`-`E10`), 42 vertical-slice stories (`ST-01`-`ST-42`), 20-row `SV-01`-`SV-20` matrix
 - [[Sprint-Plan-v0.1]] — 4 two-week sprints, Mermaid DAG and critical path, `UV-01`-`UV-10` schedule, kickoff tasks `T01`-`T10a`/`T10b`
 - [[v0.1-Definition-of-Done]] — Tier A (`v0.1-dev`) and Tier B (`v0.1.0` unsigned Alpha) binary release gates
+- [[QuantPad-Adoption-Plan]] — 7-work-package (`WP-1`–`WP-7`) implementation plan for SuperDOM grouping, unified `StudyVisualArtifact`, Pine sidecar, replay post-mortems, `allegedly-mcp`, FRED/EDGAR/continuous futures, and Parquet resampling
 
 ## 06 — Risk, Licensing & Compliance
 - [[Risk-Register]] — Active risks (`RK-01` deferred post-v1.0, `RK-02`-`RK-10` tracked)

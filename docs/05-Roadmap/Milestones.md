@@ -4,19 +4,21 @@ type: roadmap
 status: active
 phase: Phase 4
 owner: spikes-ui
-updated: 2026-11-25
+updated: 2026-12-03
 code_refs: []
 ---
 
 # Allegedly Release Milestones & Delivery Roadmap (`v0.1` – `Post-v1.0`)
 
-> **Governance & Scope Alignment:** This roadmap translates Allegedly's locked Phase 3 architecture ([[0001-license-brand-and-platform-scope|ADR-0001]] through [[0010-ui-kit-docking-and-settings-as-code|ADR-0010]], cleared by [[Red-Team-Phase3]] with Verdict `PASS`) into five canonical releases: **`v0.1`**, **`v0.2`**, **`v0.5`**, **`v1.0`**, and **`Post-v1.0`**.
+> **Governance & Scope Alignment:** This roadmap translates Allegedly's locked architecture ([[0001-license-brand-and-platform-scope|ADR-0001]] through [[0011-pine-runner-sidecar-and-local-mcp|ADR-0011]], cleared by [[Red-Team-Phase3]] with Verdict `PASS`) into five canonical releases: **`v0.1`**, **`v0.2`**, **`v0.5`**, **`v1.0`**, and **`Post-v1.0`**.
+>
+> - **Shipped Baseline (`v0.1.0` – `v0.1.12` on `main`):** Automated macOS + Windows releases with Ed25519 updater, live Vest Markets + Coinbase + Kraken feeds (with stitched history and async non-blocking REST backfills), Order Book Heatmap, Large Trade Bubbles, 6-column DOM Pulling & Stacking, Footprint Pro (Stacked Imbalances, Unfinished Auctions, Intra-Bar Max/Min Delta + CVD), Dedicated Time & Sales Tape, and formally verified Bend 2.0 candle/stitch/order-flow invariants (`bend/allegedly_core.bend`).
 >
 > - **Platform Scope (Locked `2026-11-24`, [[Assumptions]] `A01`, [[0001-license-brand-and-platform-scope|ADR-0001]]):** **macOS (Apple Silicon `aarch64` + Intel `x86_64`)** and **Windows 10/11 (`x86_64`)** are Tier-1 targets for `v0.1`–`v1.0`. **Linux (X11/Wayland, `WebKitGTK`, `RK-01`)** is formally deferred to **`Post-v1.0`** while preserving a portable Rust core, WebGL2 shader baseline, `TransportAdapter` IPC boundary, and `keyring-rs` wrapper.
 > - **License & Cost Invariant (`Constraints` #1–#3):** `Apache-2.0`, `$0` core, local-first, offline-capable (`updates.checkOnStartup = false`, `SV-01`), zero proprietary runtime dependencies (`dockview-enterprise`, official `GPL-3.0` IBKR TWS API `v10.49+`, Sierra Chart `.scid`/Denali DTC export, and 4 prop firms permanently banned).
 > - **Canonical Release Boundary (`RT4-01`):** `v0.1.0` is an **unsigned/ad-hoc Alpha tag** (`SHA256SUMS.txt` + `THIRD_PARTY_NOTICES.md`, `updates.checkOnStartup = false`, **not** publicly marketed/distributed); `ST-12` (`.dbn.zst`/`.bi5` + real `.dbn.zst` fixture), `ST-30` (native pop-outs), and `ST-41` (Developer ID / SignPath Authenticode signing, Minisign Ed25519 `.sig` `requireSignedVersion`, opt-in updater) land cleanly in **`v0.2`**; `ST-42` (CycloneDX 1.5 + SPDX 2.3 SBOMs, Sigstore Cosign OIDC, reproducible builds) and `RK-04` (formal attorney trademark clearance + CFTC Rule 4.41 disclaimers, mandatory prior to public binary marketing/distribution) close in **`v1.0`**.
 > - **Evidence Discipline:** Every measured Phase 2 baseline (`S01`–`S08` on Apple M2) is explicitly distinguished from targets that remain **`UNVERIFIED`** until `v0.1` Implementation CI (post-Phase-5) and hardware/legal qualification close them.
-> - **Companion Phase 4 Documents:** [[Epics-and-Stories]] · [[Sprint-Plan-v0.1]] · [[v0.1-Definition-of-Done]] · [[Roadmap.canvas]]
+> - **Companion Phase 4 & Adoption Documents:** [[Epics-and-Stories]] · [[Sprint-Plan-v0.1]] · [[v0.1-Definition-of-Done]] · [[QuantPad-Adoption-Plan]] · [[Roadmap.canvas]]
 
 ---
 
@@ -155,6 +157,12 @@ Detailed stories (`ST-01`–`ST-42`) and binary acceptance criteria live in [[Ep
 6. **Code Signing, Package Managers & Opt-In Cryptographic Updater (`E10` · `ST-41`):**
    - Windows `$0` OV HSM Authenticode signing via **SignPath Foundation** (`R02-S15`) + Winget & Scoop manifests; macOS Homebrew Cask (`--no-quarantine`) + Apple Developer ID notarization (when configured/funded outside `$0` core).
    - **`tauri-plugin-updater v2.14.1`** with Minisign Ed25519 `.sig` + mandatory **`requireSignedVersion`** anti-downgrade flag, package-manager conflict guard, active-order restart lock, and strict **`updates.checkOnStartup = false`** default (`SV-01`, [[Release-Signing-Update]]).
+7. **QuantPad-Inspired Pro Ergonomics, Sidecar Pine Runner & Local MCP (`ADR-0011`, [[QuantPad-Adoption-Plan]] `WP-1`–`WP-7`):**
+   - **SuperDOM Grouping & Book Table (`WP-1`):** `1× / 2× / 5× / 10× / 25×` tick grouping, `order_count` badges where supported (`SV-11`), and "Open Book as Table" CSV/JSON snapshot.
+   - **Unified `StudyVisualArtifact` & Process-Isolated Pine Sidecar (`WP-2`, `WP-3`):** Single visual contract (`plots`, `fillBands`, `hlines`, `barColors`, `drawings`, `tables`, `strategyState`) shared across Native Rust, Wasmtime, Luau, and an opt-in, strictly process-isolated `AGPL-3.0-only` Pine Script runner sidecar (`scan`/`run` JSON protocol, zero core linkage).
+   - **Replay Regime & Pre-Entry Orderflow Post-Mortems (`WP-4`):** Session P&L breakdown (`Tokyo`/`London`/`NY`/`Overnight`), ATR/VWAP regime tagging, and pre-entry delta/imbalance snapshots.
+   - **Opt-In Local `allegedly-mcp` Server (`WP-5`):** Disabled by default (`SV-01`), `stdio` / `127.0.0.1`-only, strictly execution-free MCP tools for chart state, bars, order-flow summaries, backtest post-mortems, and study preview.
+   - **Free Macro/Fundamental Feeds, Continuous Futures & Parquet Resampling (`WP-6`, `WP-7`):** `$0` FRED (`FRED:*`) & SEC EDGAR (`10-K`/`10-Q`/`8-K`) adapters, Databento continuous futures symbology (`.v.0`/`.c.0`/`.n.0`/`.FUT` with Unadjusted/Back-Adjusted/Ratio-Adjusted rolls), and `< 15 ms` local `.atvault` Parquet on-demand timeframe resampling.
 
 #### Explicit Non-Goals / Scope Out (`v0.2`)
 - **Zero live-money broker order routing** (`ST-38` → `v0.5`).

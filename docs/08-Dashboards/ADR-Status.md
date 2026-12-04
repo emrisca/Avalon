@@ -2,7 +2,7 @@
 title: Dashboard — ADR Status
 type: dashboard
 owner: orchestrator
-updated: 2026-11-25
+updated: 2026-12-03
 ---
 
 # ADR Status Dashboard
@@ -29,3 +29,4 @@ SORT file.name ASC
 | [[0008-market-data-provider-abstraction-and-provenance\|ADR-0008]] | Provider-agnostic `allegedly-ingest` (Kraken WS v2 + Coinbase WS `$0` US defaults, Databento DBN, Dukascopy `.bi5`, Synthetic Sim), strict per-provider `rtrb` SPSC → Dispatcher, 5-tier `ProvenanceTier` & fail-closed `BookState` | `accepted` | [[S05-Live-Ingest-TickVault]], [[R03-Market-Data]], [[C4-Architecture]] |
 | [[0009-oms-broker-and-prop-firm-strategy\|ADR-0009]] | Zero-float `i64` 12-state `OrderState` OMS, SQLite WAL crash reconciliation, panic Kill-Switch, **Risk-Reduction Bypass Rule**, in-process retail brokers (Alpaca/tastytrade/IBKR Web) vs out-of-process sidecars, 4 prop firms `DO-NOT-BUILD` | `accepted` | [[S06-OMS-Paper-Execution]], [[R04-Execution-Brokers-Props]] |
 | [[0010-ui-kit-docking-and-settings-as-code\|ADR-0010]] | React 19 + `ui-sdk` (`@ui-sdk/react` / `@ui-sdk/core` pinned `"0.1.0-beta.17"`, `Apache-2.0`, per `AGENTS.md`) + Tailwind v4 + MIT `dockview` `8.9.1` (`0` enterprise deps) + 3-tier TOML settings (`state_rev: u64`) | `accepted` | [[S03-Dockview-Multiwindow]], [[S04-CSS-Layout-Perf]], [[R10-UX-Teardown-Control-Model]] |
+| [[0011-pine-runner-sidecar-and-local-mcp\|ADR-0011]] | Opt-in process-isolated `AGPL-3.0-only` Pine Runner sidecar (`scan`/`run` JSON protocol, zero core linkage), unified `StudyVisualArtifact` contract, opt-in execution-free local `allegedly-mcp` server, `$0` FRED/SEC EDGAR feeds, Databento continuous futures (`.v.0`/`.c.0`/`.n.0`/`.FUT`), & local Parquet resampling | `accepted` | [[QuantPad-Audit]], [[QuantPad-Adoption-Plan]], [[License-Registry]] |
