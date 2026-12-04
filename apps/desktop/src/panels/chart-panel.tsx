@@ -1,4 +1,5 @@
 import { futureGridOffsets } from "../render/future-grid";
+import type { CursorStyle } from "../components/left-drawing-rail";
 import type { BacktestMarker, BacktestPosition } from "../replay/backtest-engine";
 import { calculateVwap, type VwapSettings } from "../indicators/vwap-settings";
 import {
@@ -265,6 +266,7 @@ export interface ChartPanelProps {
   seriesSnapshotRef?: { current: ChartSeriesSnapshot };
   /** Controlled chrome state from institutional shell */
   activeTool?: DrawingToolKind;
+  cursorStyle?: CursorStyle;
   onSelectTool?: (tool: DrawingToolKind) => void;
   magnetEnabled?: boolean;
   onToggleMagnet?: () => void;
@@ -1940,6 +1942,7 @@ export function ChartPanel({
   studyOverlays = [],
   seriesSnapshotRef,
   activeTool: controlledTool,
+  cursorStyle = "cross",
   onSelectTool,
   magnetEnabled: controlledMagnet,
   onToggleMagnet,
@@ -2003,6 +2006,8 @@ export function ChartPanel({
 }: ChartPanelProps) {
   const keyboardActiveRef = useRef(keyboardActive);
   keyboardActiveRef.current = keyboardActive;
+  const cursorStyleRef = useRef<CursorStyle>(cursorStyle);
+  cursorStyleRef.current = cursorStyle;
   const replayOpenRef = useRef(replayOpen);
   replayOpenRef.current = replayOpen;
   const replayCutoffIndexRef = useRef(replayCutoffIndex);
@@ -2018,6 +2023,19 @@ export function ChartPanel({
   const replayPositionRef = useRef(replayPosition);
   replayPositionRef.current = replayPosition;
   const applyReplayCutoffRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const chart = chartApiRef.current;
+    if (!chart) return;
+    const showLines = cursorStyle === "cross";
+    const showAxisLabels = cursorStyle !== "eraser";
+    chart.applyOptions({
+      crosshair: {
+        vertLine: { visible: showLines, labelVisible: showAxisLabels },
+        horzLine: { visible: showLines, labelVisible: showAxisLabels },
+      },
+    });
+  }, [cursorStyle]);
 
   useEffect(() => {
     applyReplayCutoffRef.current?.();
@@ -2619,11 +2637,15 @@ export function ChartPanel({
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
+          visible: cursorStyleRef.current === "cross",
+          labelVisible: cursorStyleRef.current !== "eraser",
           color: hexToRgba(cfg.canvas.crosshairColor, cfg.canvas.crosshairOpacity),
           style: toLwcLineStyle(cfg.canvas.crosshairStyle, LineStyle.Dashed),
           labelBackgroundColor: "#2b3040",
         },
         horzLine: {
+          visible: cursorStyleRef.current === "cross",
+          labelVisible: cursorStyleRef.current !== "eraser",
           color: hexToRgba(cfg.canvas.crosshairColor, cfg.canvas.crosshairOpacity),
           style: toLwcLineStyle(cfg.canvas.crosshairStyle, LineStyle.Dashed),
           labelBackgroundColor: "#2b3040",
@@ -5398,6 +5420,21 @@ export function ChartPanel({
         }
         return; // Do NOT block LWC pan/zoom when clicking empty chart space
       }
+      if (cursorStyleRef.current === "eraser") {
+        if (!drawingsLockedRef.current && !hit.drawing.locked) {
+          drawingEngineRef.current!.remove(hit.drawing.id);
+          if (selectedDrawingIdRef.current === hit.drawing.id) {
+            setSelectedDrawingId(null);
+          }
+          syncHistoryMeta();
+          setDrawingVersion((v) => v + 1);
+          primitive.requestUpdate();
+          showToast("Drawing erased");
+        }
+        ev.stopPropagation();
+        ev.preventDefault();
+        return;
+      }
       setSelectedDrawingId(hit.drawing.id);
       setDrawingVersion((v) => v + 1);
       primitive.requestUpdate();
@@ -6376,7 +6413,11 @@ export function ChartPanel({
             );
           })()}
 
-        <div ref={hostRef} className="h-full w-full" />
+        <div
+          ref={hostRef}
+          data-cursor-style={activeTool === "cursor" && !shiftHeld && !rulerActive ? cursorStyle : "cross"}
+          className="h-full w-full"
+        />
 
         <div
           ref={pointerSurfaceRef}

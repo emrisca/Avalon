@@ -74,7 +74,7 @@ import {
   IndicatorsDialog,
   type IndicatorLayerState,
 } from "./components/indicators-dialog";
-import { LeftDrawingRail } from "./components/left-drawing-rail";
+import { LeftDrawingRail, type CursorStyle } from "./components/left-drawing-rail";
 import { ReplayBar } from "./components/replay-bar";
 import { BacktestPanel } from "./components/backtest-panel";
 import {
@@ -698,6 +698,23 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     }
   }, []);
   const [activeTool, setActiveTool] = useState<DrawingToolKind>("cursor");
+  const [cursorStyle, setCursorStyle] = useState<CursorStyle>(() => {
+    try {
+      const saved = localStorage.getItem("allegedly.cursorStyle.v1");
+      if (saved === "cross" || saved === "dot" || saved === "arrow" || saved === "eraser") return saved;
+    } catch {
+      // ignore
+    }
+    return "cross";
+  });
+  const handleSelectCursorStyle = useCallback((next: CursorStyle) => {
+    setCursorStyle(next);
+    try {
+      localStorage.setItem("allegedly.cursorStyle.v1", next);
+    } catch {
+      // ignore
+    }
+  }, []);
   const [magnetEnabled, setMagnetEnabled] = useState<boolean>(false);
   const [cmdHeld, setCmdHeld] = useState<boolean>(false);
   useEffect(() => {
@@ -2481,6 +2498,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <LeftDrawingRail
               activeTool={focusedPane === 1 ? activeTool : comparisonTools[focusedPane] ?? "cursor"}
+              cursorStyle={cursorStyle}
+              onSelectCursorStyle={handleSelectCursorStyle}
               magnetEnabled={magnetEnabled !== cmdHeld}
               showFloatingBar={showFloatingBar}
               stayInDrawingMode={stayInDrawingMode}
@@ -2518,6 +2537,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                 studyOverlays={studyOverlays}
                 seriesSnapshotRef={seriesSnapshotRef}
                 activeTool={activeTool}
+                cursorStyle={cursorStyle}
                 onSelectTool={setActiveTool}
                 magnetEnabled={magnetEnabled}
                 onToggleMagnet={() => setMagnetEnabled((v) => !v)}

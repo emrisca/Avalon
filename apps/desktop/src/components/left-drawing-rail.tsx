@@ -10,8 +10,49 @@ import {
 } from "../drawings/drawing-engine";
 import { DrawingToolIcon } from "./drawing-tool-icons";
 
+export type CursorStyle = "cross" | "dot" | "arrow" | "eraser";
+
+export const CURSOR_STYLE_OPTIONS: ReadonlyArray<{
+  id: CursorStyle;
+  label: string;
+  shortcut?: string;
+}> = [
+  { id: "cross", label: "Cross", shortcut: "Esc" },
+  { id: "dot", label: "Dot" },
+  { id: "arrow", label: "Arrow" },
+  { id: "eraser", label: "Eraser" },
+];
+
+function CursorStyleIcon({ style, className = "h-[20px] w-[20px]" }: { style: CursorStyle; className?: string }) {
+  if (style === "cross") {
+    return <DrawingToolIcon kind="cursor" className={className} />;
+  }
+  if (style === "dot") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 20 20" className={className} fill="none" stroke="currentColor" strokeWidth="1.5">
+        <circle cx="10" cy="10" r="3" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (style === "arrow") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 20 20" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 3.5 14.5 10.5l-4.2.8-2.2 4.2L5 3.5Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4.5 13.5 11.8 6.2a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2l-4.8 4.8H6.5l-2-1.5Z" />
+      <path d="M8.5 9.5 12.5 13.5M11 15h5" />
+    </svg>
+  );
+}
+
 export interface LeftDrawingRailProps {
   activeTool: DrawingToolKind;
+  cursorStyle?: CursorStyle;
+  onSelectCursorStyle?: (style: CursorStyle) => void;
   magnetEnabled: boolean;
   showFloatingBar: boolean;
   stayInDrawingMode?: boolean;
@@ -34,6 +75,8 @@ export interface LeftDrawingRailProps {
 
 export function LeftDrawingRail({
   activeTool,
+  cursorStyle = "cross",
+  onSelectCursorStyle,
   magnetEnabled,
   showFloatingBar,
   stayInDrawingMode = false,
@@ -57,7 +100,8 @@ export function LeftDrawingRail({
   const slotRefs = useRef<Partial<Record<ToolSlotId, HTMLDivElement | null>>>({});
   const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [flyoutTop, setFlyoutTop] = useState<number>(6);
-  const [openSlot, setOpenSlot] = useState<ToolSlotId | null>(null);
+  const [openSlot, setOpenSlot] = useState<ToolSlotId | "cursor" | null>(null);
+  const cursorSlotRef = useRef<HTMLDivElement | null>(null);
   const [slotTools, setSlotTools] = useState<Record<ToolSlotId, PlacedDrawingKind>>(() => ({
     lines: "trendline",
     fibs: "fib_retracement",
@@ -101,12 +145,15 @@ export function LeftDrawingRail({
   }, [openSlot]);
 
   const favSet = new Set<PlacedDrawingKind>(favoriteTools);
-  const openSlotDef = openSlot ? DRAWING_SLOTS.find((s) => s.id === openSlot) ?? null : null;
+  const openSlotDef =
+    openSlot && openSlot !== "cursor"
+      ? DRAWING_SLOTS.find((s) => s.id === openSlot) ?? null
+      : null;
 
   useLayoutEffect(() => {
     if (!openSlot) return;
     const railEl = railRef.current;
-    const slotEl = slotRefs.current[openSlot];
+    const slotEl = openSlot === "cursor" ? cursorSlotRef.current : slotRefs.current[openSlot];
     if (!railEl || !slotEl) return;
     const railRect = railEl.getBoundingClientRect();
     const slotRect = slotEl.getBoundingClientRect();
@@ -131,24 +178,63 @@ export function LeftDrawingRail({
       className="relative z-30 flex w-[52px] shrink-0 flex-col items-center justify-between border-r border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] py-2 select-none"
     >
       <div className="flex w-full flex-col items-center gap-1">
-        {/* Top Crosshair / Cursor */}
-        <button
-          type="button"
-          title="Crosshair (Esc)"
-          aria-label="Crosshair"
-          aria-pressed={activeTool === "cursor"}
-          onClick={() => {
-            onSelectTool("cursor");
-            setOpenSlot(null);
-          }}
-          className={
-            activeTool === "cursor"
-              ? "flex h-[38px] w-[38px] items-center justify-center rounded-md bg-[#2962ff]/15 text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-              : "flex h-[38px] w-[38px] items-center justify-center rounded-md text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-[#e6e8ee] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-          }
+        {/* Top Crosshair / Cursor with Flyout (Cross, Dot, Arrow, Eraser) */}
+        <div
+          ref={cursorSlotRef}
+          className="group relative flex w-full items-center justify-center"
         >
-          <DrawingToolIcon kind="cursor" className="h-[20px] w-[20px]" />
-        </button>
+          <button
+            type="button"
+            title={`${CURSOR_STYLE_OPTIONS.find((o) => o.id === cursorStyle)?.label ?? "Cross"} (Esc)`}
+            aria-label="Crosshair"
+            aria-pressed={activeTool === "cursor"}
+            onClick={() => {
+              if (activeTool === "cursor") {
+                setOpenSlot((curr) => (curr === "cursor" ? null : "cursor"));
+              } else {
+                onSelectTool("cursor");
+                setOpenSlot(null);
+              }
+            }}
+            className={
+              activeTool === "cursor" || openSlot === "cursor"
+                ? "flex h-[38px] w-[38px] items-center justify-center rounded-md bg-[#2962ff]/15 text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                : "flex h-[38px] w-[38px] items-center justify-center rounded-md text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-[#e6e8ee] focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+            }
+          >
+            <CursorStyleIcon style={cursorStyle} className="h-[20px] w-[20px]" />
+          </button>
+
+          <button
+            type="button"
+            aria-label="Open cursor menu"
+            aria-expanded={openSlot === "cursor"}
+            aria-haspopup="menu"
+            title="Crosshair styles (Cross, Dot, Arrow, Eraser)"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenSlot((curr) => (curr === "cursor" ? null : "cursor"));
+            }}
+            className={
+              openSlot === "cursor"
+                ? "absolute -right-[4px] top-1/2 z-10 flex h-[34px] w-[15px] -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-[var(--app-border,#323848)] bg-[var(--app-surface-bg,#262b38)] text-white opacity-100 shadow-sm focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                : "absolute -right-[4px] top-1/2 z-10 flex h-[34px] w-[15px] -translate-y-1/2 items-center justify-center rounded-r-md text-[#868e9e] opacity-45 transition-all hover:border hover:border-l-0 hover:border-[var(--app-border,#323848)] hover:bg-[var(--app-surface-bg,#252a36)] hover:text-white group-hover:bg-[var(--app-surface-bg,#202531)] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+            }
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 10 14"
+              className="h-3 w-2.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {openSlot === "cursor" ? <path d="M6.5 3.5 3.5 7l3 3.5" /> : <path d="M3.5 3.5 6.5 7l-3 3.5" />}
+            </svg>
+          </button>
+        </div>
 
         {/* 7 Categorized Tool Slots with Flyout Drawers */}
         {DRAWING_SLOTS.map((slot) => {
@@ -448,6 +534,50 @@ export function LeftDrawingRail({
           />
         </svg>
       </button>
+
+      {/* Cursor / Crosshair Style Flyout Drawer */}
+      {openSlot === "cursor" && (
+        <div
+          ref={flyoutRef}
+          role="dialog"
+          aria-label="Cursor styles"
+          style={{ top: `${flyoutTop}px` }}
+          className="absolute left-full z-50 ml-1 w-[196px] rounded-lg border border-[var(--app-border,#2c3140)] bg-[var(--app-surface-bg,#14161d)] py-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.72)]"
+        >
+          <div className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#858c9d]">
+            CURSORS
+          </div>
+          {CURSOR_STYLE_OPTIONS.map((opt) => {
+            const selected = activeTool === "cursor" && cursorStyle === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                onClick={() => {
+                  onSelectCursorStyle?.(opt.id);
+                  onSelectTool("cursor");
+                  setOpenSlot(null);
+                }}
+                className={
+                  selected
+                    ? "flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] text-white bg-[#2962ff]/15"
+                    : "flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] text-[#d6dae6] hover:bg-[#252a38] hover:text-white"
+                }
+              >
+                <span className="flex items-center gap-2.5">
+                  <CursorStyleIcon style={opt.id} className="h-[17px] w-[17px]" />
+                  <span>{opt.label}</span>
+                </span>
+                {opt.shortcut && (
+                  <span className="font-mono text-[10px] text-[#787e8d]">{opt.shortcut}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Right-side Category Flyout Drawer (aligned vertically with the clicked tool) */}
       {openSlotDef && (
