@@ -42,6 +42,7 @@ export interface PaperOmsPanelProps {
     orderType: "market" | "limit",
     explicitPrice?: number,
     qty?: number,
+    bracket?: { stopLoss?: number; takeProfit?: number },
   ) => void;
   replayMode?: boolean;
   replayAvailableMargin?: number;
@@ -299,6 +300,12 @@ export function PaperOmsPanel({
       mappedType,
       mappedType === "limit" ? effectivePrice : undefined,
       effectiveOrderQty,
+      slEnabled || tpEnabled
+        ? {
+            stopLoss: slEnabled ? slPrice : undefined,
+            takeProfit: tpEnabled ? tpPrice : undefined,
+          }
+        : undefined,
     );
   };
 

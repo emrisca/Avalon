@@ -139,6 +139,14 @@ import {
   type DrawingGroupNode,
   type ObjectTreeIndicatorItem,
 } from "./components/object-tree-panel";
+import {
+  checkBracketHit,
+  deriveLiveChartBracketTargets,
+  orderBracketKey,
+  positionBracketKey,
+  type OrderBracket,
+  type OrderBracketMap,
+} from "./trading/live-order-brackets";
 import { RightIconRail, type RightDrawerTab } from "./components/right-icon-rail";
 import { formatDisplaySymbol, getSymbolMeta, WATCHLIST_SYMBOLS } from "./data/symbols";
 import {
@@ -511,6 +519,22 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [provenanceTier, setProvenanceTier] = useState<number>(ProvenanceTier.ExactTickAggr);
   const [droppedTotal, setDroppedTotal] = useState<number>(0);
   const [account, setAccount] = useState<PaperAccountSnapshot>(DEFAULT_PAPER_ACCOUNT);
+  const accountRef = useRef<PaperAccountSnapshot>(DEFAULT_PAPER_ACCOUNT);
+  accountRef.current = account;
+  const [liveOrderBrackets, setLiveOrderBrackets] = useState<OrderBracketMap>(() => {
+    if (typeof window === "undefined" || !window.localStorage) return {};
+    try {
+      const raw = window.localStorage.getItem("allegedly.live_order_brackets.v1");
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? (parsed as OrderBracketMap) : {};
+    } catch {
+      return {};
+    }
+  });
+  const liveOrderBracketsRef = useRef<OrderBracketMap>(liveOrderBrackets);
+  liveOrderBracketsRef.current = liveOrderBrackets;
+  const bracketClosingSymbolsRef = useRef<Set<string>>(new Set());
   const [replayStatus, setReplayStatus] = useState<ReplayStatusSnapshot>(DEFAULT_REPLAY_STATUS);
   const [activeStudies, setActiveStudies] = useState<StudyRunResponse[]>([]);
   const [studyConfigs, setStudyConfigs] = useState<Record<string, IndicatorConfig>>({});
@@ -1035,6 +1059,17 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     }
   }, [objectTreeIndicatorOrder]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "allegedly.live_order_brackets.v1",
+        JSON.stringify(liveOrderBrackets),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [liveOrderBrackets]);
+
   const pendingLivePricesRef = useRef<
     Map<string, { last: number; change: number; changePct: number }>
   >(new Map());
@@ -1095,6 +1130,54 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
     const prevPrice = prevPriceBySymbolRef.current.get(sym) ?? null;
     prevPriceBySymbolRef.current.set(sym, last);
+
+    // Evaluate live position TP / SL brackets synchronously on incoming ticks
+    if (!replayOpen && Number.isFinite(last) && last > 0 && !bracketClosingSymbolsRef.current.has(sym)) {
+      const rawPos = accountRef.current.net_position_e9[sym];
+      const posKey = positionBracketKey(sym);
+      const bracket = liveOrderBracketsRef.current[posKey];
+      if (rawPos && bracket) {
+        try {
+          const posE9 = BigInt(rawPos);
+          if (posE9 !== 0n) {
+            const side: "buy" | "sell" = posE9 > 0n ? "buy" : "sell";
+            const hit = checkBracketHit(side, last, bracket);
+            if (hit) {
+              bracketClosingSymbolsRef.current.add(sym);
+              const absQtyE9 = posE9 > 0n ? posE9 : -posE9;
+              const closeSide: "buy" | "sell" = side === "buy" ? "sell" : "buy";
+              void transport
+                .invokeJson<unknown, PaperAccountSnapshot>("submit_paper_order", {
+                  symbol: sym,
+                  side: closeSide,
+                  order_type: "market",
+                  qty_e9: absQtyE9.toString(),
+                })
+                .then((nextAccount) => {
+                  setAccount(nextAccount);
+                  setLiveOrderBrackets((prev) => {
+                    const copy = { ...prev };
+                    delete copy[posKey];
+                    return copy;
+                  });
+                  chartHistoryActionsRef.current?.showToast?.(
+                    `${hit === "tp" ? "Take Profit" : "Stop Loss"} triggered @ ${last.toLocaleString("en-US", {
+                      minimumFractionDigits: meta.decimals,
+                      maximumFractionDigits: meta.decimals,
+                    })}`,
+                  );
+                })
+                .catch(() => {})
+                .finally(() => {
+                  bracketClosingSymbolsRef.current.delete(sym);
+                });
+            }
+          }
+        } catch {
+          // ignore malformed position
+        }
+      }
+    }
     if (alertsRef.current.length > 0 && Number.isFinite(last)) {
       const nowMs = Date.now();
       const barTimeSec = Math.floor(nowMs / 60_000) * 60;
@@ -1289,8 +1372,44 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     setCandleStyle("classic");
   }, []);
 
+  const handleUpdateOrderBracket = useCallback(
+    (key: string, patch: { takeProfit?: number | null; stopLoss?: number | null }) => {
+      setLiveOrderBrackets((prev) => {
+        const cur = prev[key] ?? {};
+        const nextTakeProfit =
+          patch.takeProfit === null
+            ? undefined
+            : patch.takeProfit !== undefined
+              ? patch.takeProfit
+              : cur.takeProfit;
+        const nextStopLoss =
+          patch.stopLoss === null
+            ? undefined
+            : patch.stopLoss !== undefined
+              ? patch.stopLoss
+              : cur.stopLoss;
+        if (nextTakeProfit === undefined && nextStopLoss === undefined) {
+          const copy = { ...prev };
+          delete copy[key];
+          return copy;
+        }
+        return {
+          ...prev,
+          [key]: { takeProfit: nextTakeProfit, stopLoss: nextStopLoss },
+        };
+      });
+    },
+    [],
+  );
+
   const handleSubmitOrder = useCallback(
-    (side: "buy" | "sell", orderType: "market" | "limit", explicitPrice?: number, qty?: number) => {
+    (
+      side: "buy" | "sell",
+      orderType: "market" | "limit",
+      explicitPrice?: number,
+      qty?: number,
+      bracket?: OrderBracket,
+    ) => {
       let limitPrice: string | undefined;
       if (orderType === "limit") {
         const meta = getSymbolMeta(symbol);
@@ -1319,16 +1438,37 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           qty_e9: BigInt(Math.max(1, Math.round((qty ?? 0.5) * 1e9))).toString(),
           limit_price_e9: limitPrice,
         })
-        .then(setAccount)
+        .then((nextAccount) => {
+          setAccount(nextAccount);
+          if (bracket && (bracket.takeProfit !== undefined || bracket.stopLoss !== undefined)) {
+            const newestForSymbol = [...nextAccount.orders]
+              .reverse()
+              .find((o) => o.symbol === symbol);
+            if (newestForSymbol && newestForSymbol.status === "working") {
+              handleUpdateOrderBracket(orderBracketKey(newestForSymbol.order_id), bracket);
+            } else {
+              handleUpdateOrderBracket(positionBracketKey(symbol), bracket);
+            }
+          }
+        })
         .catch(() => {});
     },
-    [transport, symbol],
+    [transport, symbol, handleUpdateOrderBracket],
   );
 
   const handleKillSwitch = useCallback(() => {
     void transport
       .invokeJson<Record<string, never>, PaperAccountSnapshot>("kill_switch_cancel_all", {})
-      .then(setAccount)
+      .then((nextAccount) => {
+        setAccount(nextAccount);
+        setLiveOrderBrackets((prev) => {
+          const next: OrderBracketMap = {};
+          for (const [k, v] of Object.entries(prev)) {
+            if (!k.startsWith("order:")) next[k] = v;
+          }
+          return next;
+        });
+      })
       .catch(() => {});
   }, [transport]);
 
@@ -2673,6 +2813,13 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   setObjectTreeSubTab("tree");
                 }}
                 activeOrders={account.orders}
+                liveBracketTargets={deriveLiveChartBracketTargets(
+                  account,
+                  symbol,
+                  liveOrderBrackets,
+                  livePrices[symbol]?.last,
+                )}
+                onUpdateOrderBracket={handleUpdateOrderBracket}
                 alerts={alerts}
                 onRequestCreateAlert={handleRequestCreateAlert}
                 onEditAlert={handleOpenEditAlert}
@@ -3102,6 +3249,13 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     setObjectTreeSubTab("tree");
                   }}
                   activeOrders={account.orders}
+                  liveBracketTargets={deriveLiveChartBracketTargets(
+                    account,
+                    symbol,
+                    liveOrderBrackets,
+                    livePrices[symbol]?.last,
+                  )}
+                  onUpdateOrderBracket={handleUpdateOrderBracket}
                   alerts={alerts}
                   onRequestCreateAlert={handleRequestCreateAlert}
                   onEditAlert={handleOpenEditAlert}
