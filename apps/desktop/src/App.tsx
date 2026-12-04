@@ -165,6 +165,7 @@ import {
   type StudyOverlaySeries,
 } from "./panels/chart-panel";
 import { DomLadderPanel } from "./panels/dom-ladder-panel";
+import { TimeAndSalesPanel } from "./panels/time-and-sales-panel";
 import { PaperOmsPanel } from "./panels/paper-oms-panel";
 import { SymbolSearchDialog, type SymbolSearchMode } from "./components/symbol-search-dialog";
 import { WatchlistPanel, type WatchlistItemEntry } from "./panels/watchlist-panel";
@@ -569,6 +570,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   }, []);
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("focus");
   const [rightTab, setRightTab] = useState<RightDrawerTab>("watchlist");
+  const [domSubTab, setDomSubTab] = useState<"dom" | "tape">("dom");
   const [rightDrawerWidth, setRightDrawerWidth] = useState<number>(loadStoredRightDrawerWidth);
   const [watchlistWidth, setWatchlistWidth] = useState(() => {
     try { return Math.min(getMaxRightDrawerWidth(), Math.max(MIN_WATCHLIST_WIDTH, Number(localStorage.getItem(WATCHLIST_WIDTH_STORAGE_KEY)) || DEFAULT_WATCHLIST_WIDTH)); }
@@ -3244,7 +3246,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                       <div className="flex items-center gap-2">
                         <span className="text-[13px] font-semibold text-[#f0f3fa]">{symbol}</span>
                         <span className="rounded bg-white/[0.10] px-1.5 py-0.5 text-[10px] font-semibold text-[#9598a1]">
-                          DOM
+                          {domSubTab === "tape" ? "TAPE" : "DOM"}
                         </span>
                       </div>
                       <button
@@ -3259,7 +3261,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                       </button>
                     </div>
                     <div className="shrink-0 px-3 pt-2.5 pb-2">
-                      <div className="grid grid-cols-2 rounded-lg bg-white/[0.04] p-0.5">
+                      <div className="grid grid-cols-3 rounded-lg bg-white/[0.04] p-0.5">
                         <button
                           type="button"
                           onClick={() => setRightTab("trade")}
@@ -3269,18 +3271,42 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                         </button>
                         <button
                           type="button"
-                          className="h-7 rounded-md bg-white/[0.10] text-[12px] font-medium text-[#f4f4f5] shadow-sm"
+                          onClick={() => setDomSubTab("dom")}
+                          className={`h-7 rounded-md text-[12px] font-medium transition-colors ${
+                            domSubTab === "dom"
+                              ? "bg-white/[0.10] text-[#f4f4f5] shadow-sm"
+                              : "text-[#9ca3af] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                          }`}
                         >
                           DOM
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDomSubTab("tape")}
+                          className={`h-7 rounded-md text-[12px] font-medium transition-colors ${
+                            domSubTab === "tape"
+                              ? "bg-white/[0.10] text-[#f4f4f5] shadow-sm"
+                              : "text-[#9ca3af] hover:bg-white/[0.06] hover:text-[#f4f4f5]"
+                          }`}
+                        >
+                          Tape
                         </button>
                       </div>
                     </div>
                     <div className="min-h-0 flex-1">
-                      <DomLadderPanel
-                        transport={transport}
-                        symbol={symbol}
-                        compactDensity={compactDensity}
-                      />
+                      {domSubTab === "tape" ? (
+                        <TimeAndSalesPanel
+                          transport={transport}
+                          symbol={symbol}
+                          compactDensity={compactDensity}
+                        />
+                      ) : (
+                        <DomLadderPanel
+                          transport={transport}
+                          symbol={symbol}
+                          compactDensity={compactDensity}
+                        />
+                      )}
                     </div>
                   </div>
                 )}
