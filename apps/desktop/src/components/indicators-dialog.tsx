@@ -17,6 +17,7 @@ export interface IndicatorLayerState {
   vrvp: boolean;
   footprint: boolean;
   tpo: boolean;
+  heatmap?: boolean;
   marketStructure?: boolean;
   vwapKeyLevels?: boolean;
   tradingSessions?: boolean;
@@ -62,6 +63,7 @@ const SAVED_LUAU_SCRIPTS_KEY = "allegedly.luauScripts.v1";
 
 export const DEFAULT_INDICATOR_FAVORITES: readonly string[] = [
   "wilder_rsi-14",
+  "layer-heatmap",
   "layer-vrvp",
   "layer-vwap-key-levels",
   "layer-trading-sessions",
@@ -197,6 +199,15 @@ const BUILTIN_CATALOG: readonly CatalogEntry[] = [
     typeLabel: "Overlay",
     color: "#f59e0b",
     action: { kind: "layer", layer: "tpo" },
+  },
+  {
+    id: "layer-heatmap",
+    name: "Order book heatmap (Liquidity walls)",
+    keywords: "heatmap bookmap liquidity walls depth l2 orderbook resting orderflow",
+    source: "Orderflow",
+    typeLabel: "Heatmap",
+    color: "#fb923c",
+    action: { kind: "layer", layer: "heatmap" },
   },
   {
     id: "layer-market-structure",

@@ -718,6 +718,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     footprint: false,
     vrvp: false,
     tpo: false,
+    heatmap: false,
     marketStructure: false,
     vwapKeyLevels: false,
     tradingSessions: false,
@@ -2642,6 +2643,15 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         color: "#f59e0b",
       });
     }
+    if (overlayVisibility.heatmap) {
+      items.push({
+        id: "heatmap",
+        label: "Order Book Heatmap",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("heatmap"),
+        color: "#fb923c",
+      });
+    }
     if (overlayVisibility.marketStructure) {
       items.push({
         id: "marketStructure",
@@ -2801,6 +2811,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           Number(overlayVisibility.vrvp) +
           Number(overlayVisibility.footprint) +
           Number(overlayVisibility.tpo) +
+          Number(Boolean(overlayVisibility.heatmap)) +
           Number(Boolean(overlayVisibility.marketStructure)) +
           Number(Boolean(overlayVisibility.vwapKeyLevels)) +
           Number(Boolean(overlayVisibility.tradingSessions))
@@ -3529,6 +3540,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           vrvp: overlayVisibility.vrvp,
           footprint: overlayVisibility.footprint,
           tpo: overlayVisibility.tpo,
+          heatmap: Boolean(overlayVisibility.heatmap),
           marketStructure: Boolean(overlayVisibility.marketStructure),
           vwapKeyLevels: Boolean(overlayVisibility.vwapKeyLevels),
           tradingSessions: Boolean(overlayVisibility.tradingSessions),

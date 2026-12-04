@@ -193,6 +193,17 @@ import {
 import { drawSessionTpo, hitTestTpoProfile, SessionTpo, unmergeTpoDays } from "../render/session-tpo";
 import { loadTpoMerges, loadTpoSettings, saveTpoPreference, type TpoSettings } from "../render/tpo-settings";
 import { TpoSettingsDialog } from "../components/tpo-settings-dialog";
+import { HeatmapSettingsDialog } from "../components/heatmap-settings-dialog";
+import {
+  drawOrderbookHeatmap,
+  loadHeatmapSettings,
+  OrderbookHeatmapStore,
+  readCachedHeatmap,
+  saveHeatmapSettings,
+  writeCachedHeatmap,
+  type HeatmapLevel,
+  type HeatmapSettings,
+} from "../render/orderbook-heatmap";
 import { TradeFootprints } from "../render/trade-footprints";
 import { applyBarHysteresis } from "../render/hysteresis";
 import {
@@ -718,7 +729,7 @@ export function ActiveIndicatorsLegend({
 
           {activeOrderflowRows.map((layer) => {
             const hidden = hiddenOrderflowLayers.has(layer.key);
-            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions"));
+            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap"));
             return (
               <div
                 key={layer.key}
@@ -1201,12 +1212,16 @@ interface PrimitiveDrawContext {
     markers: readonly BacktestMarker[];
     position: BacktestPosition | null;
   };
+  getHeatmap: () => OrderbookHeatmapStore;
+  getHeatmapSettings: () => HeatmapSettings;
+  getHiddenOrderflowLayers: () => ReadonlySet<keyof OverlayVisibility>;
 }
 
 class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
   private chart: IChartApi | null = null;
   private series: ISeriesApi<SeriesType> | null = null;
   private requestUpdateCb: (() => void) | null = null;
+  private readonly backgroundPaneView: IPrimitivePaneView;
   private readonly paneView: IPrimitivePaneView;
   private readonly priceAxisPaneView: IPrimitivePaneView;
   private readonly vpLabelCache = new Map<string, { vah: number; val: number; poc: number } | null>();
@@ -1215,6 +1230,49 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
     private readonly overlay: WebGl2OrderflowOverlay,
     private readonly source: PrimitiveDrawContext,
   ) {
+    const bgRenderer: IPrimitivePaneRenderer = {
+      draw: (target) => {
+        const chart = this.chart;
+        const series = this.series;
+        if (!chart || !series) return;
+        const data = this.source.getOverlayData();
+        if (!data.visibility.heatmap || this.source.getHiddenOrderflowLayers().has("heatmap")) {
+          return;
+        }
+        const bridge: CoordinateBridge = {
+          timeToX: (timeSec: number): number | null =>
+            timeSecToCoordinateExt(
+              chart,
+              this.source.getCandles(),
+              timeSec,
+              this.source.getBarStepSec(),
+            ),
+          barSpacing: chart.timeScale().options().barSpacing,
+          visibleTimeRange: chart.timeScale().getVisibleRange(),
+          priceToY: (price: number): number | null => {
+            const coord = series.priceToCoordinate(price);
+            return coord === null ? null : Number(coord);
+          },
+        };
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+          drawOrderbookHeatmap(
+            context,
+            mediaSize.width,
+            mediaSize.height,
+            this.source.getHeatmap(),
+            bridge,
+            this.source.getHeatmapSettings(),
+            data.tickSizeFloat,
+            this.source.getBarStepSec(),
+          );
+        });
+      },
+    };
+    this.backgroundPaneView = {
+      zOrder: (): PrimitivePaneViewZOrder => "bottom",
+      renderer: () => bgRenderer,
+    };
+
     const renderer: IPrimitivePaneRenderer = {
       draw: (target) => {
         const chart = this.chart;
@@ -1939,7 +1997,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   public paneViews(): readonly IPrimitivePaneView[] {
-    return [this.paneView];
+    return [this.backgroundPaneView, this.paneView];
   }
 
   public priceAxisPaneViews(): readonly IPrimitivePaneView[] {
@@ -2387,6 +2445,35 @@ export function ChartPanel({
   const [tradingSessionsSettingsOpen, setTradingSessionsSettingsOpen] = useState(false);
   const [tpoSettings, setTpoSettings] = useState(loadTpoSettings);
   const [tpoSettingsOpen, setTpoSettingsOpen] = useState(false);
+  const [heatmapSettingsOpen, setHeatmapSettingsOpen] = useState(false);
+  const [heatmapSettings, setHeatmapSettings] = useState<HeatmapSettings>(() => loadHeatmapSettings());
+  const heatmapSettingsRef = useRef<HeatmapSettings>(heatmapSettings);
+  heatmapSettingsRef.current = heatmapSettings;
+  const heatmapStoreRef = useRef<OrderbookHeatmapStore>(new OrderbookHeatmapStore());
+  const heatmapKeyRef = useRef<string>("");
+  const heatmapSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const key = `${dataSource}:${symbol}`;
+    if (heatmapKeyRef.current !== key) {
+      heatmapKeyRef.current = key;
+      heatmapStoreRef.current.clear();
+      if (dataSource !== "paper_sim") {
+        void readCachedHeatmap(dataSource, symbol).then((cols) => {
+          if (heatmapKeyRef.current === key && cols.length > 0) {
+            heatmapStoreRef.current.hydrate(cols);
+            requestOverlayRedrawRef.current?.();
+          }
+        });
+      }
+    }
+    return () => {
+      if (heatmapSaveTimerRef.current !== null) {
+        clearTimeout(heatmapSaveTimerRef.current);
+        heatmapSaveTimerRef.current = null;
+      }
+    };
+  }, [dataSource, symbol]);
   const [tpoDays, setTpoDays] = useState<number[]>([]);
   const [tpoMergesBySymbol, setTpoMergesBySymbol] = useState<Record<string, number[]>>({});
   const tpoMerges = useMemo(() => tpoMergesBySymbol[symbol] ?? loadTpoMerges(symbol), [symbol, tpoMergesBySymbol]);
@@ -2544,6 +2631,7 @@ export function ChartPanel({
     if (key === "vrvp") setVpSettingsOpen(true);
     if (key === "vwapKeyLevels") setVwapKeyLevelsSettingsOpen(true);
     if (key === "tradingSessions") setTradingSessionsSettingsOpen(true);
+    if (key === "heatmap") setHeatmapSettingsOpen(true);
   };
 
   if (historyActionsRef) {
@@ -3715,6 +3803,9 @@ export function ChartPanel({
         markers: replayMarkersRef.current,
         position: replayPositionRef.current,
       }),
+      getHeatmap: () => heatmapStoreRef.current,
+      getHeatmapSettings: () => heatmapSettingsRef.current,
+      getHiddenOrderflowLayers: () => hiddenOrderflowRef.current,
     });
     candleSeries.attachPrimitive(primitive);
 
@@ -5043,24 +5134,50 @@ export function ChartPanel({
             flushLiveCandleNow();
           }
         } else if (hdr.frameType === FrameType.LIVE_L2_BOOK_BATCH) {
+          const { levels } = decodeLiveL2BookBatch(buf);
+          const nowSec = Math.floor(Date.now() / 1000);
+          const hmLevels: HeatmapLevel[] = [];
+          let bestBid = 0;
+          let bestAsk = Infinity;
+          for (const lv of levels) {
+            const p = Number(lv.priceE9) / 1e9;
+            const sz = Number(lv.qtyE9) / 1e9;
+            if (!Number.isFinite(p) || p <= 0) continue;
+            const isBid = (lv.sideActionFlags & 0x01) === 0;
+            if (Number.isFinite(sz) && sz > 0) {
+              hmLevels.push({ price: p, size: sz, side: isBid ? "bid" : "ask" });
+            }
+            if (isBid) {
+              if (p > bestBid) bestBid = p;
+            } else if (p < bestAsk) {
+              bestAsk = p;
+            }
+          }
+
+          if (hmLevels.length > 0) {
+            const sampleStepSec = Math.max(1, Math.min(15, Math.floor(barSecStep / 12) || 2));
+            if (heatmapStoreRef.current.recordSnapshot(nowSec, hmLevels, sampleStepSec)) {
+              if (dataSource !== "paper_sim") {
+                if (heatmapSaveTimerRef.current !== null) clearTimeout(heatmapSaveTimerRef.current);
+                const saveSource = dataSource;
+                const saveSymbol = symbol;
+                heatmapSaveTimerRef.current = setTimeout(() => {
+                  heatmapSaveTimerRef.current = null;
+                  void writeCachedHeatmap(saveSource, saveSymbol, heatmapStoreRef.current.getColumns());
+                }, 2500);
+              }
+              if (visibilityRef.current.heatmap && !hiddenOrderflowRef.current.has("heatmap")) {
+                pendingPrimitiveDirty = true;
+                scheduleFlush();
+              }
+            }
+          }
+
           // If a live depth update arrives before any trade/ticker for the current bucket,
           // use the exact top-of-book mid price to keep the forming candle & last price live.
           if (dataSource !== "paper_sim") {
-            const { levels } = decodeLiveL2BookBatch(buf);
-            let bestBid = 0;
-            let bestAsk = Infinity;
-            for (const lv of levels) {
-              const p = Number(lv.priceE9) / 1e9;
-              if (!Number.isFinite(p) || p <= 0) continue;
-              if ((lv.sideActionFlags & 0x01) === 0) {
-                if (p > bestBid) bestBid = p;
-              } else if (p < bestAsk) {
-                bestAsk = p;
-              }
-            }
             if (bestBid > 0 && Number.isFinite(bestAsk) && bestAsk > 0) {
               const mid = (bestBid + bestAsk) / 2;
-              const nowSec = Math.floor(Date.now() / 1000);
               const bucketSec = alignTimeSecToTimeframe(nowSec, timeframe);
               if (lastLiveTickBucketSec !== bucketSec) {
                 const lastCandle = activeCandles[activeCandles.length - 1];
@@ -6678,6 +6795,16 @@ export function ChartPanel({
                       },
                     ]
                   : []),
+                ...(visibility.heatmap
+                  ? [
+                      {
+                        key: "heatmap" as const,
+                        label: "Order Book Heatmap",
+                        badge: "L2",
+                        color: "#fb923c",
+                      },
+                    ]
+                  : []),
                 ...(visibility.tpo
                   ? [
                       {
@@ -6927,6 +7054,22 @@ export function ChartPanel({
           days={tpoDays}
           merges={tpoMerges}
           onMergesChange={updateTpoMerges}
+        />
+
+        <HeatmapSettingsDialog
+          open={heatmapSettingsOpen}
+          onOpenChange={setHeatmapSettingsOpen}
+          value={heatmapSettings}
+          onChange={(next) => {
+            setHeatmapSettings(next);
+            saveHeatmapSettings(next);
+            heatmapSettingsRef.current = next;
+            requestOverlayRedrawRef.current?.();
+          }}
+          onClearHistory={() => {
+            heatmapStoreRef.current.clear();
+            requestOverlayRedrawRef.current?.();
+          }}
         />
 
         <VwapKeyLevelsSettingsDialog

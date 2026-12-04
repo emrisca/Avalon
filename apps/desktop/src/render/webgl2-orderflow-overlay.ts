@@ -11,6 +11,7 @@ export interface OverlayVisibility {
   footprint: boolean;
   vrvp: boolean;
   tpo: boolean;
+  heatmap?: boolean;
   marketStructure?: boolean;
   vwapKeyLevels?: boolean;
   tradingSessions?: boolean;
