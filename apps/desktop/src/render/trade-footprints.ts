@@ -11,13 +11,21 @@ import {
 const MAX_BARS = 256;
 const MAX_LEVELS_PER_BAR = 2048;
 
-interface FootprintBar {
+export interface FootprintBarData {
+  time: number;
   cells: Map<bigint, FootprintCell>;
   poc: FootprintCell;
+  buyVolE9: bigint;
+  sellVolE9: bigint;
+  deltaE9: bigint;
+  maxDeltaE9: bigint;
+  minDeltaE9: bigint;
+  highTick: bigint;
+  lowTick: bigint;
 }
 
 export class TradeFootprints {
-  private readonly bars = new Map<number, FootprintBar>();
+  private readonly bars = new Map<number, FootprintBarData>();
 
   constructor(private readonly tickSizeE9: bigint, private readonly timeframe: string) {}
 
@@ -34,14 +42,39 @@ export class TradeFootprints {
         if (bar && bar.cells.size >= MAX_LEVELS_PER_BAR) continue;
         cell = { priceTick, bidVolE9: 0n, askVolE9: 0n, tradeCount: 0, imbalanceFlags: 0 };
         if (!bar) {
-          bar = { cells: new Map(), poc: cell };
+          bar = {
+            time,
+            cells: new Map(),
+            poc: cell,
+            buyVolE9: 0n,
+            sellVolE9: 0n,
+            deltaE9: 0n,
+            maxDeltaE9: 0n,
+            minDeltaE9: 0n,
+            highTick: priceTick,
+            lowTick: priceTick,
+          };
           this.bars.set(time, bar);
         }
         bar.cells.set(priceTick, cell);
       }
       if (!bar) continue;
-      if (side === 1) cell.askVolE9 += trade.qtyE9;
-      else cell.bidVolE9 += trade.qtyE9;
+
+      if (priceTick > bar.highTick) bar.highTick = priceTick;
+      if (priceTick < bar.lowTick) bar.lowTick = priceTick;
+
+      if (side === 1) {
+        cell.askVolE9 += trade.qtyE9;
+        bar.buyVolE9 += trade.qtyE9;
+        bar.deltaE9 += trade.qtyE9;
+      } else {
+        cell.bidVolE9 += trade.qtyE9;
+        bar.sellVolE9 += trade.qtyE9;
+        bar.deltaE9 -= trade.qtyE9;
+      }
+      if (bar.deltaE9 > bar.maxDeltaE9) bar.maxDeltaE9 = bar.deltaE9;
+      if (bar.deltaE9 < bar.minDeltaE9) bar.minDeltaE9 = bar.deltaE9;
+
       cell.tradeCount++;
       cell.imbalanceFlags &= BIT_POC;
       if (cell.askVolE9 > 0n && cell.askVolE9 >= cell.bidVolE9 * 3n) cell.imbalanceFlags |= BIT_BUY_IMBAL;
@@ -61,5 +94,11 @@ export class TradeFootprints {
     for (const [time, bar] of this.bars) {
       if (time >= from && time <= to) yield [time, bar.cells.values()];
     }
+  }
+
+  /** Return all stored footprint bars sorted ascending by timestamp. */
+  getBarsSorted(): FootprintBarData[] {
+    if (this.bars.size === 0) return [];
+    return [...this.bars.values()].sort((a, b) => a.time - b.time);
   }
 }

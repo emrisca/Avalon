@@ -195,6 +195,13 @@ import { loadTpoMerges, loadTpoSettings, saveTpoPreference, type TpoSettings } f
 import { TpoSettingsDialog } from "../components/tpo-settings-dialog";
 import { HeatmapSettingsDialog } from "../components/heatmap-settings-dialog";
 import { TradeBubblesSettingsDialog } from "../components/trade-bubbles-settings-dialog";
+import { FootprintSettingsDialog } from "../components/footprint-settings-dialog";
+import {
+  drawFootprintProOverlay,
+  loadFootprintProSettings,
+  saveFootprintProSettings,
+  type FootprintProSettings,
+} from "../render/footprint-pro";
 import {
   drawOrderbookHeatmap,
   loadHeatmapSettings,
@@ -741,7 +748,7 @@ export function ActiveIndicatorsLegend({
 
           {activeOrderflowRows.map((layer) => {
             const hidden = hiddenOrderflowLayers.has(layer.key);
-            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles"));
+            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles" || layer.key === "footprint"));
             return (
               <div
                 key={layer.key}
@@ -1228,6 +1235,7 @@ interface PrimitiveDrawContext {
   getHeatmapSettings: () => HeatmapSettings;
   getTradeBubbles: () => TradeBubblesStore;
   getTradeBubblesSettings: () => TradeBubblesSettings;
+  getFootprintProSettings: () => FootprintProSettings;
   getHiddenOrderflowLayers: () => ReadonlySet<keyof OverlayVisibility>;
 }
 
@@ -1606,6 +1614,20 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
               const profiles = this.source.getTpo().visible(range.from, range.to, merges, settings.valueArea, settings.blockMinutes);
               drawSessionTpo(context, profiles, bridge, data.tickSizeFloat, w, h, settings);
             }
+          }
+          if (
+            data.visibility.footprint &&
+            !this.source.getHiddenOrderflowLayers().has("footprint")
+          ) {
+            drawFootprintProOverlay(
+              context,
+              w,
+              h,
+              data.footprints,
+              data.tickSizeFloat,
+              bridge,
+              this.source.getFootprintProSettings(),
+            );
           }
           if (
             data.visibility.tradeBubbles &&
@@ -2488,6 +2510,12 @@ export function ChartPanel({
   const heatmapKeyRef = useRef<string>("");
   const heatmapSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tradeBubblesSettingsOpen, setTradeBubblesSettingsOpen] = useState(false);
+  const [footprintSettingsOpen, setFootprintSettingsOpen] = useState(false);
+  const [footprintProSettings, setFootprintProSettings] = useState<FootprintProSettings>(() =>
+    loadFootprintProSettings(),
+  );
+  const footprintProSettingsRef = useRef<FootprintProSettings>(footprintProSettings);
+  footprintProSettingsRef.current = footprintProSettings;
   const [tradeBubblesSettings, setTradeBubblesSettings] = useState<TradeBubblesSettings>(() =>
     loadTradeBubblesSettings(),
   );
@@ -2693,6 +2721,7 @@ export function ChartPanel({
     if (key === "tradingSessions") setTradingSessionsSettingsOpen(true);
     if (key === "heatmap") setHeatmapSettingsOpen(true);
     if (key === "tradeBubbles") setTradeBubblesSettingsOpen(true);
+    if (key === "footprint") setFootprintSettingsOpen(true);
   };
 
   if (historyActionsRef) {
@@ -3869,6 +3898,7 @@ export function ChartPanel({
       getHeatmapSettings: () => heatmapSettingsRef.current,
       getTradeBubbles: () => tradeBubblesStoreRef.current,
       getTradeBubblesSettings: () => tradeBubblesSettingsRef.current,
+      getFootprintProSettings: () => footprintProSettingsRef.current,
       getHiddenOrderflowLayers: () => hiddenOrderflowRef.current,
     });
     candleSeries.attachPrimitive(primitive);
@@ -7202,6 +7232,18 @@ export function ChartPanel({
             if (dataSource !== "paper_sim") {
               void clearCachedTradeBubbles(dataSource, symbol);
             }
+            requestOverlayRedrawRef.current?.();
+          }}
+        />
+
+        <FootprintSettingsDialog
+          open={footprintSettingsOpen}
+          onOpenChange={setFootprintSettingsOpen}
+          value={footprintProSettings}
+          onChange={(next) => {
+            setFootprintProSettings(next);
+            saveFootprintProSettings(next);
+            footprintProSettingsRef.current = next;
             requestOverlayRedrawRef.current?.();
           }}
         />
