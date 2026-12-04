@@ -1,5 +1,5 @@
 import type { CandlestickData, HistogramData, UTCTimestamp } from "lightweight-charts";
-import { parseColorWithOpacity } from "@allegedly/ui-chrome";
+import { parseColorWithOpacity } from "@avalon/ui-chrome";
 
 export interface KagiPoint {
   time: UTCTimestamp;

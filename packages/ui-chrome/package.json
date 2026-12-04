@@ -1,5 +1,5 @@
 {
-  "name": "@allegedly/ui-chrome",
+  "name": "@avalon/ui-chrome",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@allegedly/ipc-client": "workspace:*",
+    "@avalon/ipc-client": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.17",
     "@ui-sdk/react": "0.1.0-beta.17",
     "dockview": "8.9.1"

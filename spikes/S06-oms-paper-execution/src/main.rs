@@ -1,14 +1,14 @@
-use allegedly_s06_oms::adapter::alpaca_paper::{AlpacaAdapterConfig, AlpacaPaperAdapter};
-use allegedly_s06_oms::adapter::local_paper::{
+use avalon_s06_oms::adapter::alpaca_paper::{AlpacaAdapterConfig, AlpacaPaperAdapter};
+use avalon_s06_oms::adapter::local_paper::{
     LocalPaperAdapter, LocalPaperConfig, PartialFillPolicy,
 };
-use allegedly_s06_oms::adapter::{BrokerEvent, ExecutionAdapter};
-use allegedly_s06_oms::journal::{JournalEvent, SqliteWalJournal};
-use allegedly_s06_oms::mock_alpaca::{InjectedFault, MockAlpacaHandle};
-use allegedly_s06_oms::oms::{OmsEngine, OmsError};
-use allegedly_s06_oms::risk::{ApiCredentials, RiskConfig};
-use allegedly_s06_oms::state::OrderState;
-use allegedly_s06_oms::types::{
+use avalon_s06_oms::adapter::{BrokerEvent, ExecutionAdapter};
+use avalon_s06_oms::journal::{JournalEvent, SqliteWalJournal};
+use avalon_s06_oms::mock_alpaca::{InjectedFault, MockAlpacaHandle};
+use avalon_s06_oms::oms::{OmsEngine, OmsError};
+use avalon_s06_oms::risk::{ApiCredentials, RiskConfig};
+use avalon_s06_oms::state::OrderState;
+use avalon_s06_oms::types::{
     now_unix_ns, BboQuote, Bps, ClientOrderId, ExecutionEnv, InstrumentSpec, MoneyMicros,
     OrderClass, OrderIntent, OrderType, PriceTicks, ProtectiveLegMode, Qty, Side, TimeInForce,
 };
@@ -18,11 +18,11 @@ use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-const BENCH_DIR: &str = "/tmp/allegedly-s06-bench";
+const BENCH_DIR: &str = "/tmp/avalon-s06-bench";
 
 fn bench_db(name: &str) -> PathBuf {
     let dir = PathBuf::from(BENCH_DIR);
-    std::fs::create_dir_all(&dir).expect("create /tmp/allegedly-s06-bench");
+    std::fs::create_dir_all(&dir).expect("create /tmp/avalon-s06-bench");
     dir.join(format!("{name}-{}.sqlite", Uuid::now_v7()))
 }
 
@@ -155,7 +155,7 @@ fn bench_risk_config() -> RiskConfig {
 #[tokio::main]
 async fn main() {
     println!("=========================================================================");
-    println!(" Allegedly Phase 2 Spike S06 — OMS & Paper Execution Benchmark Suite");
+    println!(" Avalon Phase 2 Spike S06 — OMS & Paper Execution Benchmark Suite");
     println!(" Safety Mode: PAPER / LOCAL WIRE-MOCK ONLY (ZERO live orders/credentials)");
     println!(" WAL Directory: {BENCH_DIR}");
     println!("=========================================================================\n");

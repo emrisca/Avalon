@@ -24,7 +24,7 @@ code_refs:
 2. **9-Panel Trading Workspace Layout Serialization (`PASS`):** Initial mount of 9 docked panels (`4` charts + `DOM Ladder` + `Time & Sales` + `Watchlist` + `Blotter` + `Inspector` across `8` groups) completed in **`68.4 ms`**. Across 10 consecutive `toJSON()` / `fromJSON()` round-trips (`2,376` bytes compact JSON), serialization took **`0.10 ms` p50 / `0.20 ms` p95**, full restore took **`2.40 ms` p50 / `5.30 ms` p95**, and panel/group fidelity passed **`10/10`** (`9 → 9` panels).
 3. **Multi-Window Pop-Out & Sub-Millisecond Cross-Window Sync (`PASS` with Tauri Caveat):**
    - Native Dockview `addPopoutGroup()` opened a real pop-out window (`http://127.0.0.1:4173/popout.html`, `popoutGroupCount: 1`, captured by Playwright with `0` errors).
-   - Cross-window symbol/crosshair link synchronization across `200` round-trips achieved **`0.30 ms` p50 / `0.60 ms` p95 RTT (`~0.30 ms` one-way)** over `BroadcastChannel` and **`0.20 ms` p50 / `0.60 ms` p95 RTT (`~0.30 ms` one-way)** over a local WebSocket state hub (simulating Allegedly's Rust workspace relay).
+   - Cross-window symbol/crosshair link synchronization across `200` round-trips achieved **`0.30 ms` p50 / `0.60 ms` p95 RTT (`~0.30 ms` one-way)** over `BroadcastChannel` and **`0.20 ms` p50 / `0.60 ms` p95 RTT (`~0.30 ms` one-way)** over a local WebSocket state hub (simulating Avalon's Rust workspace relay).
 4. **20-Cycle Heavy Panel Open/Close Leak Audit (`PASS`):** Repeatedly mounting and closing heavy canvas panels (`2 MB` typed-array scratch buffer + `ResizeObserver` + `rAF` loop + `BroadcastChannel`) 20 times with forced V8 GC resulted in **`+0.109 MB` JS heap delta (`5.104 → 5.213 MB`)**, **`0` leaked DOM nodes (`423 → 423`)**, **`0` leaked JS event listeners (`1,890 → 1,890`)**, and **`0` leaked active panels or channels** (`mountedCount: 121`, `unmountedCount: 112`, `9` baseline panels remaining).
 5. **Caveat (`UNVERIFIED`):** Browser `window.open()` pop-out inheritance of Tauri v2 IPC capabilities across macOS `WKWebView`, Windows `WebView2`, and Linux `WebKitGTK` was NOT tested inside native multi-window Tauri shells here (**`UNVERIFIED (macOS Chromium host only)`**).
 
@@ -44,7 +44,7 @@ code_refs:
 ## Reproducible Run Commands
 
 ```bash
-cd /Users/abelmora/Documents/Obsidian/Allegedly/spikes/S03-dockview-multiwindow
+cd /Users/abelmora/Documents/Obsidian/Avalon/spikes/S03-dockview-multiwindow
 pnpm install
 pnpm build
 pnpm bench
@@ -116,7 +116,7 @@ Full headless Brave process tree RSS at completion: `553.28 MB` (`6` Chromium pr
 
 ## Phase 3 ADR Recommendations
 
-1. **Adopt `dockview-react` (`8.9.1`, `MIT`) + `dockview` (`MIT`) as Allegedly's Docking Manager:** Keep an automated CI gate (matching `auditDockviewLicense()` in `bench.mjs`) that fails the build if `dockview-enterprise` ever appears in `package.json`, `pnpm-lock.yaml`, or `node_modules/.pnpm`.
+1. **Adopt `dockview-react` (`8.9.1`, `MIT`) + `dockview` (`MIT`) as Avalon's Docking Manager:** Keep an automated CI gate (matching `auditDockviewLicense()` in `bench.mjs`) that fails the build if `dockview-enterprise` ever appears in `package.json`, `pnpm-lock.yaml`, or `node_modules/.pnpm`.
 2. **Use Native Tauri `WebviewWindow` + Rust Workspace State Hub for Multi-Monitor Pop-Outs (`R02` Fallback 2 Pattern):** While Dockview's `addPopoutGroup()` works in Chromium, Tauri v2's capability security model isolates `window.open()` pop-ups inconsistently across `WKWebView`, `WebView2`, and `WebKitGTK`. In Phase 3, intercept Dockview pop-out actions to spawn native Tauri `WebviewWindow` instances hosting a docked sub-layout, synchronized via the Rust backend state hub (`~0.30 ms` one-way latency verified above) so every detached monitor window gets full native binary IPC permissions and identical cross-OS behavior.
 3. **Adopt `ui-sdk` (`@ui-sdk/react` & `@ui-sdk/core`, `Apache-2.0`) + Tailwind CSS v4 for Dock Chrome & Modals:** Per repo root `AGENTS.md`, build all panel headers, tab context menus, layout switcher modals, command palette (`Cmd/Ctrl+K`), link-group selectors, and workspace settings drawers on React 19 + `ui-sdk` + Tailwind v4 (reading `node_modules/@ui-sdk/react/docs/llms.txt`, `core.md`, and `rendering.md` before implementation). Keep Dockview's layout state cleanly persisted as diffable JSON/TOML files on disk (`[[Constraints]]` #6).
 4. **Enforce Deterministic Panel Cleanup Contract:** Every chart, WebGL2 overlay, and DOM Ladder panel mounted inside `DockviewReact` MUST dispose WebGL contexts, `ResizeObserver`s, `rAF` loops, and Rust stream subscriptions in its unmount effect (verified zero-leak pattern above).

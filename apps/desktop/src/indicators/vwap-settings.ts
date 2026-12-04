@@ -1,4 +1,4 @@
-import { alignTimeSecToTimeframe, timeframeBucketCloseSec, timeframeToSeconds } from "@allegedly/ipc-client";
+import { alignTimeSecToTimeframe, timeframeBucketCloseSec, timeframeToSeconds } from "@avalon/ipc-client";
 import type { CandlestickData, HistogramData, UTCTimestamp } from "lightweight-charts";
 import type { IndicatorLineStyle, IndicatorPriceSource } from "../components/indicator-settings-dialog";
 

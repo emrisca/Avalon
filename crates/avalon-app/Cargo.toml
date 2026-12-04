@@ -1,0 +1,22 @@
+[package]
+name = "avalon-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Avalon local-first desktop runtime wiring (SV-01 zero-network boot, updates.checkOnStartup=false, Paper/Sim default)."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+avalon-ingest.workspace = true
+avalon-ipc.workspace = true
+avalon-oms.workspace = true
+avalon-orderflow.workspace = true
+avalon-replay.workspace = true
+avalon-storage.workspace = true
+avalon-studies.workspace = true
+serde.workspace = true
+uuid.workspace = true

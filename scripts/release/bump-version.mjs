@@ -42,4 +42,4 @@ const desktopPkg = JSON.parse(fs.readFileSync(desktopPkgPath, "utf8"));
 desktopPkg.version = version;
 fs.writeFileSync(desktopPkgPath, JSON.stringify(desktopPkg, null, 2) + "\n", "utf8");
 
-console.log(`Synced Allegedly desktop release version to ${version} across tauri.conf.json, Cargo.toml, and apps/desktop/package.json.`);
+console.log(`Synced Avalon desktop release version to ${version} across tauri.conf.json, Cargo.toml, and apps/desktop/package.json.`);

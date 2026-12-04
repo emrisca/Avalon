@@ -1,5 +1,5 @@
 ---
-title: Allegedly — Research & Plan of Record (Home)
+title: Avalon — Research & Plan of Record (Home)
 type: index
 status: active
 phase: Post-Stage-D UI, Charting & Live Feed Integration (Main)
@@ -7,11 +7,11 @@ owner: orchestrator
 updated: 2026-12-03
 ---
 
-# Allegedly — Research & Plan of Record
+# Avalon — Research & Plan of Record
 
-"Allegedly a trading terminal."
+"Avalon — a local-first trading terminal."
 
-Allegedly is a fast, local-first, Apache-2.0 desktop trading terminal for macOS and Windows (`v0.1`-`v1.0`), with Linux deferred after `v1.0`. It pairs uncluttered charting and scripting with order-flow profiles, a DOM execution ladder, and deterministic replay.
+Avalon is a fast, local-first, Apache-2.0 desktop trading terminal for macOS and Windows (`v0.1`-`v1.0`), with Linux deferred after `v1.0`. It pairs uncluttered charting and scripting with order-flow profiles, a DOM execution ladder, and deterministic replay.
 
 ---
 
@@ -58,7 +58,7 @@ See [[README]] for app screenshots and the itemized progress summary, and see [[
 - [[S08-Storage-100M-Replay]] (`102.55M ticks/s` streaming replay at `34.44 MiB` RSS, `5.22 ms` cold 1h seek, `0.0271 ms` p99 Dyadic VRVP)
 
 ## 04 — Architecture & ADRs (Phase 3 — Red-Team `PASS`)
-- [[C4-Architecture]] — System Context, Container, Component, Thread/SPSC Topology, and `allegedly-*` Crate Map
+- [[C4-Architecture]] — System Context, Container, Component, Thread/SPSC Topology, and `avalon-*` Crate Map
 - [[Data-Model]] — Fixed-point `PriceE9`/`QtyE9`/`TimestampNs`, 5-tier `ProvenanceTier`, `BookState`, `32 B` `FootprintCell`, `u128` `TpoRow`, 12-state `OrderState`
 - [[IPC-Contract]] — Aligned Binary Wire Framing (`40 B` trades, `32 B` footprints, `16 B` status), `state_rev: u64`, Risk-Reduction Bypass Rule
 - [[Plugin-ABI]] — Flat SoA `ByteView` ABI, Luau and Wasmtime determinism, `<= 64 MiB` global study memory pool
@@ -71,14 +71,14 @@ See [[README]] for app screenshots and the itemized progress summary, and see [[
 - **ADRs:**
   - [[0001-license-brand-and-platform-scope|ADR-0001]] | [[0002-desktop-shell-and-binary-ipc|ADR-0002]] | [[0003-chart-base-and-viewport-windowing|ADR-0003]] | [[0004-orderflow-gpu-and-hotpath-renderer|ADR-0004]] | [[0005-study-runtime-and-scripting-language|ADR-0005]]
   - [[0006-tiered-storage-and-replay|ADR-0006]] | [[0007-backtest-engine-adopt-vs-build|ADR-0007]] | [[0008-market-data-provider-abstraction-and-provenance|ADR-0008]] | [[0009-oms-broker-and-prop-firm-strategy|ADR-0009]] | [[0010-ui-kit-docking-and-settings-as-code|ADR-0010]]
-  - [[0011-pine-runner-sidecar-and-local-mcp|ADR-0011]] — Process-isolated Pine Runner sidecar (`AGPL-3.0-only` boundary), `StudyVisualArtifact`, local `allegedly-mcp`, FRED/SEC EDGAR & continuous futures
+  - [[0011-pine-runner-sidecar-and-local-mcp|ADR-0011]] — Process-isolated Pine Runner sidecar (`AGPL-3.0-only` boundary), `StudyVisualArtifact`, local `avalon-mcp`, FRED/SEC EDGAR & continuous futures
 
 ## 05 — Roadmap (Phase 4 — Red-Team `PASS`)
 - [[Milestones]] — Canonical `v0.1`, `v0.2`, `v0.5`, `v1.0`, `Post-v1.0` releases (macOS and Windows first, Linux deferred)
 - [[Epics-and-Stories]] — 10 Epics (`E01`-`E10`), 42 vertical-slice stories (`ST-01`-`ST-42`), 20-row `SV-01`-`SV-20` matrix
 - [[Sprint-Plan-v0.1]] — 4 two-week sprints, Mermaid DAG and critical path, `UV-01`-`UV-10` schedule, kickoff tasks `T01`-`T10a`/`T10b`
 - [[v0.1-Definition-of-Done]] — Tier A (`v0.1-dev`) and Tier B (`v0.1.0` unsigned Alpha) binary release gates
-- [[QuantPad-Adoption-Plan]] — 7-work-package (`WP-1`–`WP-7`) implementation plan for SuperDOM grouping, unified `StudyVisualArtifact`, Pine sidecar, replay post-mortems, `allegedly-mcp`, FRED/EDGAR/continuous futures, and Parquet resampling
+- [[QuantPad-Adoption-Plan]] — 7-work-package (`WP-1`–`WP-7`) implementation plan for SuperDOM grouping, unified `StudyVisualArtifact`, Pine sidecar, replay post-mortems, `avalon-mcp`, FRED/EDGAR/continuous futures, and Parquet resampling
 
 ## 06 — Risk, Licensing & Compliance
 - [[Risk-Register]] — Active risks (`RK-01` deferred post-v1.0, `RK-02`-`RK-10` tracked)

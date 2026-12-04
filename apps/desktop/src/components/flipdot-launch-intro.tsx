@@ -125,20 +125,20 @@ export function FlipdotLaunchIntro({
       data-testid="launch-intro"
       data-exiting={exiting ? "true" : "false"}
       onClick={() => skipRef.current?.()}
-      className="allegedly-launch-stage"
+      className="avalon-launch-stage"
     >
       <svg
-        className="allegedly-launch-logo"
+        className="avalon-launch-logo"
         viewBox="150 160 724 650"
         role="img"
-        aria-label="Allegedly A"
+        aria-label="Avalon A"
       >
         <path
           fill="#fff"
           d="M512 214 L817 751 L704 751 L512 360 L354 637 L548 545 L586 616 L302 751 L205 751 Z"
         />
       </svg>
-      <div className="allegedly-launch-loading" role="status" aria-label="Loading" />
+      <div className="avalon-launch-loading" role="status" aria-label="Loading" />
     </div>
   );
 }

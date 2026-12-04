@@ -39,7 +39,7 @@ export const DEFAULT_FOOTPRINT_PRO_SETTINGS: FootprintProSettings = {
   showCellNumbers: true,
 };
 
-export const FOOTPRINT_PRO_SETTINGS_STORAGE_KEY = "allegedly.footprintProSettings.v1";
+export const FOOTPRINT_PRO_SETTINGS_STORAGE_KEY = "avalon.footprintProSettings.v1";
 
 export function loadFootprintProSettings(): FootprintProSettings {
   try {

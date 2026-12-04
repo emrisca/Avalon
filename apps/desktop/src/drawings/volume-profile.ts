@@ -159,8 +159,8 @@ export const DEFAULT_ANCHORED_VP_CONFIG: VolumeProfileConfig = {
   showHvnLvn: false,
 };
 
-export const FRVP_DEFAULTS_STORAGE_KEY = "allegedly.frvp_defaults.v1";
-export const AVP_DEFAULTS_STORAGE_KEY = "allegedly.avp_defaults.v1";
+export const FRVP_DEFAULTS_STORAGE_KEY = "avalon.frvp_defaults.v1";
+export const AVP_DEFAULTS_STORAGE_KEY = "avalon.avp_defaults.v1";
 
 export function cloneVpConfig(cfg?: Partial<VolumeProfileConfig>): VolumeProfileConfig {
   return {

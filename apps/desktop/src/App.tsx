@@ -30,7 +30,7 @@ import {
   type TransportAdapter,
   type WorkspacePatchResult,
   type WorkspaceState,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 import {
   ChromeToolbar,
   cloneChartSettings,
@@ -63,7 +63,7 @@ import {
   type MarketProviderConfigMap,
   type MarketProviderId,
   type WorkspaceLayoutMode,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 import {
   DEFAULT_TIMEFRAME_VISIBILITY,
   IndicatorSettingsDialog,
@@ -205,10 +205,10 @@ const STUDY_COLORS: Record<string, string> = {
   luau: "#fb7185",
 };
 
-const CHART_SETTINGS_STORAGE_KEY = "allegedly.chartSettings.v1";
-const CHART_TEMPLATES_STORAGE_KEY = "allegedly.chartTemplates.v1";
-const RIGHT_DRAWER_WIDTH_STORAGE_KEY = "allegedly.rightDrawerWidth.v1";
-const WATCHLIST_WIDTH_STORAGE_KEY = "allegedly.watchlistWidth.v1";
+const CHART_SETTINGS_STORAGE_KEY = "avalon.chartSettings.v1";
+const CHART_TEMPLATES_STORAGE_KEY = "avalon.chartTemplates.v1";
+const RIGHT_DRAWER_WIDTH_STORAGE_KEY = "avalon.rightDrawerWidth.v1";
+const WATCHLIST_WIDTH_STORAGE_KEY = "avalon.watchlistWidth.v1";
 const DEFAULT_WATCHLIST_WIDTH = 248;
 const MIN_WATCHLIST_WIDTH = 248;
 const DEFAULT_RIGHT_DRAWER_WIDTH = 312;
@@ -246,10 +246,10 @@ function loadStoredChartSettings(): ChartSettings {
   if (typeof window === "undefined") return cloneChartSettings(DEFAULT_CHART_SETTINGS);
   try {
     const raw = window.localStorage.getItem(CHART_SETTINGS_STORAGE_KEY);
-    const bidAskReviewed = window.localStorage.getItem("allegedly.bidAskOptIn.v1") === "1";
-    window.localStorage.setItem("allegedly.bidAskOptIn.v1", "1");
-    const classicDefaultApplied = window.localStorage.getItem("allegedly.chartDefaultsClassic.v1") === "1";
-    window.localStorage.setItem("allegedly.chartDefaultsClassic.v1", "1");
+    const bidAskReviewed = window.localStorage.getItem("avalon.bidAskOptIn.v1") === "1";
+    window.localStorage.setItem("avalon.bidAskOptIn.v1", "1");
+    const classicDefaultApplied = window.localStorage.getItem("avalon.chartDefaultsClassic.v1") === "1";
+    window.localStorage.setItem("avalon.chartDefaultsClassic.v1", "1");
     if (!raw) return cloneChartSettings(DEFAULT_CHART_SETTINGS);
     const parsed = JSON.parse(raw) as Partial<ChartSettings>;
     const mergedSymbol = { ...DEFAULT_CHART_SETTINGS.symbol, ...(parsed.symbol ?? {}) };
@@ -296,8 +296,8 @@ function loadStoredChartTemplates(): ChartSettingsTemplate[] {
         settings: cloneChartSettings(t.settings),
       }));
     }
-    const classicTplApplied = window.localStorage.getItem("allegedly.chartTemplatesClassic.v1") === "1";
-    window.localStorage.setItem("allegedly.chartTemplatesClassic.v1", "1");
+    const classicTplApplied = window.localStorage.getItem("avalon.chartTemplatesClassic.v1") === "1";
+    window.localStorage.setItem("avalon.chartTemplatesClassic.v1", "1");
     return parsed.map((t) => {
       const symbol = { ...DEFAULT_CHART_SETTINGS.symbol, ...(t.settings?.symbol ?? {}) };
       if (
@@ -360,7 +360,7 @@ export interface AppProps {
 }
 
 
-const WATCHLIST_STORAGE_KEY = "allegedly.watchlist.v1";
+const WATCHLIST_STORAGE_KEY = "avalon.watchlist.v1";
 
 function loadStoredWatchlist(): WatchlistItemEntry[] {
   const defaults: WatchlistItemEntry[] = WATCHLIST_SYMBOLS.map((m) => ({
@@ -389,7 +389,7 @@ function loadStoredWatchlist(): WatchlistItemEntry[] {
   }
 }
 
-const STUDY_SETTINGS_KEY = "allegedly.indicator.latest-settings.v1";
+const STUDY_SETTINGS_KEY = "avalon.indicator.latest-settings.v1";
 
 function loadLatestStudySettings(key: string): IndicatorConfig | null {
   try {
@@ -486,7 +486,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [drawingGroups, setDrawingGroups] = useState<DrawingGroupNode[]>(() => {
     if (typeof window === "undefined" || !window.localStorage) return [];
     try {
-      const raw = window.localStorage.getItem("allegedly.drawing_groups.v1");
+      const raw = window.localStorage.getItem("avalon.drawing_groups.v1");
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? (parsed as DrawingGroupNode[]) : [];
@@ -497,7 +497,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [objectTreeIndicatorOrder, setObjectTreeIndicatorOrder] = useState<string[]>(() => {
     if (typeof window === "undefined" || !window.localStorage) return [];
     try {
-      const raw = window.localStorage.getItem("allegedly.object_tree_indicator_order.v1");
+      const raw = window.localStorage.getItem("avalon.object_tree_indicator_order.v1");
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? (parsed as string[]) : [];
@@ -527,7 +527,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [liveOrderBrackets, setLiveOrderBrackets] = useState<OrderBracketMap>(() => {
     if (typeof window === "undefined" || !window.localStorage) return {};
     try {
-      const raw = window.localStorage.getItem("allegedly.live_order_brackets.v1");
+      const raw = window.localStorage.getItem("avalon.live_order_brackets.v1");
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === "object" ? (parsed as OrderBracketMap) : {};
@@ -566,7 +566,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     setLayoutMode("focus");
     setChartLayout(next);
     setActivePane(1);
-    try { localStorage.setItem("allegedly.chartLayout.v1", next); } catch { /* Storage is optional. */ }
+    try { localStorage.setItem("avalon.chartLayout.v1", next); } catch { /* Storage is optional. */ }
   }, []);
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("focus");
   const [rightTab, setRightTab] = useState<RightDrawerTab>("watchlist");
@@ -748,7 +748,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [activeTool, setActiveTool] = useState<DrawingToolKind>("cursor");
   const [cursorStyle, setCursorStyle] = useState<CursorStyle>(() => {
     try {
-      const saved = localStorage.getItem("allegedly.cursorStyle.v1");
+      const saved = localStorage.getItem("avalon.cursorStyle.v1");
       if (saved === "cross" || saved === "dot" || saved === "arrow" || saved === "eraser") return saved;
     } catch {
       // ignore
@@ -758,7 +758,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const handleSelectCursorStyle = useCallback((next: CursorStyle) => {
     setCursorStyle(next);
     try {
-      localStorage.setItem("allegedly.cursorStyle.v1", next);
+      localStorage.setItem("avalon.cursorStyle.v1", next);
     } catch {
       // ignore
     }
@@ -1055,7 +1055,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
   useEffect(() => {
     try {
-      window.localStorage.setItem("allegedly.drawing_groups.v1", JSON.stringify(drawingGroups));
+      window.localStorage.setItem("avalon.drawing_groups.v1", JSON.stringify(drawingGroups));
     } catch {
       // ignore storage quota errors
     }
@@ -1064,7 +1064,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   useEffect(() => {
     try {
       window.localStorage.setItem(
-        "allegedly.object_tree_indicator_order.v1",
+        "avalon.object_tree_indicator_order.v1",
         JSON.stringify(objectTreeIndicatorOrder),
       );
     } catch {
@@ -1075,7 +1075,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   useEffect(() => {
     try {
       window.localStorage.setItem(
-        "allegedly.live_order_brackets.v1",
+        "avalon.live_order_brackets.v1",
         JSON.stringify(liveOrderBrackets),
       );
     } catch {
@@ -1306,7 +1306,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           }
           if (matchedAlert.notifications.app) {
             fireDesktopAlertNotification(
-              `Allegedly Alert: ${logItem.symbol}`,
+              `Avalon Alert: ${logItem.symbol}`,
               logItem.message,
             );
           }
@@ -3134,7 +3134,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                         target_price: curPrice.toFixed(symbolMeta.decimals),
                         trigger_price: curPrice.toFixed(symbolMeta.decimals),
                         timestamp_iso: new Date().toISOString(),
-                        custom_message: "Test alert email from Allegedly settings.",
+                        custom_message: "Test alert email from Avalon settings.",
                         is_test: true,
                       });
                     }}
@@ -3151,7 +3151,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                         target_price: formatted,
                         trigger_price: formatted,
                         timestamp_iso: new Date().toISOString(),
-                        custom_message: "Test phone push notification from Allegedly.",
+                        custom_message: "Test phone push notification from Avalon.",
                         is_test: true,
                       });
                     }}

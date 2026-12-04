@@ -1,6 +1,6 @@
 {
   "timestamp": "2026-11-25T05:24:39.957Z",
-  "cargoTargetDir": "/Users/abelmora/.cache/allegedly-target",
+  "cargoTargetDir": "/Users/abelmora/.cache/avalon-target",
   "platformNote": "Measured on macOS Apple M2 host only. Linux WebKitGTK and Windows WebView2 remain UNVERIFIED.",
   "loopbackWs": {
     "engine": "Headless Brave (Chromium) + Rust tokio-tungstenite loopback WS",
@@ -469,7 +469,7 @@
       "processCount": 2,
       "processes": [
         {
-          "comm": "/Users/abelmora/.cache/allegedly-target/release/s02-tauri-ipc",
+          "comm": "/Users/abelmora/.cache/avalon-target/release/s02-tauri-ipc",
           "pid": 37273,
           "rssMB": 110.19
         },

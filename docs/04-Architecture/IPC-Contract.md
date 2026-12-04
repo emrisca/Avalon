@@ -1,5 +1,5 @@
 ---
-title: "Allegedly IPC Contract v1 (Binary Data Plane, Control Plane & Viewport Windowing)"
+title: "Avalon IPC Contract v1 (Binary Data Plane, Control Plane & Viewport Windowing)"
 type: architecture
 status: verified
 phase: Phase 3
@@ -14,9 +14,9 @@ code_refs:
   - spikes/S05-live-ingest-tickvault/src/orderbook.rs
 ---
 
-# Allegedly — IPC Contract `v1`
+# Avalon — IPC Contract `v1`
 
-> **Purpose:** Define the versioned, shell-agnostic communication contract between Allegedly's Rust Core (`allegedly-ipc`) and WebView UI (`@allegedly/ipc-client`). This contract locks in zero-float fixed-point `i64` binary framing (`S02`), `16 ms` (`60 Hz`) frame-aligned batching (`S02`), Rust-backed `<= 5,000`-bar chart viewport windowing with `6,000`-bar idle-trim hysteresis (`S01`), bounded backpressure with immediate `BookState::Stale` signaling and a mandatory Risk-Reduction Bypass Rule (`S05`, `S06`), and revisioned multi-window pop-out state synchronization (`S03`).
+> **Purpose:** Define the versioned, shell-agnostic communication contract between Avalon's Rust Core (`avalon-ipc`) and WebView UI (`@avalon/ipc-client`). This contract locks in zero-float fixed-point `i64` binary framing (`S02`), `16 ms` (`60 Hz`) frame-aligned batching (`S02`), Rust-backed `<= 5,000`-bar chart viewport windowing with `6,000`-bar idle-trim hysteresis (`S01`), bounded backpressure with immediate `BookState::Stale` signaling and a mandatory Risk-Reduction Bypass Rule (`S05`, `S06`), and revisioned multi-window pop-out state synchronization (`S03`).
 
 ---
 
@@ -25,15 +25,15 @@ code_refs:
 1. **Zero IEEE-754 Money Fields on the Wire (`Constraints` #7, `SV-08`):** Every price (`price_e9: i64` at `1e-9` scale or integer `price_tick: i64`), quantity (`qty_e9: i64` at `1e-9` fixed-point scale — NEVER `i32`), timestamp (`ts_ns: i64` UTC epoch nanoseconds), and cumulative delta (`i64`) crosses IPC as fixed-point little-endian integers. `InstrumentMeta` provides exact `tick_size_e9: i64`, `lot_size_e9: i64`, `tick_size_num: i64`, `tick_size_den: i64`, and `qty_scale: i64`. Only the chart/WebGL2 view boundary converts to `number` for pixel projection.
 2. **8-Byte Alignment for Zero-Copy TypedArray Views (`S02`):** All binary headers (`24 B`) and every record stride (`16 B`, `24 B`, `32 B`, `40 B`, `72 B`) are strict multiples of `8` bytes with every multi-byte field naturally aligned, so bulk Structure-of-Arrays (SoA) and flat-slab payloads map directly onto `BigInt64Array`, `Int32Array`, `Uint32Array`, and `DataView` with `0.00 ms` JS parse overhead (`S02`).
 3. **Mandatory `16 ms` (`60 Hz`) Frame Batching for Live Streams (`S02`):** Unbatched IPC triggers `6.3×–9.2×` tail latency spikes (`13 ms` p99 on Tauri `WKWebView` at `50k msgs/s`; `8.3 ms` p99 and `+49%` wire overhead on WS at `100k msgs/s`). Live channels MUST coalesce/batch on a `16 ms` (`60 Hz`) cadence (configurable down to `8 ms` on `120 Hz` displays, never `0 ms` unbatched in production).
-4. **Zero Secrets Across IPC:** Broker/Provider API keys, OAuth tokens, and passwords are read from OS Keychain (`keyring-core`) exclusively inside Rust (`allegedly-ingest`, `allegedly-oms`) and NEVER serialized across IPC.
-5. **Shell Portability (`TransportAdapter`):** UI code imports only `@allegedly/ipc-client`'s `TransportAdapter` interface, never raw `@tauri-apps/api/core`. Switching to a headless loopback WebSocket test harness or an emergency Electron fallback requires swapping one adapter implementation.
+4. **Zero Secrets Across IPC:** Broker/Provider API keys, OAuth tokens, and passwords are read from OS Keychain (`keyring-core`) exclusively inside Rust (`avalon-ingest`, `avalon-oms`) and NEVER serialized across IPC.
+5. **Shell Portability (`TransportAdapter`):** UI code imports only `@avalon/ipc-client`'s `TransportAdapter` interface, never raw `@tauri-apps/api/core`. Switching to a headless loopback WebSocket test harness or an emergency Electron fallback requires swapping one adapter implementation.
 
 ---
 
 ## 2. TypeScript `TransportAdapter` Abstraction & Canonical Enums
 
 ```typescript
-export type SubscriptionId = number; // u32 allocated by Rust allegedly-ipc
+export type SubscriptionId = number; // u32 allocated by Rust avalon-ipc
 
 /** Canonical 5-tier ProvenanceTier (bits 2..4 in wire flags; maps 1:1 to P5 / SV-10 badges). */
 export const enum ProvenanceTier {
@@ -74,7 +74,7 @@ export interface StreamStatusEvent {
 }
 
 export interface WorkspaceSyncEvent {
-  /** Monotonic workspace revision owned by Rust allegedly-ipc (stale client patches rejected). */
+  /** Monotonic workspace revision owned by Rust avalon-ipc (stale client patches rejected). */
   readonly stateRev: bigint;
   readonly sourceWindowId: string;
   readonly kind: "instrument_link" | "layout_patch" | "selection" | "theme" | "live_armed";
@@ -180,8 +180,8 @@ Low-frequency commands (`< 20 Hz`) use strongly typed JSON serialized via `serde
 | **`viewport.*`** | `viewport.open_chart`, `viewport.load_window`, `viewport.prefetch_window`, `viewport.query_vrvp`, `viewport.close_chart` | Drives Rust-backed `<= 5,000`-bar windowing (§5). `viewport.load_window` returns binary `OHLCV_BARS_SOA`. |
 | **`workspace.*`** | `workspace.get_layout`, `workspace.save_layout`, `workspace.spawn_popout`, `workspace.close_popout`, `workspace.publish_event` | Authoritative multi-window hub (`state_rev: u64`) + sorted-key TOML/JSON persistence. |
 | **`settings.*`** | `settings.resolve_cascade`, `settings.patch_delta`, `settings.reset_scope`, `settings.export_bundle` | Implements 5-level cascade (`Global -> Workspace -> Template -> Pane -> Instance`). |
-| **`study.*`** | `study.list_catalog`, `study.attach`, `study.update_params`, `study.detach`, `study.compile_luau` | Runs in `allegedly-studies` (`Wasmtime` / `Luau` sandboxes) over full history with deterministic fuel & `StoreLimits`. |
-| **`oms.*`** | `oms.submit_order`, `oms.modify_order`, `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch`, `oms.flatten_all`, `oms.reconcile_now`, `oms.get_positions`, `oms.set_live_armed` | Every `oms.submit_order` requires a client-generated UUIDv7 `client_order_id`, integer `limit_price_ticks`/`stop_price_ticks`/`qty_e9`, and an explicit `reduce_only: boolean` flag. **Risk-Reduction Bypass Rule (`RT3-05`):** When `BookState != Live` or OMS is `RECONCILING`, `allegedly-oms` MUST reject all risk-increasing entries (`new position` / `increase position`), while **ALWAYS permitting** `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch` (`flatten_all`), and explicit `reduce_only: true` closing orders. |
+| **`study.*`** | `study.list_catalog`, `study.attach`, `study.update_params`, `study.detach`, `study.compile_luau` | Runs in `avalon-studies` (`Wasmtime` / `Luau` sandboxes) over full history with deterministic fuel & `StoreLimits`. |
+| **`oms.*`** | `oms.submit_order`, `oms.modify_order`, `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch`, `oms.flatten_all`, `oms.reconcile_now`, `oms.get_positions`, `oms.set_live_armed` | Every `oms.submit_order` requires a client-generated UUIDv7 `client_order_id`, integer `limit_price_ticks`/`stop_price_ticks`/`qty_e9`, and an explicit `reduce_only: boolean` flag. **Risk-Reduction Bypass Rule (`RT3-05`):** When `BookState != Live` or OMS is `RECONCILING`, `avalon-oms` MUST reject all risk-increasing entries (`new position` / `increase position`), while **ALWAYS permitting** `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch` (`flatten_all`), and explicit `reduce_only: true` closing orders. |
 
 ---
 
@@ -194,7 +194,7 @@ sequenceDiagram
     participant UI as WebView ChartViewportController
     participant LWC as Lightweight Charts (<= 5,000 Active Bars)
     participant GL as WebGL2 Order-Flow Layer
-    participant Core as Rust allegedly-ipc + allegedly-studies + allegedly-storage
+    participant Core as Rust avalon-ipc + avalon-studies + avalon-storage
 
     UI->>Core: viewport.open_chart(instrument, tf, anchor="latest", window=5000)
     Core-->>UI: Binary OHLCV_BARS_SOA (5,000 Bars, ~340 KB, < 1 ms IPC)
@@ -222,7 +222,7 @@ sequenceDiagram
 - **Edge Prefetch Trigger (`W_MARGIN`):** `750` Bars from either left or right boundary of `W_ACTIVE`.
 - **Window Slide Step (`W_STRIDE`):** `2,500` Bars (`50%` overlap so rapid back-and-forth scrubbing across a seam never thrashing-reloads).
 - **Live-Tail Trim Hysteresis (`W_MAX = 6,000`, `RT3-09`):** While `anchor === "latest"`, `W_ACTIVE` grows from `5,000` up to **`max_window = 6,000` Bars** (`1,000`-bar hysteresis band) before scheduling a `1,000`-bar front trim back to `5,000`. Because trimming front bars in `Lightweight Charts v5.3.0` invokes `series.setData()` (`~80.7 ms` measured in `S01`), the trim is **strictly deferred to an idle frame between bar closes via `requestIdleCallback`** (never mid-tick or during an active pointer drag) so high-frequency `1s` or tick charts do not thrash.
-- **Full-History Study Warmup Invariant (`RT3-09`):** Rust **`allegedly-studies` ALWAYS computes Studies (e.g., `200`-bar EMA, anchored Session VWAP, cumulative CVD) over the full required session/lookback history in Rust** and ships only the `<= 5,000`-bar windowed plot slice corresponding to `W_ACTIVE` over IPC. The WebView never computes financial Study warmup math over a truncated `5,000`-bar JS array.
+- **Full-History Study Warmup Invariant (`RT3-09`):** Rust **`avalon-studies` ALWAYS computes Studies (e.g., `200`-bar EMA, anchored Session VWAP, cumulative CVD) over the full required session/lookback history in Rust** and ships only the `<= 5,000`-bar windowed plot slice corresponding to `W_ACTIVE` over IPC. The WebView never computes financial Study warmup math over a truncated `5,000`-bar JS array.
 
 ---
 
@@ -243,15 +243,15 @@ stateDiagram-v2
     Live --> Disconnected: User Unsubscribe / Socket Close
 ```
 
-1. **Per-Provider Bounded Ingress Ring (`rtrb` SPSC, `S05`/`S08`):** Each Provider task in `allegedly-ingest` pushes normalized `i64` events into its own bounded `rtrb` SPSC ring (`default cap = 16,384` production; stress-verified at `cap = 1,024` in `S05`). If the Core Event Dispatcher falls behind and fills the ring, `allegedly-ingest` **never blocks the exchange socket** and **never silently drops L2 deltas** — it increments `dropped_total`, transitions the instrument to `BookState::Stale`, and emits an immediate `16 B` `STREAM_STATUS_FRAME` (bypassing the `16 ms` timer).
-2. **`16 ms` Coalescing Rules in `allegedly-ipc`:**
+1. **Per-Provider Bounded Ingress Ring (`rtrb` SPSC, `S05`/`S08`):** Each Provider task in `avalon-ingest` pushes normalized `i64` events into its own bounded `rtrb` SPSC ring (`default cap = 16,384` production; stress-verified at `cap = 1,024` in `S05`). If the Core Event Dispatcher falls behind and fills the ring, `avalon-ingest` **never blocks the exchange socket** and **never silently drops L2 deltas** — it increments `dropped_total`, transitions the instrument to `BookState::Stale`, and emits an immediate `16 B` `STREAM_STATUS_FRAME` (bypassing the `16 ms` timer).
+2. **`16 ms` Coalescing Rules in `avalon-ipc`:**
    - **L2 Book Levels:** Coalesced into a dirty-price `BTreeMap<i64, BookLevel>` per `16 ms` tick, emitting only net changed levels (`qty_e9 == 0` deletes level). Preserves `100%` exact book state while bounding DOM Ladder updates to `60 Hz`.
    - **Trades / Time & Sales:** Appended losslessly into the `16 ms` `LIVE_TRADE_BATCH` (`40 B/msg`) up to `MAX_TRADES_PER_FRAME = 4,096`. If a single `16 ms` burst exceeds `4,096` trades (`> 256k trades/s`), excess trades remain queued for the next `16 ms` frame unless ring capacity is exceeded (which triggers `BookState::Stale`).
-   - **OHLCV & Footprint Bars:** Aggregated continuously in Rust (`allegedly-orderflow`) at full tick fidelity (`17.73M events/s` headroom in `S05`); only the latest `Bar` (`72 B`) and dirty `32 B` `FootprintCell` updates are shipped every `16 ms`.
+   - **OHLCV & Footprint Bars:** Aggregated continuously in Rust (`avalon-orderflow`) at full tick fidelity (`17.73M events/s` headroom in `S05`); only the latest `Bar` (`72 B`) and dirty `32 B` `FootprintCell` updates are shipped every `16 ms`.
 3. **UI & Rust Safety Interlocks — Risk-Reduction Bypass Rule (`RT3-05`):**
-   - Whenever `BookState != Live` (`Stale`, `Rebuilding`, `Disconnected`, or `Halted`) or `allegedly-oms` is in `RECONCILING` state:
+   - Whenever `BookState != Live` (`Stale`, `Rebuilding`, `Disconnected`, or `Halted`) or `avalon-oms` is in `RECONCILING` state:
      - Chart pane and DOM Ladder render a loud, non-dismissible high-contrast red banner: **`FEED STALE — RISK-REDUCING EXITS ONLY`** (never silently freezing stale quotes as if live).
-     - **Risk-Increasing Entries Blocked:** Both the UI and authoritatively Rust `allegedly-oms` MUST reject all risk-increasing orders (`new position` or `increase position`).
+     - **Risk-Increasing Entries Blocked:** Both the UI and authoritatively Rust `avalon-oms` MUST reject all risk-increasing orders (`new position` or `increase position`).
      - **Risk-Reducing Controls ALWAYS Permitted:** `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch` (`flatten_all`), and explicit `reduce_only: true` market/limit closing orders remain unconditionally active and executable so a trader is never trapped in live exposure during a feed drop or volatility spike.
    - On Coinbase `level2`, UI displays an explicit provenance tooltip noting ~`50 ms` cross-channel L2 coalescing skew (`S05`), while keeping Coinbase's inverted taker `side` authoritative for `EXACT: TICK-AGGR` Footprint/CVD.
 
@@ -259,10 +259,10 @@ stateDiagram-v2
 
 ## 7. Multi-Window Pop-Out State Synchronization (`S03`, `RT3-09`)
 
-Because Tauri v2 `window.open()` IPC capability inheritance across `WKWebView` and `WebView2` is `UNVERIFIED`, multi-monitor pop-outs use **native Tauri `WebviewWindow` creation** orchestrated by Rust `allegedly-ipc`:
+Because Tauri v2 `window.open()` IPC capability inheritance across `WKWebView` and `WebView2` is `UNVERIFIED`, multi-monitor pop-outs use **native Tauri `WebviewWindow` creation** orchestrated by Rust `avalon-ipc`:
 
-1. **Authoritative Workspace State Hub with `state_rev: u64` (Rust `allegedly-ipc`):** Maintains the canonical `WorkspaceState` (active `Instrument` per link group `A–H`, active `Layout` topology, theme tokens, armed execution state, selected `Study`/`Drawing` ID for the Right Property Inspector) stamped with a strictly monotonic **`state_rev: u64`**. Every `WorkspaceSyncEvent` patch carries the client's observed `state_rev`; `allegedly-ipc` rejects stale patches (`patch.state_rev < current_rev`) and returns `{ accepted: false, currentRev }` so the client rebases cleanly without silent multi-window conflict overwrites. Accepted updates broadcast to all registered `WebviewWindow` instances via Tauri window events (`0.20 ms` p50 / `0.60 ms` p95 RTT measured on local hub in `S03`).
-2. **Transient Cursor/Crosshair Fast Path (`BroadcastChannel`):** When two windows share the same WebView origin (e.g., macOS/Windows same-scheme asset protocol), transient `60 Hz` crosshair timestamps and hovered price ticks can optionally fan out over `BroadcastChannel("allegedly-cursor-v1")` (`0.30 ms` p50 / `0.60 ms` p95 RTT in `S03`), falling back transparently to throttled Rust Hub events if isolated. `BroadcastChannel` NEVER carries authoritative workspace or order-state mutations.
+1. **Authoritative Workspace State Hub with `state_rev: u64` (Rust `avalon-ipc`):** Maintains the canonical `WorkspaceState` (active `Instrument` per link group `A–H`, active `Layout` topology, theme tokens, armed execution state, selected `Study`/`Drawing` ID for the Right Property Inspector) stamped with a strictly monotonic **`state_rev: u64`**. Every `WorkspaceSyncEvent` patch carries the client's observed `state_rev`; `avalon-ipc` rejects stale patches (`patch.state_rev < current_rev`) and returns `{ accepted: false, currentRev }` so the client rebases cleanly without silent multi-window conflict overwrites. Accepted updates broadcast to all registered `WebviewWindow` instances via Tauri window events (`0.20 ms` p50 / `0.60 ms` p95 RTT measured on local hub in `S03`).
+2. **Transient Cursor/Crosshair Fast Path (`BroadcastChannel`):** When two windows share the same WebView origin (e.g., macOS/Windows same-scheme asset protocol), transient `60 Hz` crosshair timestamps and hovered price ticks can optionally fan out over `BroadcastChannel("avalon-cursor-v1")` (`0.30 ms` p50 / `0.60 ms` p95 RTT in `S03`), falling back transparently to throttled Rust Hub events if isolated. `BroadcastChannel` NEVER carries authoritative workspace or order-state mutations.
 3. **Lifecycle Cleanup (`S03` Leak Invariant):** Closing any `WebviewWindow` or Dockview panel calls `transport.unsubscribeStream(id)` and disposes WebGL2 buffers + Canvas2D resize observers; `v0.1` Implementation CI (post-Phase-5) enforces `S03`'s leak budget (`0` DOM node delta, `0` listener delta, `< 1 MB` heap drift across 20 panel open/close cycles).
 
 ---

@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const BRAVE_PATH = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
-const CARGO_TARGET_DIR = process.env.CARGO_TARGET_DIR || '/Users/abelmora/.cache/allegedly-target';
+const CARGO_TARGET_DIR = process.env.CARGO_TARGET_DIR || '/Users/abelmora/.cache/avalon-target';
 const WS_PORT = 4172;
 const HTTP_PORT = 4178;
-const BENCH_TAG = `allegedly-s02-${process.pid}`;
+const BENCH_TAG = `avalon-s02-${process.pid}`;
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -131,7 +131,7 @@ async function runLoopbackWsBench() {
     browser = await chromium.launch({
       executablePath: BRAVE_PATH,
       headless: true,
-      args: [`--allegedly-bench-tag=${BENCH_TAG}`, '--enable-precise-memory-info'],
+      args: [`--avalon-bench-tag=${BENCH_TAG}`, '--enable-precise-memory-info'],
     });
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();

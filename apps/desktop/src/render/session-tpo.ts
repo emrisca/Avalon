@@ -1,6 +1,6 @@
-import { colorWithOpacity, parseColorWithOpacity } from "@allegedly/ui-chrome";
+import { colorWithOpacity, parseColorWithOpacity } from "@avalon/ui-chrome";
 import { DEFAULT_TPO_SETTINGS, type TpoSettings } from "./tpo-settings";
-import type { TpoRow128 } from "@allegedly/ipc-client";
+import type { TpoRow128 } from "@avalon/ipc-client";
 
 /**
  * Derives a chronological period-gradient shade directly from the user's chosen base color.

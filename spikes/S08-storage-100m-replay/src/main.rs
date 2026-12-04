@@ -11,7 +11,7 @@ use metrics::rss_stats_mb;
 fn main() {
     let vault_root = std::env::var("S08_BENCH_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/tmp/allegedly-s08-bench/vault"));
+        .unwrap_or_else(|_| PathBuf::from("/tmp/avalon-s08-bench/vault"));
 
     // Safety guard: NEVER allow benchmark data inside the Obsidian vault
     let vault_str = vault_root.to_string_lossy();
@@ -20,7 +20,7 @@ fn main() {
         "REFUSING to write multi-GB benchmark data inside Obsidian vault: {vault_str}"
     );
 
-    println!("=== Allegedly Spike S08: 100M-Tick Storage, Replay & Fixed-Point Order-Flow ===");
+    println!("=== Avalon Spike S08: 100M-Tick Storage, Replay & Fixed-Point Order-Flow ===");
     println!("Temp Vault Path: {}", vault_root.display());
     println!(
         "Tick Record    : {} B packed / {} B C-aligned | {} days × {} ticks/day = {} ticks",

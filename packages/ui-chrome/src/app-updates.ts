@@ -1,5 +1,5 @@
-export const ALLEGEDLY_RELEASES_URL = "https://github.com/emrisca/allegedly/releases";
-export const APP_UPDATE_PREFS_STORAGE_KEY = "allegedly.app_update_prefs.v1";
+export const AVALON_RELEASES_URL = "https://github.com/emrisca/Avalon/releases";
+export const APP_UPDATE_PREFS_STORAGE_KEY = "avalon.app_update_prefs.v1";
 
 export type AppUpdateStatus =
   | "idle"

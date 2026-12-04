@@ -17,7 +17,7 @@ export interface DraggableDialogState {
 const INTERACTIVE_SELECTOR = "button, input, select, textarea, a, [role='button'], [data-no-drag='true']";
 
 /**
- * Shared draggable modal hook for all Allegedly popup dialogs.
+ * Shared draggable modal hook for all Avalon popup dialogs.
  * Lets the user drag any dialog by its header so they can inspect live chart
  * changes behind it without closing/reopening.
  */

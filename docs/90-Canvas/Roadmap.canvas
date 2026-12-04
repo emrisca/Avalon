@@ -33,7 +33,7 @@
 		{
 			"id": "sp1",
 			"type": "text",
-			"text": "## Sprint 1 (Weeks 1–2)\n**Workspace, Binary IPC & Shell**\n- 9-crate `allegedly-*` + dev-only `allegedly-docgen` + CI (`cargo-deny`, npm SPDX, zero-float, zero legacy prefix)\n- Fixed-point `i64`/`i128` + aligned binary IPC + `state_rev: u64` hub\n- Tauri v2 + React 19 + `ui-sdk` `\"0.1.0-beta.17\"` + MIT `dockview` `8.9.1`\n- **Epics:** `E01`, `E02`, `E07` *(Shell)*",
+			"text": "## Sprint 1 (Weeks 1–2)\n**Workspace, Binary IPC & Shell**\n- 9-crate `avalon-*` + dev-only `avalon-docgen` + CI (`cargo-deny`, npm SPDX, zero-float, zero legacy prefix)\n- Fixed-point `i64`/`i128` + aligned binary IPC + `state_rev: u64` hub\n- Tauri v2 + React 19 + `ui-sdk` `\"0.1.0-beta.17\"` + MIT `dockview` `8.9.1`\n- **Epics:** `E01`, `E02`, `E07` *(Shell)*",
 			"x": -460,
 			"y": -100,
 			"width": 300,
@@ -63,7 +63,7 @@
 		{
 			"id": "sp4",
 			"type": "text",
-			"text": "## Sprint 4 (Weeks 7–8)\n**Replay, Diagnostics & Cross-OS Alpha Cut**\n- `allegedly-replay` deterministic streaming + Active 5-Tier Provenance Ledger\n- macOS + Windows `WebView2` CI parity (`UNVERIFIED` until CI); `< 40 MB` `.dmg`/`.msi`, `< 2.0 s` cold start, `< 300 MB` RAM\n- `SV-01` zero-packet offline boot (`updates.checkOnStartup = false`) + `SHA256SUMS.txt` + `THIRD_PARTY_NOTICES.md`\n- **`KC-07` Final Gate (Week 8)** · **Epics:** `E04` *(Replay)*, `E10`, `E01`–`E10` Qualification",
+			"text": "## Sprint 4 (Weeks 7–8)\n**Replay, Diagnostics & Cross-OS Alpha Cut**\n- `avalon-replay` deterministic streaming + Active 5-Tier Provenance Ledger\n- macOS + Windows `WebView2` CI parity (`UNVERIFIED` until CI); `< 40 MB` `.dmg`/`.msi`, `< 2.0 s` cold start, `< 300 MB` RAM\n- `SV-01` zero-packet offline boot (`updates.checkOnStartup = false`) + `SHA256SUMS.txt` + `THIRD_PARTY_NOTICES.md`\n- **`KC-07` Final Gate (Week 8)** · **Epics:** `E04` *(Replay)*, `E10`, `E01`–`E10` Qualification",
 			"x": 620,
 			"y": -100,
 			"width": 300,
@@ -83,7 +83,7 @@
 		{
 			"id": "m-v01",
 			"type": "text",
-			"text": "## v0.1 — Local-First Sovereign Core & Order-Flow Alpha\n**Unsigned/ad-hoc Alpha tag** *(not publicly marketed)* · **macOS + Windows · 8 wks**\n**Epics:** `E01`–`E10` · **ADRs:** `0001`–`0010` · **Gates:** `20/20` `SV-01`–`SV-20`\n- 9-crate `allegedly-*` + dev-only `allegedly-docgen` (`~6.2 MB` core w/o Wasmtime)\n- LWC v5.3 + WebGL2 Footprint/VP/`u128` TPO (`SV-17`) + Canvas2D DOM (`SV-11` `[Est/Max]` PIQ)\n- Kraken/Coinbase/Sim + `.atvault` Parquet + 16-ary VRVP + Luau `ByteView` (`<= 64 MiB`)\n- Paper OMS (`allow-live-trading` OFF, 4 prop firms `DO-NOT-BUILD`) · Tier A `< 60 MiB` arena / Tier B `< 300 MB` RAM (`SV-13`)",
+			"text": "## v0.1 — Local-First Sovereign Core & Order-Flow Alpha\n**Unsigned/ad-hoc Alpha tag** *(not publicly marketed)* · **macOS + Windows · 8 wks**\n**Epics:** `E01`–`E10` · **ADRs:** `0001`–`0010` · **Gates:** `20/20` `SV-01`–`SV-20`\n- 9-crate `avalon-*` + dev-only `avalon-docgen` (`~6.2 MB` core w/o Wasmtime)\n- LWC v5.3 + WebGL2 Footprint/VP/`u128` TPO (`SV-17`) + Canvas2D DOM (`SV-11` `[Est/Max]` PIQ)\n- Kraken/Coinbase/Sim + `.atvault` Parquet + 16-ary VRVP + Luau `ByteView` (`<= 64 MiB`)\n- Paper OMS (`allow-live-trading` OFF, 4 prop firms `DO-NOT-BUILD`) · Tier A `< 60 MiB` arena / Tier B `< 300 MB` RAM (`SV-13`)",
 			"x": 620,
 			"y": 260,
 			"width": 320,

@@ -1,0 +1,16 @@
+[package]
+name = "avalon-docgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Dev-only schema and IPC contract generator for Avalon (not shipped in desktop binary)."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+avalon-ipc.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -9,7 +9,7 @@ import {
   type LiveL2BookLevel,
   type LiveTradeRecord,
   type TransportAdapter,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 import {
   computeBookImbalance,
   DomPullingStackingTracker,

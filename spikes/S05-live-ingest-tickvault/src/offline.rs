@@ -262,7 +262,7 @@ pub fn run_dbn_verification(
 }
 
 /// Decodes a Dukascopy `.bi5` (LZMA-compressed 20-byte big-endian `>3I2f` tick file)
-/// into Allegedly's fixed-point `QuoteTick` with mandatory `VenueCoverage::OtcIndicative`
+/// into Avalon's fixed-point `QuoteTick` with mandatory `VenueCoverage::OtcIndicative`
 /// and `AggressorSource::None` provenance tags.
 pub fn decode_dukascopy_bi5_bytes(
     compressed: &[u8],
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn dbn_synthetic_trade_and_mbp10_roundtrip() {
-        let dir = std::path::PathBuf::from("/tmp/allegedly-s05-bench/unit_dbn");
+        let dir = std::path::PathBuf::from("/tmp/avalon-s05-bench/unit_dbn");
         let rep = run_dbn_verification(&dir, 5_000, 1_000).unwrap();
         assert_eq!(rep.trade_records_roundtripped, 5_000);
         assert_eq!(rep.mbp10_records_roundtripped, 1_000);

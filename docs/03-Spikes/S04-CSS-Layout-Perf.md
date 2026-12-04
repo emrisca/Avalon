@@ -44,7 +44,7 @@ code_refs:
 ## Reproducible Run Commands
 
 ```bash
-cd /Users/abelmora/Documents/Obsidian/Allegedly/spikes/S04-css-layout-perf
+cd /Users/abelmora/Documents/Obsidian/Avalon/spikes/S04-css-layout-perf
 pnpm install
 pnpm build
 pnpm bench

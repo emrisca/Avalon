@@ -23,7 +23,7 @@ code_refs:
 
 ## 1. Context
 
-Allegedly must render multi-pane Candlestick / OHLCV **Bars**, volume histograms, price/time axes, crosshair snapping, and clean-room **Drawings** at a locked **`60 fps` (`<= 16.67 ms`)** while ingesting `30–60 Hz` live ticks and navigating multi-month (`100,000+`-bar) histories. Per [[Constraints]] #1 and [[Adopt-Build-Fork]], proprietary charting SDKs (TradingView Charting Library) and license-conflicted libraries (`HQChart`) are disqualified.
+Avalon must render multi-pane Candlestick / OHLCV **Bars**, volume histograms, price/time axes, crosshair snapping, and clean-room **Drawings** at a locked **`60 fps` (`<= 16.67 ms`)** while ingesting `30–60 Hz` live ticks and navigating multi-month (`100,000+`-bar) histories. Per [[Constraints]] #1 and [[Adopt-Build-Fork]], proprietary charting SDKs (TradingView Charting Library) and license-conflicted libraries (`HQChart`) are disqualified.
 
 Research [[R01-Charting-Rendering]] recommended **TradingView Lightweight Charts (`v5.3.0`, `Apache-2.0` + `NOTICE`)** as the base chart engine, paired with a synchronized WebGL2 order-flow layer. However, Phase 2 Spike [[S01-Chart-WebGL-Sync]] uncovered a decisive architectural constraint in `lightweight-charts 5.3.0`:
 
@@ -54,14 +54,14 @@ Criteria weights reflect [[R01-Charting-Rendering]] and `S01` empirical findings
 
 ## 3. Decision
 
-1. **Adopt `lightweight-charts 5.3.0` (`Apache-2.0` + mandatory `NOTICE` attribution)** as Allegedly's base financial charting engine for `v0.1`–`v1.0`, utilizing its native v5 multi-pane API for volume/oscillator sub-panes and its `ISeriesPrimitive` interface for zero-drift WebGL2 synchronization ([[0004-orderflow-gpu-and-hotpath-renderer]]) and clean-room drawings.
+1. **Adopt `lightweight-charts 5.3.0` (`Apache-2.0` + mandatory `NOTICE` attribution)** as Avalon's base financial charting engine for `v0.1`–`v1.0`, utilizing its native v5 multi-pane API for volume/oscillator sub-panes and its `ISeriesPrimitive` interface for zero-drift WebGL2 synchronization ([[0004-orderflow-gpu-and-hotpath-renderer]]) and clean-room drawings.
 2. **Mandate Rust-Backed `<= 5,000`-Bar Active Viewport Windowing (`ChartViewportController`):**
-   - Rust (`allegedly-storage` + `allegedly-studies` + `allegedly-ipc`) is the single source of truth for full `100,000+`-bar histories, full-lookback Study warmup, and `100M+`-tick vaults (`S08`: `5.22 ms` cold 1-hour seek).
+   - Rust (`avalon-storage` + `avalon-studies` + `avalon-ipc`) is the single source of truth for full `100,000+`-bar histories, full-lookback Study warmup, and `100M+`-tick vaults (`S08`: `5.22 ms` cold 1-hour seek).
    - Each `Lightweight Charts` series instance targets **`W_ACTIVE = 5,000` Bars** with a **`max_window = 6,000`-bar hysteresis ceiling** (`1,000`-bar live tail slack) before scheduling an idle-frame front trim (`requestIdleCallback`, strictly between bar closes and never during pointer drags).
    - Panning within `W_MARGIN = 750` Bars of either window edge triggers an asynchronous `viewport.prefetch_window` call (`W_STRIDE = 2,500` Bars, `50%` overlap), followed by an atomic `series.setData()` + timestamp-anchored `setVisibleLogicalRange()` restore (`80.7 ms` measured in `S01`; binary IPC payload `~340 KB` transfers in `< 1 ms` per `S02`).
    - Visible-range Volume Profiles (`VRVP`) never scan JS bar arrays; they query Rust's 16-ary Dyadic Segment Tree (`S08`: `9.04 µs` p50 / `27.08 µs` p99 across `100,000` Bars).
 3. **Build Clean-Room Drawing Suite Over `ISeriesPrimitive` (`B2` in [[Adopt-Build-Fork]]):**
-   - Implement Allegedly's drawing tools (Trendline, Ray, Horizontal/Vertical Line, Rectangle, Fib Retracement, Anchored Volume Profile, Magnet Snap) in `@allegedly/chart-engine` using `ISeriesPrimitive` and integer-tick anchor serialization in `analysis.toml`.
+   - Implement Avalon's drawing tools (Trendline, Ray, Horizontal/Vertical Line, Rectangle, Fib Retracement, Anchored Volume Profile, Magnet Snap) in `@avalon/chart-engine` using `ISeriesPrimitive` and integer-tick anchor serialization in `analysis.toml`.
    - Retain TradingView's `Apache-2.0` `NOTICE` attribution visibly in `THIRD_PARTY_NOTICES.md` and the application About dialog; do not copy any TradingView icons, cursors, or proprietary Charting Library code.
 
 ---
@@ -70,24 +70,24 @@ Criteria weights reflect [[R01-Charting-Rendering]] and `S01` empirical findings
 
 ### Positive
 - **Locked `60.0 fps` Live Trading Performance:** Eliminates LWC's `18.5 fps` `100k`-bar `update()` bottleneck while retaining `Lightweight Charts`' battle-tested axis formatting, kinetic pan/zoom, multi-pane layout, and `0.000 CSS px` `ISeriesPrimitive` paint synchronization (`S01`).
-- **Tiny Per-Pane JS Memory:** Each chart pane holds `5,000–6,000` Bars (`~340 KB` raw SoA) instead of duplicating `100k+` Bars per detached window, while `allegedly-studies` maintains exact full-history Study warmup in Rust.
+- **Tiny Per-Pane JS Memory:** Each chart pane holds `5,000–6,000` Bars (`~340 KB` raw SoA) instead of duplicating `100k+` Bars per detached window, while `avalon-studies` maintains exact full-history Study warmup in Rust.
 - **Fast v0.1 Delivery:** Avoids writing custom financial axes, session-break time scales, and zoom inertia from scratch.
 - **Full Ownership of Drawings & Settings-as-Code:** Clean-room `ISeriesPrimitive` drawings serialize deterministically to `analysis.toml` with integer `PriceTicks(i64)` anchors.
 
 ### Negative
 - **Historical Viewport Seam & Periodic Live-Tail Trim (`~80.7 ms`, `RT3-09`):** Both continuous high-speed horizontal scrubbing across a `2,500`-bar historical seam AND periodic live-tail front trims (when a live session accumulates `1,000` new bars and crosses `max_window = 6,000`) invoke `series.setData()`, incurring a single **`~80.7 ms`** (~5-frame) hitch (`S01`). On a `1m` chart this occurs once every `16.7` hours; on a `1s` or fast tick chart it occurs more frequently, so trims are strictly buffered by the `max_window = 6,000` hysteresis band and deferred via `requestIdleCallback` to idle intervals between bar closes (and LWC `v5.3` incremental front-pop APIs will be evaluated during `v0.1` implementation to eliminate the `setData()` hitch entirely).
-- **No Built-In Drawings:** Every drawing tool must be built and maintained in-house in `@allegedly/chart-engine` (staged incrementally: core 6 tools in v0.1, expanded set in v0.2+).
+- **No Built-In Drawings:** Every drawing tool must be built and maintained in-house in `@avalon/chart-engine` (staged incrementally: core 6 tools in v0.1, expanded set in v0.2+).
 
 ### Risks & Explicit `UNVERIFIED` Gaps
 1. **Window-Swap Visual Smoothness Under Continuous Drag (`UNVERIFIED` UX Feel):** While `S01` measured the `5,000`-bar reload at `80.7 ms` and `60.0 fps` live ticks, interactive pointer-drag continuity across a live window swap (preserving active mouse-drag momentum without snapping back) must be validated with an automated Playwright drag-across-seam test in `v0.1` Implementation CI (post-Phase-5).
 2. **Cross-Engine Performance (`UNVERIFIED` on `WKWebView` / `WebView2`):** `S01` ran on macOS Brave (`ANGLE Metal`). `lightweight-charts 5.3.0` `5,000`-bar `60 Hz` update cost and `setData()` swap time on macOS `WKWebView` and Windows `WebView2` remain `UNVERIFIED` until `v0.1` Implementation CI (post-Phase-5).
-3. **Upstream LWC v6 Breaking Changes:** Pin `lightweight-charts` to exact `5.3.x` semver and wrap all calls inside `@allegedly/chart-engine` so upstream API shifts stay localized.
+3. **Upstream LWC v6 Breaking Changes:** Pin `lightweight-charts` to exact `5.3.x` semver and wrap all calls inside `@avalon/chart-engine` so upstream API shifts stay localized.
 
 ---
 
 ## 5. Reversal Cost
 
-- **Medium (3–4 Engineering Weeks) to Swap to `KLineChart v10.1.1` (`Apache-2.0`):** Because `ChartViewportController`, binary `OHLCV_BARS_SOA` IPC, Rust storage, and WebGL2 order-flow shaders live outside LWC's API, only `@allegedly/chart-engine` (the thin LWC wrapper and `ISeriesPrimitive` bridge) would need replacement.
+- **Medium (3–4 Engineering Weeks) to Swap to `KLineChart v10.1.1` (`Apache-2.0`):** Because `ChartViewportController`, binary `OHLCV_BARS_SOA` IPC, Rust storage, and WebGL2 order-flow shaders live outside LWC's API, only `@avalon/chart-engine` (the thin LWC wrapper and `ISeriesPrimitive` bridge) would need replacement.
 - **High (8–12 Engineering Weeks) to Replace Base Chart with Unified Custom WebGL2 Engine:** Warranted only if LWC's Canvas2D base layer or `80.7 ms` window-swap / live-tail trim seam becomes a proven user-facing bottleneck across multi-pane pro layouts (`KC-01`).
 
 ---

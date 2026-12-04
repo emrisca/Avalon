@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LiveTradeRecord } from "@allegedly/ipc-client";
+import type { LiveTradeRecord } from "@avalon/ipc-client";
 import { TradeFootprints } from "./trade-footprints";
 import { analyzeFootprintBars, formatCompactDelta } from "./footprint-pro";
 

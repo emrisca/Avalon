@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HistoricalOhlcBar } from "@allegedly/ipc-client";
+import type { HistoricalOhlcBar } from "@avalon/ipc-client";
 import {
   closeOpenPosition,
   createBacktestState,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SettingsCogIcon, type ChartSettingsTemplate } from "@allegedly/ui-chrome";
+import { SettingsCogIcon, type ChartSettingsTemplate } from "@avalon/ui-chrome";
 
 export interface ChartContextMenuState {
   x: number;

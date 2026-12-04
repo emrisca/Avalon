@@ -1,17 +1,17 @@
-use allegedly_s06_oms::adapter::alpaca_paper::{AlpacaAdapterConfig, AlpacaPaperAdapter};
-use allegedly_s06_oms::adapter::local_paper::{
+use avalon_s06_oms::adapter::alpaca_paper::{AlpacaAdapterConfig, AlpacaPaperAdapter};
+use avalon_s06_oms::adapter::local_paper::{
     LocalPaperAdapter, LocalPaperConfig,
 };
-use allegedly_s06_oms::adapter::{
+use avalon_s06_oms::adapter::{
     verify_adapter_allowed, AdapterCapabilities, AdapterError, BrokerAccountSnapshot, BrokerEvent,
     BrokerOrderAck, BrokerOrderSnapshot, BrokerPositionSnapshot, ExecutionAdapter,
     ReplaceOrderRequest, FORBIDDEN_DO_NOT_BUILD_ADAPTERS,
 };
-use allegedly_s06_oms::mock_alpaca::{InjectedFault, MockAlpacaHandle};
-use allegedly_s06_oms::oms::{OmsEngine, OmsError};
-use allegedly_s06_oms::risk::{ApiCredentials, RiskConfig, RiskError};
-use allegedly_s06_oms::state::{OrderRecord, OrderState, StateError};
-use allegedly_s06_oms::types::{
+use avalon_s06_oms::mock_alpaca::{InjectedFault, MockAlpacaHandle};
+use avalon_s06_oms::oms::{OmsEngine, OmsError};
+use avalon_s06_oms::risk::{ApiCredentials, RiskConfig, RiskError};
+use avalon_s06_oms::state::{OrderRecord, OrderState, StateError};
+use avalon_s06_oms::types::{
     now_unix_ns, BboQuote, Bps, ClientOrderId, ExecutionEnv, FixedPointError,
     InstrumentSpec, MoneyMicros, OrderClass, OrderIntent, OrderType, Position, PriceTicks,
     ProtectiveLegMode, Qty, Side, TimeInForce,
@@ -24,8 +24,8 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 fn test_db_path(name: &str) -> PathBuf {
-    let dir = PathBuf::from("/tmp/allegedly-s06-bench/tests");
-    std::fs::create_dir_all(&dir).expect("create /tmp/allegedly-s06-bench/tests");
+    let dir = PathBuf::from("/tmp/avalon-s06-bench/tests");
+    std::fs::create_dir_all(&dir).expect("create /tmp/avalon-s06-bench/tests");
     dir.join(format!("{name}-{}.sqlite", Uuid::now_v7()))
 }
 

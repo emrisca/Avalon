@@ -6,7 +6,7 @@ import {
   unpackTradeFlags,
   type FootprintCell,
   type LiveTradeRecord,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 
 const MAX_BARS = 256;
 const MAX_LEVELS_PER_BAR = 2048;

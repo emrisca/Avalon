@@ -1,9 +1,9 @@
 [package]
-name = "allegedly-s05-live-ingest-tickvault"
+name = "avalon-s05-live-ingest-tickvault"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
-description = "Allegedly Phase 2 Spike S05: Live Market Data Ingest, Side Normalization & Local Tick-Vault Persistence"
+description = "Avalon Phase 2 Spike S05: Live Market Data Ingest, Side Normalization & Local Tick-Vault Persistence"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

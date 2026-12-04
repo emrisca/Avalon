@@ -1,5 +1,5 @@
 import type { CandlestickData, HistogramData } from "lightweight-charts";
-import { colorWithOpacity } from "@allegedly/ui-chrome";
+import { colorWithOpacity } from "@avalon/ui-chrome";
 import type { CoordinateBridge } from "../render/webgl2-orderflow-overlay";
 
 export type VwapSourceKind = "hlc3" | "close" | "open" | "high" | "low" | "hl2" | "ohlc4";
@@ -40,7 +40,7 @@ export const DEFAULT_VWAP_KEY_LEVELS_CONFIG: VwapKeyLevelsConfig = {
   weekBandColor: "#9598a1", // Neutral gray (Weekly VAH / VAL)
 };
 
-const STORAGE_KEY = "allegedly.vwap_key_levels.v2";
+const STORAGE_KEY = "avalon.vwap_key_levels.v2";
 
 export function cloneVwapKeyLevelsConfig(src: VwapKeyLevelsConfig): VwapKeyLevelsConfig {
   return { ...src };

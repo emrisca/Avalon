@@ -22,7 +22,7 @@ interface SyncMessage {
   transport: 'broadcast' | 'ws-hub';
 }
 
-const CHANNEL_NAME = 'allegedly-s03-workspace-sync';
+const CHANNEL_NAME = 'avalon-s03-workspace-sync';
 const WS_HUB_URL = 'ws://127.0.0.1:4174';
 
 // Global live counters to verify zero leaked listeners/rAF loops after panel close

@@ -26,122 +26,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "allegedly-app"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "allegedly-ingest",
- "allegedly-ipc",
- "allegedly-oms",
- "allegedly-orderflow",
- "allegedly-replay",
- "allegedly-storage",
- "allegedly-studies",
- "serde",
- "uuid",
-]
-
-[[package]]
-name = "allegedly-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "allegedly-docgen"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "allegedly-ipc",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "allegedly-ingest"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "allegedly-ipc",
- "crc32fast",
- "futures-util",
- "http",
- "rtrb",
- "rustls",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "webpki-roots 1.0.12",
-]
-
-[[package]]
-name = "allegedly-ipc"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "allegedly-oms"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "rusqlite",
- "serde",
- "thiserror",
- "uuid",
-]
-
-[[package]]
-name = "allegedly-orderflow"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "allegedly-ipc",
-]
-
-[[package]]
-name = "allegedly-replay"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "allegedly-orderflow",
- "allegedly-storage",
- "serde",
- "sha2",
-]
-
-[[package]]
-name = "allegedly-storage"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "arrow",
- "crc32fast",
- "parquet",
- "rusqlite",
- "thiserror",
- "zstd",
-]
-
-[[package]]
-name = "allegedly-studies"
-version = "0.1.0"
-dependencies = [
- "allegedly-core",
- "mlua",
- "serde",
- "thiserror",
-]
-
-[[package]]
 name = "android_system_properties"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -350,6 +234,122 @@ name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
+name = "avalon-app"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "avalon-ingest",
+ "avalon-ipc",
+ "avalon-oms",
+ "avalon-orderflow",
+ "avalon-replay",
+ "avalon-storage",
+ "avalon-studies",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "avalon-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "avalon-docgen"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "avalon-ipc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "avalon-ingest"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "avalon-ipc",
+ "crc32fast",
+ "futures-util",
+ "http",
+ "rtrb",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "avalon-ipc"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "avalon-oms"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "rusqlite",
+ "serde",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "avalon-orderflow"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "avalon-ipc",
+]
+
+[[package]]
+name = "avalon-replay"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "avalon-orderflow",
+ "avalon-storage",
+ "serde",
+ "sha2",
+]
+
+[[package]]
+name = "avalon-storage"
+version = "0.1.0"
+dependencies = [
+ "arrow",
+ "avalon-core",
+ "crc32fast",
+ "parquet",
+ "rusqlite",
+ "thiserror",
+ "zstd",
+]
+
+[[package]]
+name = "avalon-studies"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "mlua",
+ "serde",
+ "thiserror",
+]
 
 [[package]]
 name = "base64"

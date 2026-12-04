@@ -56,7 +56,7 @@ import {
   type ChartBarType,
   type ChartSettings,
   type ChartSettingsTemplate,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 import {
   buildVolumeWeightedCandles,
   transformHeikinAshi,
@@ -96,7 +96,7 @@ import {
   type TransportAdapter,
   type VolumeProfileBin,
   type VolumeProfileSummary,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 import { applyLiveTickToFormingCandle } from "../data/live-candle";
 import {
   computeHistoryTriggerThreshold,
@@ -2198,7 +2198,7 @@ export function ChartPanel({
   useEffect(() => {
     requestOverlayRedrawRef.current?.();
   }, [replayMarkers, replayPosition]);
-  const drawingStorageKey = paneId === 1 ? "allegedly.drawings.toml.v1" : `allegedly.drawings.pane.${paneId}.v1`;
+  const drawingStorageKey = paneId === 1 ? "avalon.drawings.toml.v1" : `avalon.drawings.pane.${paneId}.v1`;
   const effectiveSettings = chartSettings ?? DEFAULT_CHART_SETTINGS;
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const floatingBarRef = useRef<HTMLDivElement | null>(null);
@@ -2213,7 +2213,7 @@ export function ChartPanel({
   const [floatingBarPos, setFloatingBarPos] = useState<{ x: number; y: number } | null>(() => {
     if (typeof window === "undefined" || !window.localStorage) return null;
     try {
-      const raw = window.localStorage.getItem("allegedly.floating_bar_pos.v2");
+      const raw = window.localStorage.getItem("avalon.floating_bar_pos.v2");
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
       if (typeof parsed.x === "number" && typeof parsed.y === "number") {
@@ -2270,7 +2270,7 @@ export function ChartPanel({
       color: "#2962ff", lineWidth: 2, lineStyle: "solid", opacity: 1, showPriceLabel: true,
       showPriceLine: false, visibility: DEFAULT_TIMEFRAME_VISIBILITY, volume: DEFAULT_VOLUME };
     try {
-      const saved = JSON.parse(localStorage.getItem("allegedly.volume.settings") ?? "{}");
+      const saved = JSON.parse(localStorage.getItem("avalon.volume.settings") ?? "{}");
       return { ...defaults, ...saved, volume: {
         ...DEFAULT_VOLUME,
         upOpacity: saved.volume?.barOpacity ?? DEFAULT_VOLUME.upOpacity,
@@ -2490,7 +2490,7 @@ export function ChartPanel({
 
   const [sessionVpConfig, setSessionVpConfig] = useState<VolumeProfileConfig>(() => {
     try {
-      const saved = localStorage.getItem("allegedly.session-vp.settings");
+      const saved = localStorage.getItem("avalon.session-vp.settings");
       return saved ? cloneVpConfig(JSON.parse(saved)) : loadStoredVpDefaults();
     } catch {
       return loadStoredVpDefaults();
@@ -2781,7 +2781,7 @@ export function ChartPanel({
       const canvas = chart.takeScreenshot(true, false);
       const dataUrl = canvas.toDataURL("image/png");
       const safeSym = symbol.replace(/[^a-zA-Z0-9_-]/g, "_");
-      const filename = `allegedly-${safeSym}-${timeframe}.png`;
+      const filename = `avalon-${safeSym}-${timeframe}.png`;
       const a = document.createElement("a");
       a.href = dataUrl;
       a.download = filename;
@@ -6845,7 +6845,7 @@ export function ChartPanel({
     const finalPos = clampBarCoords(drag.startX + dx, drag.startY + dy);
     setFloatingBarPos(finalPos);
     try {
-      window.localStorage?.setItem("allegedly.floating_bar_pos.v2", JSON.stringify(finalPos));
+      window.localStorage?.setItem("avalon.floating_bar_pos.v2", JSON.stringify(finalPos));
     } catch {
       // ignore
     }
@@ -6870,7 +6870,7 @@ export function ChartPanel({
     const next = clampBarCoords(baseX + dx, baseY + dy);
     setFloatingBarPos(next);
     try {
-      window.localStorage?.setItem("allegedly.floating_bar_pos.v2", JSON.stringify(next));
+      window.localStorage?.setItem("avalon.floating_bar_pos.v2", JSON.stringify(next));
     } catch {
       // ignore
     }
@@ -7343,7 +7343,7 @@ export function ChartPanel({
         <IndicatorSettingsDialog open={volumeSettingsOpen} onOpenChange={open => { setVolumeSettingsOpen(open); if (!open) setVolumePreview(null); }} config={savedVolumeConfig} onPreview={setVolumePreview}
           onSave={(next) => {
             setVolumeConfig(next);
-            try { localStorage.setItem("allegedly.volume.settings", JSON.stringify(next)); } catch { /* Storage can be unavailable. */ }
+            try { localStorage.setItem("avalon.volume.settings", JSON.stringify(next)); } catch { /* Storage can be unavailable. */ }
           }} />
 
         <TpoSettingsDialog
@@ -8794,7 +8794,7 @@ export function ChartPanel({
           onPreview={setVpPreview}
           onSave={(nextCfg) => {
             setSessionVpConfig(nextCfg);
-            try { localStorage.setItem("allegedly.session-vp.settings", JSON.stringify(nextCfg)); } catch { /* Storage may be unavailable. */ }
+            try { localStorage.setItem("avalon.session-vp.settings", JSON.stringify(nextCfg)); } catch { /* Storage may be unavailable. */ }
             requestOverlayRedrawRef.current?.();
           }}
         />

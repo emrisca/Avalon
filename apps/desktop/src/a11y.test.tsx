@@ -10,7 +10,7 @@ afterEach(() => {
   cleanup();
 });
 import axe from "axe-core";
-import { BookState, OfflineSimTransportAdapter, ProvenanceTier } from "@allegedly/ipc-client";
+import { BookState, OfflineSimTransportAdapter, ProvenanceTier } from "@avalon/ipc-client";
 import {
   ChartSettingsDialog,
   ColorPickerButton,
@@ -23,7 +23,7 @@ import {
   isProviderConfigured,
   loadStoredProviderConfigs,
   saveStoredProviderConfigs,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 import { ReplayBar } from "./components/replay-bar";
 import { DEFAULT_FAVORITE_TOOLS } from "./drawings/drawing-engine";
 import { LeftDrawingRail } from "./components/left-drawing-rail";

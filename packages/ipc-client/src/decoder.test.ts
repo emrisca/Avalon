@@ -234,7 +234,7 @@ function hexToArrayBuffer(hex: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-describe("Rust allegedly-ipc golden binary fixtures (T07 parity)", () => {
+describe("Rust avalon-ipc golden binary fixtures (T07 parity)", () => {
 
   it("decodes Rust-emitted LIVE_TRADE_BATCH bytes with 0 byte mismatches", () => {
     const buf = hexToArrayBuffer(schema.golden_fixtures_hex.live_trade_batch);

@@ -13,7 +13,7 @@ interface CachedSeriesRecord {
   bars: CachedCandleBar[];
 }
 
-const DB_NAME = "allegedly-candle-history-v1";
+const DB_NAME = "avalon-candle-history-v1";
 const STORE_NAME = "series";
 const DB_VERSION = 2;
 export const MAX_CACHED_BARS_PER_SERIES = 10_000;

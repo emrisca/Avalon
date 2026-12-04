@@ -1,4 +1,4 @@
-# Allegedly Phase 2 Spike S07: Scripting & Study Sandbox Shootout
+# Avalon Phase 2 Spike S07: Scripting & Study Sandbox Shootout
 
 Runnable Rust shootout comparing **4 study execution runtimes** on an identical fixed-point bar workload (`EMA-20 + RSI-14 Wilder + Session-Anchored VWAP ±2σ + Stateful Crossover Strategy` over `100,000` historical bars + `10,000` single-bar live ticks):
 
@@ -22,7 +22,7 @@ Runnable Rust shootout comparing **4 study execution runtimes** on an identical 
 Always keep build artifacts outside the Obsidian vault:
 
 ```bash
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
 
 # 1. Build WASM guest
 cargo build --release --target wasm32-unknown-unknown \

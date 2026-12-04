@@ -24,7 +24,7 @@ code_refs:
 
 ## 1. Context
 
-Institutional trading terminals frequently collapse under modal dialog sprawl, binary opaque layout files, inconsistent hotkeys, and DOM leaks when panels are opened and closed across multi-monitor desks (`[[R10-UX-Teardown-Control-Model]]`). Conversely, Allegedly's charter ([[Principles]] `P1–P8`, [[Constraints]] #1/#5/#6) mandates:
+Institutional trading terminals frequently collapse under modal dialog sprawl, binary opaque layout files, inconsistent hotkeys, and DOM leaks when panels are opened and closed across multi-monitor desks (`[[R10-UX-Teardown-Control-Model]]`). Conversely, Avalon's charter ([[Principles]] `P1–P8`, [[Constraints]] #1/#5/#6) mandates:
 - **Permissive FOSS Only:** `MIT` / `Apache-2.0` / `ISC` / `OFL-1.1` across the entire UI dependency graph, with zero proprietary UI tiers (`dockview-enterprise` strictly forbidden).
 - **UI Sovereignty & Anti-Bloat (`R10`, `Principles` §3):** Zero-network offline boot with zero telemetry/account walls (`SV-01`), every setting/action reachable via `Cmd/Ctrl+K` within `<= 3` keystrokes (`SV-02`), zero blocking configuration modal walls (`SV-03`), `<= 5` controls / `<= 36 px` Tier-1 micro-toolbars (`SV-04`), `>= 90%` canvas-to-chrome ratio (`SV-05`), Git-diffable TOML/JSON **Settings-as-Code** (`theme.toml`, `workspace.toml`, `template.toml`, `analysis.toml`, `SV-06`/`SV-07`), guarded price-axis zoom vs. trading (`SV-15`), strict Undo separation (`SV-16`), and WCAG AA `>= 4.5:1` + Okabe-Ito colorblind accessibility (`SV-19`).
 - **Hot-Path Isolation (`S04`, `AGENTS.md`, `SV-14`):** React 19 UI chrome must stay completely isolated from `60 fps` chart/order-flow ticks and `30+ Hz` DOM Ladder / Time & Sales updates (`[[0004-orderflow-gpu-and-hotpath-renderer]]`).
@@ -43,11 +43,11 @@ Weights: **Permissive License & React 19 Fit (25%)**, **Token-Driven Theming & T
 
 | Option | License & React 19 (25%) | Token / Tailwind v4 (25%) | A11y & Keyboard (20%) | Bundle Size (15%) | Maturity / Fallback (15%) | Weighted Score (/5.0) |
 |---|---:|---:|---:|---:|---:|---:|
-| **A1. `ui-sdk` (`@ui-sdk/react` + `@ui-sdk/core` pinned `0.1.0-beta.17`, `Apache-2.0`) + Tailwind CSS `4.3.5` + `lucide-react 1.79.0`** *(Selected per Charter/User Directive; `A2` pre-approved fallback)* | **5.0** (`Apache-2.0`, built natively for React 19+) | **4.8** (Clean headless/composable token model with Tailwind v4) | **4.5** (Composable primitives; verify focus traps in `v0.1` Implementation CI) | **4.8** (Lightweight, zero CSS-in-JS runtime) | **3.6** (`0.1.0-beta.17` early beta — mitigated by exact pin, `@allegedly/ui-chrome` wrapper, & `A2` fallback) | **4.61** *(Selected per Charter/User Directive; `A2` pre-approved fallback)* |
+| **A1. `ui-sdk` (`@ui-sdk/react` + `@ui-sdk/core` pinned `0.1.0-beta.17`, `Apache-2.0`) + Tailwind CSS `4.3.5` + `lucide-react 1.79.0`** *(Selected per Charter/User Directive; `A2` pre-approved fallback)* | **5.0** (`Apache-2.0`, built natively for React 19+) | **4.8** (Clean headless/composable token model with Tailwind v4) | **4.5** (Composable primitives; verify focus traps in `v0.1` Implementation CI) | **4.8** (Lightweight, zero CSS-in-JS runtime) | **3.6** (`0.1.0-beta.17` early beta — mitigated by exact pin, `@avalon/ui-chrome` wrapper, & `A2` fallback) | **4.61** *(Selected per Charter/User Directive; `A2` pre-approved fallback)* |
 | **A2. `shadcn/ui 4.23.0` + Radix Primitives (`MIT`) + Tailwind CSS `4.3.5`** *(Pre-Approved Fallback)* | **5.0** (`MIT`, React 19 compatible) | **4.8** (Copy-owned Tailwind components) | **4.9** (Battle-tested WAI-ARIA Radix primitives) | **4.6** | **4.9** (`128,991★`, broad production track record) | **4.85** *(fallback if `ui-sdk` beta blocks)* |
 | **A3. MUI / Ant Design / BlueprintJS** *(Rejected)* | **4.2** (`MIT`/`Apache-2.0`, heavier React 19 lag) | **2.2** (Fights Tailwind v4 & TOML semantic tokens) | **4.2** | **2.0** (Heavy runtime CSS-in-JS & bundle overhead) | **4.5** | **3.42** |
 
-*Why A1 is selected despite A2's higher maturity score (`RT3-14`):* Project governance (`AGENTS.md` + Team Memory) explicitly selected **`ui-sdk` (`Apache-2.0`)** per Charter/User Directive as Allegedly's primary UI kit to standardize on an `Apache-2.0` React 19+ primitive architecture aligned with Allegedly's own `Apache-2.0` license. To neutralize beta volatility without ignoring the numeric maturity gap, `@ui-sdk/react` and `@ui-sdk/core` are **exact-version pinned (`"0.1.0-beta.17"`, no `^` caret)** behind `@allegedly/ui-chrome/primitives/` so `A2` (`shadcn/ui + Radix`, `MIT`) remains a zero-rewrite, pre-approved fallback if beta churn impacts a milestone.
+*Why A1 is selected despite A2's higher maturity score (`RT3-14`):* Project governance (`AGENTS.md` + Team Memory) explicitly selected **`ui-sdk` (`Apache-2.0`)** per Charter/User Directive as Avalon's primary UI kit to standardize on an `Apache-2.0` React 19+ primitive architecture aligned with Avalon's own `Apache-2.0` license. To neutralize beta volatility without ignoring the numeric maturity gap, `@ui-sdk/react` and `@ui-sdk/core` are **exact-version pinned (`"0.1.0-beta.17"`, no `^` caret)** behind `@avalon/ui-chrome/primitives/` so `A2` (`shadcn/ui + Radix`, `MIT`) remains a zero-rewrite, pre-approved fallback if beta churn impacts a milestone.
 
 ### 2B. Docking & Multi-Pane Workspace Manager
 
@@ -69,12 +69,12 @@ Weights: **Permissive MIT License Hygiene (30%)**, **Deterministic JSON Layout S
    - Install `@ui-sdk/react` and `@ui-sdk/core` exclusively via **`pnpm`** with exact version pins (`"0.1.0-beta.17"`, no `^` caret); if pnpm's release-age security policy blocks a freshly published beta version, stop and ask the user before overriding.
    - Follow the `ui-sdk` skill if installed in the workspace toolchain.
    - Always read `node_modules/@ui-sdk/react/docs/llms.txt` before consuming `ui-sdk` APIs; search `core.md` and read `rendering.md` before building new components.
-   - Wrap all `ui-sdk` primitives inside `@allegedly/ui-chrome/primitives/` so no feature package imports `@ui-sdk/*` directly.
+   - Wrap all `ui-sdk` primitives inside `@avalon/ui-chrome/primitives/` so no feature package imports `@ui-sdk/*` directly.
    - **Strict Hot-Path Boundary (`SV-14`):** `ui-sdk` and React state are strictly confined to non-hot-path UI chrome; zero React reconciliations are permitted in `60 fps` charts or `30+ Hz` DOM Ladder / Time & Sales panels (`[[0004-orderflow-gpu-and-hotpath-renderer]]`).
-3. **Pre-Approved Fallback:** If `ui-sdk` `0.1.0-beta` API breaks or lacks a required accessible primitive (e.g., nested context menu, focus-trapped popover, virtualized combobox) blocking a milestone, swap the affected primitives inside `@allegedly/ui-chrome/primitives/` to **`shadcn/ui 4.23.0` + Radix Primitives (`MIT`)**.
+3. **Pre-Approved Fallback:** If `ui-sdk` `0.1.0-beta` API breaks or lacks a required accessible primitive (e.g., nested context menu, focus-trapped popover, virtualized combobox) blocking a milestone, swap the affected primitives inside `@avalon/ui-chrome/primitives/` to **`shadcn/ui 4.23.0` + Radix Primitives (`MIT`)**.
 
 ### 3.2 Docking Workbench & Hard CI License Ban
-1. **Adopt `dockview 8.9.1` + `dockview-react 8.9.1` (`MIT`)** wrapped behind a thin `WorkspaceHost` TypeScript interface inside `@allegedly/ui-chrome` (isolating Allegedly from Dockview's single-maintainer bus factor and enabling drop-in replacement by `caplin/FlexLayout v0.11.2` `MIT`).
+1. **Adopt `dockview 8.9.1` + `dockview-react 8.9.1` (`MIT`)** wrapped behind a thin `WorkspaceHost` TypeScript interface inside `@avalon/ui-chrome` (isolating Avalon from Dockview's single-maintainer bus factor and enabling drop-in replacement by `caplin/FlexLayout v0.11.2` `MIT`).
 2. **Hard CI Ban on `dockview-enterprise`:** `v0.1` Implementation CI (post-Phase-5) runs an automated check on every PR asserting zero occurrences of `dockview-enterprise` in `package.json`, `pnpm-lock.yaml`, and `node_modules/.pnpm` (proven clean in `S03`).
 3. **Multi-Monitor Pop-Outs:** Detached panels spawn native Tauri `WebviewWindow` instances coordinated by the Rust Workspace State Hub (`state_rev: u64`, `[[0002-desktop-shell-and-binary-ipc]]`, `[[IPC-Contract]]`), rather than unverified `window.open()` pop-outs.
 
@@ -106,7 +106,7 @@ Weights: **Permissive MIT License Hygiene (30%)**, **Deterministic JSON Layout S
 
 ### Negative
 - **`ui-sdk` Beta API Volatility Risk:** `@ui-sdk/react` `"0.1.0-beta.17"` is pre-1.0 software; minor releases may introduce breaking prop or styling changes prior to `1.0` (mitigated via exact version pinning).
-- **Thin Adapter Boilerplate:** Wrapping both `ui-sdk` (`@allegedly/ui-chrome/primitives/`) and `Dockview` (`WorkspaceHost`) adds modest upfront abstraction code to guarantee clean fallbacks.
+- **Thin Adapter Boilerplate:** Wrapping both `ui-sdk` (`@avalon/ui-chrome/primitives/`) and `Dockview` (`WorkspaceHost`) adds modest upfront abstraction code to guarantee clean fallbacks.
 
 ### Risks & Explicit `UNVERIFIED` Gaps
 1. **`ui-sdk` Runtime & Bundle Benchmark (`UNVERIFIED`):** `ui-sdk` (`"0.1.0-beta.17"`) was not yet compiled into a Phase 2 spike (`S03`/`S04` used plain React `19.3.1` + Tailwind `4.3.5`). The first `v0.1` implementation PR (post-Phase-5) installing `@ui-sdk/react` + `@ui-sdk/core` via `pnpm` (exact pin, no `^`) must verify bundle delta, React 19.3 compatibility, WAI-ARIA keyboard navigation, and zero release-age policy conflicts.
@@ -117,7 +117,7 @@ Weights: **Permissive MIT License Hygiene (30%)**, **Deterministic JSON Layout S
 
 ## 5. Reversal Cost
 
-- **Low (3–5 Engineering Days) to Swap `ui-sdk` → `shadcn/ui + Radix`:** Because all UI kit calls live inside `@allegedly/ui-chrome/primitives/` and share Tailwind CSS `4.3.5` + semantic `theme.toml` CSS variables, swapping individual or all primitives to `shadcn/ui 4.23.0` + Radix (`MIT`) leaves all domain views and Rust crates untouched.
+- **Low (3–5 Engineering Days) to Swap `ui-sdk` → `shadcn/ui + Radix`:** Because all UI kit calls live inside `@avalon/ui-chrome/primitives/` and share Tailwind CSS `4.3.5` + semantic `theme.toml` CSS variables, swapping individual or all primitives to `shadcn/ui 4.23.0` + Radix (`MIT`) leaves all domain views and Rust crates untouched.
 - **Medium (1–2 Engineering Weeks) to Swap `Dockview` → `caplin/FlexLayout`:** Confined to the `WorkspaceHost` adapter and a versioned Layout JSON migration helper (`schema_version` field in `workspace.toml`).
 
 ---

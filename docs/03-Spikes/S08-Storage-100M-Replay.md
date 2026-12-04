@@ -33,7 +33,7 @@ code_refs:
      - **64-bit `u64` TPO Bitmask (`popcnt` + bitwise split):** **`2.10 ns/tick`** (`95×` faster than R05's `< 200 ns` target), zero-rescan bitwise split verified.
      - **L2 Conservative Queue-Position Fill Sanity Check:** Passed (100-lot resting bid queue vs. 10-lot touch does not prematurely fill).
   5. **Lean Core Storage Binary Footprint:** Stripped `s08-storage-100m-replay` (`arrow v60.2.0` + `parquet v60.2.0` + `zstd` + `rusqlite v0.43.0` bundled + `rtrb` + `sha2`) measured **`3.05 MiB` `gzip-9` (`+2.91 MiB` vs baseline) / `2.09 MiB` `xz-6` (`+1.98 MiB` vs baseline)** — clearing R07's `<= 8 MB` compressed gate by **`2.75×–4.0×`** even without `opt-level = "z"`.
-  6. **Disk Cleanup Verified:** All temporary multi-GB/multi-hundred-MB Parquet and SQLite files (`406M` across 20 partitions) in `/tmp/allegedly-s08-bench/` were deleted immediately after recording exact sizes and SHA-256 digests (`ls -la /tmp/allegedly-s08-bench/` confirmed `0` files remaining).
+  6. **Disk Cleanup Verified:** All temporary multi-GB/multi-hundred-MB Parquet and SQLite files (`406M` across 20 partitions) in `/tmp/avalon-s08-bench/` were deleted immediately after recording exact sizes and SHA-256 digests (`ls -la /tmp/avalon-s08-bench/` confirmed `0` files remaining).
 - **Why `PASS-WITH-CAVEAT` (Honest Scope Disclosures):**
   1. **Synthetic 100M Trades vs. L2/L3 Delta Archive & `DataFusion` Size Probe (`UNVERIFIED`):** S08 scaled trade storage/replay to **`100,000,000` fixed-point ticks** (100× larger than R07's 1M-trade minimum) and verified the L2 conservative queue-fill invariant, but did not ingest a `10M`-row L2 MBP delta Parquet archive or compile a standalone `Apache DataFusion v56.0.0` size probe. Because pure `parquet` + `rusqlite` already hits `5.22 ms` cold seeks at `+2.91 MiB` gzip-9, omitting `DataFusion` from core and delegating ad-hoc SQL to an optional DuckDB CLI/sidecar over the shared Hive Parquet vault is already validated.
   2. **Cross-OS SHA-256 Determinism (`UNVERIFIED` on Linux/Windows):** Dual-run SHA-256 replay identity was proven on `aarch64-apple-darwin`; cross-OS (`x86_64-unknown-linux-gnu`) SHA-256 parity belongs in Phase 3 CI.
@@ -49,8 +49,8 @@ code_refs:
 - **Toolchain:** `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1 (5f94df478 2026-08-27)`
 - **Git Base Commit (before S08 edits):** `6507faf`
 - **Build & Data Isolation:**
-  - `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target` (verified zero `target/` inside vault).
-  - Temporary benchmark vault strictly under `/tmp/allegedly-s08-bench/vault` (enforced via runtime assertion rejecting any path containing `/Documents/Obsidian/`), deleted after recording exact byte counts and SHA-256 digests.
+  - `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target` (verified zero `target/` inside vault).
+  - Temporary benchmark vault strictly under `/tmp/avalon-s08-bench/vault` (enforced via runtime assertion rejecting any path containing `/Documents/Obsidian/`), deleted after recording exact byte counts and SHA-256 digests.
 
 ### 2.2 Locked Crate & License Audit
 | Crate | Exact Locked Version | License | Role in S08 |
@@ -64,8 +64,8 @@ code_refs:
 
 ### 2.3 Reproducible Run Commands
 ```bash
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
-mkdir -p /tmp/allegedly-s08-bench
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
+mkdir -p /tmp/avalon-s08-bench
 
 # 1. Run release unit tests (32-byte struct layouts, Footprint zero-drift, Dyadic VRVP parity, TPO split, SPSC)
 cargo test --release --manifest-path spikes/S08-storage-100m-replay/Cargo.toml -- --nocapture
@@ -74,12 +74,12 @@ cargo test --release --manifest-path spikes/S08-storage-100m-replay/Cargo.toml -
 cargo run --release --manifest-path spikes/S08-storage-100m-replay/Cargo.toml
 
 # 3. Measure stripped binary size (in /tmp) and clean up temp multi-GB/MB vault files
-cp "$CARGO_TARGET_DIR/release/s08-storage-100m-replay" /tmp/allegedly-s08-bench/s08-stripped
-strip /tmp/allegedly-s08-bench/s08-stripped
-stat -f%z /tmp/allegedly-s08-bench/s08-stripped
-gzip -9 -c /tmp/allegedly-s08-bench/s08-stripped | wc -c
-xz -6 -c /tmp/allegedly-s08-bench/s08-stripped | wc -c
-rm -rf /tmp/allegedly-s08-bench/vault /tmp/allegedly-s08-bench/s08-stripped
+cp "$CARGO_TARGET_DIR/release/s08-storage-100m-replay" /tmp/avalon-s08-bench/s08-stripped
+strip /tmp/avalon-s08-bench/s08-stripped
+stat -f%z /tmp/avalon-s08-bench/s08-stripped
+gzip -9 -c /tmp/avalon-s08-bench/s08-stripped | wc -c
+xz -6 -c /tmp/avalon-s08-bench/s08-stripped | wc -c
+rm -rf /tmp/avalon-s08-bench/vault /tmp/avalon-s08-bench/s08-stripped
 ```
 
 ---
@@ -169,7 +169,7 @@ All **`4 / 4`** release tests passed in **`0.28 s`**:
 
 ## 6. Phase 3 ADR Recommendations
 
-1. **ADR-S08-1 (Canonical 3-Tier Local Storage Lock):** Lock Allegedly's local storage engine to:
+1. **ADR-S08-1 (Canonical 3-Tier Local Storage Lock):** Lock Avalon's local storage engine to:
    - **Hot:** `rtrb` (`v0.4.1`) lock-free SPSC rings (`4,096`–`16,384` slots sized for low queueing latency with coalescing to `30–60 Hz` UI snapshots).
    - **Warm:** `rusqlite` (`v0.43.0`, WAL mode, `synchronous = NORMAL`) for instruments, calendars, layouts, and Parquet partition `(min_ts_ns, max_ts_ns)` index.
    - **Cold:** Hive-partitioned Parquet 2.0 via `arrow`/`parquet` (`v60.2.0`, Zstd-3, `DELTA_BINARY_PACKED` on `ts_event`/`price_fp`, `200,000`-row groups) — **zero embedded DuckDB or DataFusion in core binary**, keeping DuckDB strictly as an optional user/sidecar analytics engine reading the exact same Parquet files.
@@ -190,8 +190,8 @@ All **`4 / 4`** release tests passed in **`0.28 s`**:
 
 | Source ID | Artifact / Reference | URL / Path | Retrieved | How Verified | Confidence |
 |---|---|---|---|---|---|
-| `S08-S01` | Spike S08 100M-Tick Benchmark Harness & Unit Tests | [spikes/S08-storage-100m-replay/src/main.rs](file:///Users/abelmora/Documents/Obsidian/Allegedly/spikes/S08-storage-100m-replay/src/main.rs) | 2026-11-24 | Compiled & executed release build (`cargo test --release`, `cargo run --release`) on Apple M2 | High |
-| `S08-S02` | Hive Parquet 2.0 + SQLite WAL Vault & `F_NOCACHE` Seek Engine | [spikes/S08-storage-100m-replay/src/vault.rs](file:///Users/abelmora/Documents/Obsidian/Allegedly/spikes/S08-storage-100m-replay/src/vault.rs) | 2026-11-24 | Generated, replayed, seek-tested, hashed, and cleaned up `100M`-tick vault (`406.24 MiB`) | High |
-| `S08-S03` | Fixed-Point `i64`/`i128` Footprint, 16-ary Dyadic VRVP & 64-bit TPO Engine | [spikes/S08-storage-100m-replay/src/orderflow.rs](file:///Users/abelmora/Documents/Obsidian/Allegedly/spikes/S08-storage-100m-replay/src/orderflow.rs) | 2026-11-24 | Executed `5M`-tick stream + `10,000` random 100k-bar VRVP queries + `4/4` unit tests | High |
-| `S08-S04` | Phase 1 Research & Pre-Declared Gates (`R05`, `R07`) | [02-Research/R07-Storage-Replay-Backtest.md](file:///Users/abelmora/Documents/Obsidian/Allegedly/02-Research/R07-Storage-Replay-Backtest.md) | 2026-11-24 | Direct workspace read (`R05`, `R07`) | High |
-| `S08-S05` | Allegedly Charter Constraints & Glossary | [01-Charter/Constraints.md](file:///Users/abelmora/Documents/Obsidian/Allegedly/01-Charter/Constraints.md) | 2026-11-24 | Direct workspace read | High |
+| `S08-S01` | Spike S08 100M-Tick Benchmark Harness & Unit Tests | [spikes/S08-storage-100m-replay/src/main.rs](file:///Users/abelmora/Documents/Obsidian/Avalon/spikes/S08-storage-100m-replay/src/main.rs) | 2026-11-24 | Compiled & executed release build (`cargo test --release`, `cargo run --release`) on Apple M2 | High |
+| `S08-S02` | Hive Parquet 2.0 + SQLite WAL Vault & `F_NOCACHE` Seek Engine | [spikes/S08-storage-100m-replay/src/vault.rs](file:///Users/abelmora/Documents/Obsidian/Avalon/spikes/S08-storage-100m-replay/src/vault.rs) | 2026-11-24 | Generated, replayed, seek-tested, hashed, and cleaned up `100M`-tick vault (`406.24 MiB`) | High |
+| `S08-S03` | Fixed-Point `i64`/`i128` Footprint, 16-ary Dyadic VRVP & 64-bit TPO Engine | [spikes/S08-storage-100m-replay/src/orderflow.rs](file:///Users/abelmora/Documents/Obsidian/Avalon/spikes/S08-storage-100m-replay/src/orderflow.rs) | 2026-11-24 | Executed `5M`-tick stream + `10,000` random 100k-bar VRVP queries + `4/4` unit tests | High |
+| `S08-S04` | Phase 1 Research & Pre-Declared Gates (`R05`, `R07`) | [02-Research/R07-Storage-Replay-Backtest.md](file:///Users/abelmora/Documents/Obsidian/Avalon/02-Research/R07-Storage-Replay-Backtest.md) | 2026-11-24 | Direct workspace read (`R05`, `R07`) | High |
+| `S08-S05` | Avalon Charter Constraints & Glossary | [01-Charter/Constraints.md](file:///Users/abelmora/Documents/Obsidian/Avalon/01-Charter/Constraints.md) | 2026-11-24 | Direct workspace read | High |

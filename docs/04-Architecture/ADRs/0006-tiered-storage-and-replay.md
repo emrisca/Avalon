@@ -26,13 +26,13 @@ code_refs:
 - **Status:** `proposed`
 - **Date:** `2026-11-24`
 - **Owner:** `architect`
-- **Scope:** Allegedly (`Apache-2.0`), macOS (Apple Silicon + Intel) & Windows 10/11 first *(Linux deferred post-v1.0)*
+- **Scope:** Avalon (`Apache-2.0`), macOS (Apple Silicon + Intel) & Windows 10/11 first *(Linux deferred post-v1.0)*
 
 ---
 
 ## 1. Context & Problem Statement
 
-Allegedly is a local-first order-flow terminal (`Constraints` #3, #5, #7) that must ingest high-rate live tick/L2 feeds (`>= 20k` ticks/s per `KC-05`), persist months of fixed-point `i64` tick history in open user-owned files, seek arbitrarily across `100,000,000+` ticks in milliseconds, reconstruct Footprint/Volume Profile/TPO state at `60 fps` (`< 0.25 ms` VRVP recomputation per `R05`/`SV-12`), and stay inside a **`< 40 MB` desktop installer** and **`< 300 MB` idle RAM** budget (`SV-13`, `SV-20`).
+Avalon is a local-first order-flow terminal (`Constraints` #3, #5, #7) that must ingest high-rate live tick/L2 feeds (`>= 20k` ticks/s per `KC-05`), persist months of fixed-point `i64` tick history in open user-owned files, seek arbitrarily across `100,000,000+` ticks in milliseconds, reconstruct Footprint/Volume Profile/TPO state at `60 fps` (`< 0.25 ms` VRVP recomputation per `R05`/`SV-12`), and stay inside a **`< 40 MB` desktop installer** and **`< 300 MB` idle RAM** budget (`SV-13`, `SV-20`).
 
 Phase 1 research (`R07-Storage-Replay-Backtest.md`) uncovered two decisive constraints:
 - **Binary Size Trap:** `duckdb v2.0.1` (`MIT`) release libraries weigh `18.4–26.9 MB` compressed (`38.9 MB` macOS universal), which would consume over half the `< 40 MB` installer budget if statically embedded alongside Tauri v2, Wasmtime, and Luau.
@@ -46,7 +46,7 @@ Phase 2 Spikes `S05` and `S08` empirically validated a pure-Rust tiered storage 
 
 Adopt a **3-tier pure-Rust local-first storage architecture** with **Apache Parquet 2.0 as the canonical open cold contract** and **optional out-of-process DuckDB CLI/sidecar interoperability**:
 
-1. **Tier 0 — Hot In-Memory Pipeline (`allegedly-orderflow` + `rtrb v0.4.1`, `MIT OR Apache-2.0`):**
+1. **Tier 0 — Hot In-Memory Pipeline (`avalon-orderflow` + `rtrb v0.4.1`, `MIT OR Apache-2.0`):**
    - Lock-free wait-free SPSC `rtrb` ring buffers decouple network ingest from order-flow aggregation and UI frame snapshots.
    - Zero-float `i64`/`i128` Footprint engine stored in a **flat contiguous `FootprintSlabArena`** (`32 B` `FootprintCell` + `64 B` bar headers, fixing S08's per-bar `Vec` RSS growth), indexed by a **16-ary Dyadic Segment Tree** for Visible-Range Volume Profile (VRVP) and **`u128` TPO bitmasks** (+ variable-word `Vec<u64>` bitset for multi-day composites, avoiding 64-period truncation on 15m 24h / weekly profiles).
 2. **Tier 1 — Hot/Warm Live Capture & Metadata Catalog (`.atvault` + `rusqlite v0.43.0` bundled WAL, `MIT` / Public Domain):**
@@ -57,7 +57,7 @@ Adopt a **3-tier pure-Rust local-first storage architecture** with **Apache Parq
    - Hive-partitioned **Parquet 2.0** (`venue=<V>/symbol=<S>/date=<YYYY-MM-DD>/part-*.parquet`) with `ZSTD(3)`, `DELTA_BINARY_PACKED` on `ts_event`/`price_fp`, dictionary encoding on `qty_fp`/`aggressor_side`/`flags`, and `200,000`-row groups with chunk min/max statistics.
    - Pre-computed `footprints_1m` Parquet rollups accelerate multi-month chart boot; raw `l2_mbp`/`l3_mbo` recording is **opt-in per instrument with explicit retention quotas** to prevent SSD exhaustion.
    - Native zero-cost offline importers: **`databento/dbn v0.75.0`** (`Apache-2.0`), CSV/Parquet, NinjaTrader `.txt`, and user-initiated Dukascopy `.bi5` (`OtcIndicative`). **Zero Sierra Chart `.scid` support.**
-   - **Omit embedded DuckDB and embedded DataFusion from core binary:** Users needing ad-hoc SQL analytics point an optional external **DuckDB `v2.0.1` (`MIT`)** sidecar/CLI directly at `<ALLEGEDLY_HOME>/vault/ticks/**/*.parquet` with zero ETL or schema translation.
+   - **Omit embedded DuckDB and embedded DataFusion from core binary:** Users needing ad-hoc SQL analytics point an optional external **DuckDB `v2.0.1` (`MIT`)** sidecar/CLI directly at `<AVALON_HOME>/vault/ticks/**/*.parquet` with zero ETL or schema translation.
 
 ---
 
@@ -98,12 +98,12 @@ Adopt a **3-tier pure-Rust local-first storage architecture** with **Apache Parq
 ## 5. Consequences
 
 ### Positive
-- **Zero-ETL Ecosystem Interoperability:** Because Allegedly writes clean Hive-partitioned Parquet 2.0 files (`4.26 B/tick`), users can query their own tick vault immediately with external DuckDB, Polars, Python `pyarrow`, R, or `nautilus_trader` without exporting a single byte.
+- **Zero-ETL Ecosystem Interoperability:** Because Avalon writes clean Hive-partitioned Parquet 2.0 files (`4.26 B/tick`), users can query their own tick vault immediately with external DuckDB, Polars, Python `pyarrow`, R, or `nautilus_trader` without exporting a single byte.
 - **Tiny Core Footprint & Bounded Streaming RAM:** Full `100M`-tick streaming replay held `34.44 MiB` RSS and the entire storage/catalog/ring stack added only `+2.91 MiB` (`gzip-9`).
-- **Two-Stage Pruning Eliminates Heavy Query Engines:** Combining a `20 KiB` SQLite WAL partition table with Parquet `ts_event` row-group statistics pruned `99.58%` of row groups (`5.22 ms` cold `F_NOCACHE` seek), proving Allegedly does not need a heavyweight SQL optimizer embedded in its core binary.
+- **Two-Stage Pruning Eliminates Heavy Query Engines:** Combining a `20 KiB` SQLite WAL partition table with Parquet `ts_event` row-group statistics pruned `99.58%` of row groups (`5.22 ms` cold `F_NOCACHE` seek), proving Avalon does not need a heavyweight SQL optimizer embedded in its core binary.
 
 ### Negative & Trade-Offs
-- **No Built-In Ad-Hoc SQL Console Without DuckDB Sidecar:** Users wanting arbitrary SQL `JOIN`/`GROUP BY` screening inside Allegedly must install or enable the optional DuckDB CLI/sidecar (zero core bloat, slight UX step for SQL power users).
+- **No Built-In Ad-Hoc SQL Console Without DuckDB Sidecar:** Users wanting arbitrary SQL `JOIN`/`GROUP BY` screening inside Avalon must install or enable the optional DuckDB CLI/sidecar (zero core bloat, slight UX step for SQL power users).
 - **Two-Format Compaction Lifecycle:** Maintaining `.atvault` live capture segments + background compaction into Cold Parquet requires deterministic crash recovery (idempotent compaction keyed by `sha256_hex` and atomic SQLite catalog registration).
 - **Mandatory Slab Arena Refactor for 100k-Bar Materialized Footprints:** S08 revealed `260.77 MiB` RSS when holding 100k cloned `FootprintBar`s with per-bar `Vec<FootprintCell>`; `v0.1` implementation (post-Phase-5) must ship `FootprintSlabArena` (`Data-Model.md` §3.2) to keep large materialized viewports well under `< 300 MB` total app RAM.
 
@@ -131,7 +131,7 @@ Re-open ADR-0006 if any of the following occurs:
 
 ## 8. Evidence Links & `UNVERIFIED` Items
 
-- **Primary Evidence:** [`03-Spikes/S08-Storage-100M-Replay.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/03-Spikes/S08-Storage-100M-Replay.md), [`03-Spikes/S05-Live-Ingest-TickVault.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/03-Spikes/S05-Live-Ingest-TickVault.md), [`02-Research/R07-Storage-Replay-Backtest.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/02-Research/R07-Storage-Replay-Backtest.md), [`04-Architecture/Data-Model.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/04-Architecture/Data-Model.md), [`06-Risk/License-Registry.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/06-Risk/License-Registry.md).
+- **Primary Evidence:** [`03-Spikes/S08-Storage-100M-Replay.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/03-Spikes/S08-Storage-100M-Replay.md), [`03-Spikes/S05-Live-Ingest-TickVault.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/03-Spikes/S05-Live-Ingest-TickVault.md), [`02-Research/R07-Storage-Replay-Backtest.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/02-Research/R07-Storage-Replay-Backtest.md), [`04-Architecture/Data-Model.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/04-Architecture/Data-Model.md), [`06-Risk/License-Registry.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/06-Risk/License-Registry.md).
 - **`UNVERIFIED` Item 1 — `10M`-Row L2 MBP Delta Parquet Archive & `DataFusion` Size Probe:** S08 scaled trade ticks to `100M` (`4.26 B/tick`) and verified L2 queue-fill invariants, but did not benchmark a `10M`-row L2 MBP Parquet dataset or compile a standalone `DataFusion v56.0.0` size probe (`S08` Caveat #1).
 - **`UNVERIFIED` Item 2 — Cross-OS SHA-256 Replay Parity (`Windows`) & macOS `PRAGMA fullfsync = ON` Batched WAL Benchmark:** S08 proved dual-run SHA-256 bit-identity on macOS `arm64`; verifying identical SHA-256 digests on `x86_64-pc-windows-msvc` and measuring single-transaction batched Kill-Switch WAL latency under `PRAGMA fullfsync = ON` on macOS APFS are mandatory `v0.1` Implementation CI (post-Phase-5) gates.
 - **`UNVERIFIED` Item 3 — Real Databento Portal `.dbn.zst` Fixture & MotiveWave Raw Tick CSV Layout:** Real user-downloaded CME `.dbn.zst` verification (`S05`) and MotiveWave raw tick CSV export columns (`R07-S18`) remain human verification steps.

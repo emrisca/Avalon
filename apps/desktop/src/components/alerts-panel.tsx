@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SettingsCogIcon, UiButton, UiInput, UiSelect, UiSwitch } from "@allegedly/ui-chrome";
+import { SettingsCogIcon, UiButton, UiInput, UiSelect, UiSwitch } from "@avalon/ui-chrome";
 import {
   ALERT_TRIGGER_LABELS,
   formatAlertConditionSummary,
@@ -727,7 +727,7 @@ export function AlertsPanel({
                   </label>
                   <UiInput
                     id="phone-ntfy-topic"
-                    placeholder="my-allegedly-alerts-9f2a"
+                    placeholder="my-avalon-alerts-9f2a"
                     value={phoneDraft.ntfy_topic}
                     onChange={(e) =>
                       setPhoneDraft((prev) => ({ ...prev, ntfy_topic: e.target.value }))
@@ -1053,7 +1053,7 @@ export function AlertsPanel({
               <UiInput
                 id="email-from-input"
                 type="text"
-                placeholder="Allegedly Alerts <onboarding@resend.dev>"
+                placeholder="Avalon Alerts <onboarding@resend.dev>"
                 value={emailDraft.from_email}
                 onChange={(e) => setEmailDraft((prev) => ({ ...prev, from_email: e.target.value }))}
               />

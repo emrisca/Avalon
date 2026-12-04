@@ -1,6 +1,6 @@
 import { UiSelect } from "./primitives";
 import { useEffect, useState } from "react";
-import type { BootConfig } from "@allegedly/ipc-client";
+import type { BootConfig } from "@avalon/ipc-client";
 import { Button } from "@ui-sdk/react/button";
 import {
   Command,
@@ -152,8 +152,8 @@ const DEFAULT_FAVORITE_TIMEFRAMES: readonly string[] = [
   "M",
 ];
 
-const FAVORITE_TF_STORAGE_KEY = "allegedly.favorite_timeframes.v1";
-const CUSTOM_TF_STORAGE_KEY = "allegedly.custom_timeframes.v1";
+const FAVORITE_TF_STORAGE_KEY = "avalon.favorite_timeframes.v1";
+const CUSTOM_TF_STORAGE_KEY = "avalon.custom_timeframes.v1";
 
 type CustomIntervalUnit = "t" | "s" | "m" | "h" | "D" | "W" | "M";
 

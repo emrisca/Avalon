@@ -93,7 +93,7 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
   private workspace: WorkspaceState = {
     state_rev: 0,
     link_group_symbols: { A: "BTC/USD" },
-    active_theme: "allegedly-dark",
+    active_theme: "avalon-dark",
     live_armed: false,
     selected_object_id: null,
   };
@@ -916,7 +916,7 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
           timeframe: string;
         };
         const lines = [
-          "# Allegedly Workspace Settings-as-Code (.atworkspace.toml)",
+          "# Avalon Workspace Settings-as-Code (.atworkspace.toml)",
           "schema_version = 1",
           `workspace_name = "${name.replaceAll("\"", "")}"`,
           `active_symbol = "${symbol.replaceAll("\"", "")}"`,

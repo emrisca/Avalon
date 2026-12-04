@@ -34,7 +34,7 @@ export const DEFAULT_ALERT_SOUND_SETTINGS: AlertSoundSettings = {
   volume: 0.7,
 };
 
-export const ALERT_SOUND_STORAGE_KEY = "allegedly.alert_sound_settings.v1";
+export const ALERT_SOUND_STORAGE_KEY = "avalon.alert_sound_settings.v1";
 
 function isValidPreset(value: unknown): value is AlertSoundPreset {
   return typeof value === "string" && (ALERT_SOUND_PRESETS as readonly string[]).includes(value);

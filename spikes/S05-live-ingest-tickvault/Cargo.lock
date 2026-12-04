@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "allegedly-s05-live-ingest-tickvault"
+name = "avalon-s05-live-ingest-tickvault"
 version = "0.1.0"
 dependencies = [
  "chrono",

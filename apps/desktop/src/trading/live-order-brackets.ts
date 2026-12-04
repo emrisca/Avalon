@@ -1,4 +1,4 @@
-import type { PaperAccountSnapshot } from "@allegedly/ipc-client";
+import type { PaperAccountSnapshot } from "@avalon/ipc-client";
 
 export interface OrderBracket {
   takeProfit?: number;

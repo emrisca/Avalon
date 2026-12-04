@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BuiltinStudyKind, StudyRunResponse } from "@allegedly/ipc-client";
-import { useDraggableDialog } from "@allegedly/ui-chrome";
+import type { BuiltinStudyKind, StudyRunResponse } from "@avalon/ipc-client";
+import { useDraggableDialog } from "@avalon/ui-chrome";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -59,8 +59,8 @@ interface CatalogEntry {
     | { kind: "luau"; script: string };
 }
 
-const INDICATOR_FAVORITES_KEY = "allegedly.indicatorFavorites.v1";
-const SAVED_LUAU_SCRIPTS_KEY = "allegedly.luauScripts.v1";
+const INDICATOR_FAVORITES_KEY = "avalon.indicatorFavorites.v1";
+const SAVED_LUAU_SCRIPTS_KEY = "avalon.luauScripts.v1";
 
 export const DEFAULT_INDICATOR_FAVORITES: readonly string[] = [
   "wilder_rsi-14",
@@ -871,7 +871,7 @@ export function IndicatorsDialog({
                 <p className="mt-1.5 text-[12px] leading-relaxed text-[#9aa1b2]">
                   Corporate balance-sheet feeds and quarterly EPS filings are unavailable while
                   running in local <span className="font-mono text-[#d4d8e2]">OFFLINE_MODE</span>{" "}
-                  paper simulation. Allegedly never fabricates financial ratios. Available on-device
+                  paper simulation. Avalon never fabricates financial ratios. Available on-device
                   session metrics can be added below:
                 </p>
 

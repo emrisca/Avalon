@@ -1,7 +1,7 @@
 import Base
-import ./allegedly_core.bend as Core
+import ./avalon_core.bend as Core
 
-# Formal specification laws for Allegedly's zero-float financial & chart core.
+# Formal specification laws for Avalon's zero-float financial & chart core.
 # Verified by `bend bend/PROOF.bend --verdict` (Bend2 + Lean-proven kernel).
 
 # 1. Merging two candles preserves the exact opening price of the first candle.

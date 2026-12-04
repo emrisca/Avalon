@@ -1,4 +1,4 @@
-import { parseColorWithOpacity } from "@allegedly/ui-chrome";
+import { parseColorWithOpacity } from "@avalon/ui-chrome";
 
 export const DEFAULT_TPO_SETTINGS = {
   valueArea: 70,
@@ -30,7 +30,7 @@ export const TPO_COLOR_FIELDS = [
 export function loadTpoSettings(): TpoSettings {
   const settings = { ...DEFAULT_TPO_SETTINGS };
   try {
-    const saved = JSON.parse(localStorage.getItem("allegedly.tpo.settings") ?? "{}");
+    const saved = JSON.parse(localStorage.getItem("avalon.tpo.settings") ?? "{}");
     if (!saved || typeof saved !== "object") return settings;
     for (const [key] of TPO_COLOR_FIELDS) {
       if (
@@ -56,7 +56,7 @@ export function loadTpoSettings(): TpoSettings {
 
 export function loadTpoMerges(symbol: string): number[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(`allegedly.tpo.merges.${symbol}`) ?? "[]");
+    const saved: unknown = JSON.parse(localStorage.getItem(`avalon.tpo.merges.${symbol}`) ?? "[]");
     if (Array.isArray(saved)) return saved.filter((day): day is number => Number.isSafeInteger(day));
   } catch {
     // Settings remain usable when storage is unavailable.
@@ -66,7 +66,7 @@ export function loadTpoMerges(symbol: string): number[] {
 
 export function saveTpoPreference(key: string, value: TpoSettings | number[]): void {
   try {
-    localStorage.setItem(`allegedly.tpo.${key}`, JSON.stringify(value));
+    localStorage.setItem(`avalon.tpo.${key}`, JSON.stringify(value));
   } catch {
     // The current chart still uses the updated setting.
   }

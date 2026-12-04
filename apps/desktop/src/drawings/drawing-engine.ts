@@ -536,7 +536,7 @@ export function getDrawingToolMeta(kind: DrawingToolKind): DrawingToolMeta {
   );
 }
 
-const FAVORITES_STORAGE_KEY = "allegedly.drawing_favorites.v1";
+const FAVORITES_STORAGE_KEY = "avalon.drawing_favorites.v1";
 
 export function loadStoredFavorites(): PlacedDrawingKind[] {
   if (typeof window === "undefined" || !window.localStorage) {
@@ -742,7 +742,7 @@ export function snapTickToMagnet(
     : { snappedTick: cursorTick, target: null };
 }
 
-const DRAWING_SETTINGS_KEY = "allegedly.drawing.latest-settings.v1";
+const DRAWING_SETTINGS_KEY = "avalon.drawing.latest-settings.v1";
 const DRAWING_SETTING_KEYS = [
   "color", "label", "lineWidth", "lineStyle", "fillColor", "fillOpacity", "fillEnabled",
   "showMiddleLine", "middleLineColor", "middleLineStyle", "extendLeft", "extendRight",
@@ -1031,7 +1031,7 @@ export class DrawingEngine {
    */
   public toAtAnalysisToml(): string {
     const lines: string[] = [
-      'schema_version = "allegedly.analysis.v1"',
+      'schema_version = "avalon.analysis.v1"',
       "",
     ];
     for (const d of this.drawings) {

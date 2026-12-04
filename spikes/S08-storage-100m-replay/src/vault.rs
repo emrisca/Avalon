@@ -144,7 +144,7 @@ fn set_file_nocache(_file: &File) -> bool {
 }
 
 /// Benchmark 1: Generate 100,000,000 deterministic fixed-point ticks into Hive-partitioned
-/// Zstd Parquet + SQLite WAL metadata catalog under `vault_root` (strictly in /tmp/allegedly-s08-bench/).
+/// Zstd Parquet + SQLite WAL metadata catalog under `vault_root` (strictly in /tmp/avalon-s08-bench/).
 pub fn generate_100m_vault(vault_root: &Path) -> Result<WriteBenchReport, String> {
     if vault_root.exists() {
         fs::remove_dir_all(vault_root).map_err(|e| e.to_string())?;

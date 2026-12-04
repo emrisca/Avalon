@@ -22,7 +22,7 @@ export const DEFAULT_HEATMAP_SETTINGS: HeatmapSettings = {
   extendLatestToRight: true,
 };
 
-const SETTINGS_STORAGE_KEY = "allegedly.heatmap_settings.v1";
+const SETTINGS_STORAGE_KEY = "avalon.heatmap_settings.v1";
 
 export function loadHeatmapSettings(): HeatmapSettings {
   if (typeof window === "undefined" || !window.localStorage) return { ...DEFAULT_HEATMAP_SETTINGS };
@@ -227,7 +227,7 @@ export class OrderbookHeatmapStore {
 
 /* ── IndexedDB Persistence for Recorded Heatmap Snapshots ────────────────── */
 
-const HEATMAP_DB_NAME = "allegedly-heatmap-v1";
+const HEATMAP_DB_NAME = "avalon-heatmap-v1";
 const HEATMAP_STORE_NAME = "snapshots";
 const HEATMAP_DB_VERSION = 1;
 const MAX_HEATMAP_KEYS = 20;

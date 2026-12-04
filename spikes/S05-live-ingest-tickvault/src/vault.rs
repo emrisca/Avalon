@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn vault_roundtrip_zero_loss() {
-        let dir = std::path::PathBuf::from("/tmp/allegedly-s05-bench");
+        let dir = std::path::PathBuf::from("/tmp/avalon-s05-bench");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("unit_test_vault.atvault");
 

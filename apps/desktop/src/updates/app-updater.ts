@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isTauriRuntime } from "@allegedly/ipc-client";
+import { isTauriRuntime } from "@avalon/ipc-client";
 import {
-  ALLEGEDLY_RELEASES_URL,
+  AVALON_RELEASES_URL,
   formatPlatformLabel,
   loadAppUpdatePreferences,
   saveAppUpdatePreferences,
@@ -10,9 +10,9 @@ import {
   type AppUpdatePreferences,
   type AppUpdateProgress,
   type AppUpdateStatus,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 
-declare const __ALLEGEDLY_APP_VERSION__: string | undefined;
+declare const __AVALON_APP_VERSION__: string | undefined;
 
 export interface TauriAppUpdateInfo {
   currentVersion: string;
@@ -49,8 +49,8 @@ export interface TauriUpdateInstallResult {
 export type UpdateInvoker = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
 export const FALLBACK_APP_VERSION =
-  typeof __ALLEGEDLY_APP_VERSION__ === "string" && __ALLEGEDLY_APP_VERSION__.trim().length > 0
-    ? __ALLEGEDLY_APP_VERSION__.trim()
+  typeof __AVALON_APP_VERSION__ === "string" && __AVALON_APP_VERSION__.trim().length > 0
+    ? __AVALON_APP_VERSION__.trim()
     : "0.1.0";
 
 const STARTUP_CHECK_DELAY_MS = 2800;
@@ -92,7 +92,7 @@ export function useAppUpdater(options: UseAppUpdaterOptions = {}): AppUpdateCont
   const [platformLabel, setPlatformLabel] = useState<string>(
     isDesktopApp ? "Desktop" : formatPlatformLabel("browser", ""),
   );
-  const [releasesUrl, setReleasesUrl] = useState<string>(ALLEGEDLY_RELEASES_URL);
+  const [releasesUrl, setReleasesUrl] = useState<string>(AVALON_RELEASES_URL);
   const [updaterSupported, setUpdaterSupported] = useState<boolean>(isDesktopApp);
 
   const [status, setStatus] = useState<AppUpdateStatus>("idle");
@@ -202,7 +202,7 @@ export function useAppUpdater(options: UseAppUpdaterOptions = {}): AppUpdateCont
           setAvailable(null);
           setStatus("up_to_date");
           setError(null);
-          setMessage(res.message ?? "You are running the latest version of Allegedly.");
+          setMessage(res.message ?? "You are running the latest version of Avalon.");
         }
       } catch (err) {
         if (!mountedRef.current) return;
@@ -257,7 +257,7 @@ export function useAppUpdater(options: UseAppUpdaterOptions = {}): AppUpdateCont
       downloadedBytes: 0,
       totalBytes: null,
       percent: 0,
-      message: available ? `Downloading Allegedly v${available.version}…` : "Downloading update…",
+      message: available ? `Downloading Avalon v${available.version}…` : "Downloading update…",
     });
 
     const pollId = window.setInterval(() => {
@@ -288,7 +288,7 @@ export function useAppUpdater(options: UseAppUpdaterOptions = {}): AppUpdateCont
           downloadedBytes: progress?.downloadedBytes ?? 0,
           totalBytes: progress?.totalBytes ?? null,
           percent: 100,
-          message: `Restarting into Allegedly v${result.version}…`,
+          message: `Restarting into Avalon v${result.version}…`,
         });
       }
     } catch (err) {

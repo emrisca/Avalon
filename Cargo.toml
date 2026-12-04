@@ -1,16 +1,16 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/allegedly-core",
-    "crates/allegedly-ipc",
-    "crates/allegedly-ingest",
-    "crates/allegedly-storage",
-    "crates/allegedly-orderflow",
-    "crates/allegedly-studies",
-    "crates/allegedly-replay",
-    "crates/allegedly-oms",
-    "crates/allegedly-app",
-    "crates/allegedly-docgen",
+    "crates/avalon-core",
+    "crates/avalon-ipc",
+    "crates/avalon-ingest",
+    "crates/avalon-storage",
+    "crates/avalon-orderflow",
+    "crates/avalon-studies",
+    "crates/avalon-replay",
+    "crates/avalon-oms",
+    "crates/avalon-app",
+    "crates/avalon-docgen",
 ]
 exclude = [
     "spikes",
@@ -26,7 +26,7 @@ exclude = [
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/emrisca/allegedly"
+repository = "https://github.com/emrisca/Avalon"
 rust-version = "1.85"
 
 [workspace.lints.rust]
@@ -36,14 +36,14 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
-allegedly-core = { path = "crates/allegedly-core" }
-allegedly-ipc = { path = "crates/allegedly-ipc" }
-allegedly-ingest = { path = "crates/allegedly-ingest" }
-allegedly-storage = { path = "crates/allegedly-storage" }
-allegedly-orderflow = { path = "crates/allegedly-orderflow" }
-allegedly-studies = { path = "crates/allegedly-studies" }
-allegedly-replay = { path = "crates/allegedly-replay" }
-allegedly-oms = { path = "crates/allegedly-oms" }
+avalon-core = { path = "crates/avalon-core" }
+avalon-ipc = { path = "crates/avalon-ipc" }
+avalon-ingest = { path = "crates/avalon-ingest" }
+avalon-storage = { path = "crates/avalon-storage" }
+avalon-orderflow = { path = "crates/avalon-orderflow" }
+avalon-studies = { path = "crates/avalon-studies" }
+avalon-replay = { path = "crates/avalon-replay" }
+avalon-oms = { path = "crates/avalon-oms" }
 
 arrow = { version = "60.2.0", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

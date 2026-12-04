@@ -1,5 +1,5 @@
-import { formatFixedE9 } from "@allegedly/ipc-client";
-import { colorWithOpacity } from "@allegedly/ui-chrome";
+import { formatFixedE9 } from "@avalon/ipc-client";
+import { colorWithOpacity } from "@avalon/ui-chrome";
 import {
   computePositionStatLines,
   computeTradingViewPositionSummary,

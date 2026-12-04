@@ -1,5 +1,5 @@
 {
-  "name": "allegedly-monorepo",
+  "name": "avalon-monorepo",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -7,10 +7,10 @@
     "policy:check": "node scripts/ci/check-npm-policy.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "build": "pnpm --filter @allegedly/desktop build",
-    "test:a11y": "pnpm --filter @allegedly/desktop test:a11y",
+    "build": "pnpm --filter @avalon/desktop build",
+    "test:a11y": "pnpm --filter @avalon/desktop test:a11y",
     "bend:verdict": "PATH=\"$HOME/.bend/bin:$PATH\" bend bend/PROOF.bend --verdict",
-    "bend:build": "PATH=\"$HOME/.bend/bin:$PATH\" bend bend/allegedly_core.bend -o bend/dist/allegedly_core.mjs",
+    "bend:build": "PATH=\"$HOME/.bend/bin:$PATH\" bend bend/avalon_core.bend -o bend/dist/avalon_core.mjs",
     "release:version": "node scripts/release/bump-version.mjs"
   },
   "devDependencies": {

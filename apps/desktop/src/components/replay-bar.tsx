@@ -1,4 +1,4 @@
-import type { ReplayControlAction, ReplaySpeed, ReplayStatusSnapshot } from "@allegedly/ipc-client";
+import type { ReplayControlAction, ReplaySpeed, ReplayStatusSnapshot } from "@avalon/ipc-client";
 import { Button } from "@ui-sdk/react/button";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Toolbar } from "@ui-sdk/react/toolbar";

@@ -4,7 +4,7 @@ import { LayoutPicker, readLayout } from "./chart-layout";
 
 afterEach(() => {
   cleanup();
-  localStorage.removeItem("allegedly.chartLayout.v1");
+  localStorage.removeItem("avalon.chartLayout.v1");
 });
 
 it("offers the four chart layouts and restores focus after choosing one", () => {
@@ -20,8 +20,8 @@ it("offers the four chart layouts and restores focus after choosing one", () => 
 });
 
 it("restores saved layouts and falls back to a single chart for unknown values", () => {
-  localStorage.setItem("allegedly.chartLayout.v1", "columns");
+  localStorage.setItem("avalon.chartLayout.v1", "columns");
   expect(readLayout()).toBe("columns");
-  localStorage.setItem("allegedly.chartLayout.v1", "__proto__");
+  localStorage.setItem("avalon.chartLayout.v1", "__proto__");
   expect(readLayout()).toBe("single");
 });

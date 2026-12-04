@@ -1,5 +1,5 @@
 ---
-title: "Allegedly Testing & Verification Strategy"
+title: "Avalon Testing & Verification Strategy"
 type: architecture
 status: verified
 phase: Phase 3
@@ -16,9 +16,9 @@ code_refs:
   - spikes/S08-storage-100m-replay
 ---
 
-# Allegedly Testing & Verification Strategy
+# Avalon Testing & Verification Strategy
 
-> **Scope & Operating Mandate:** This architecture defines Allegedly's five-layer automated verification pyramid for **`v0.1` Implementation CI (post-Phase-5)** (noting that Charter Phases 0–5 are strictly **PLAN-ONLY** per `01-Charter/Charter.md`), anchored to quantitative Phase 2 spike baselines (`S01`–`S08`), a `$0` GitHub Actions CI matrix for **`v0.1`–`v1.0` (macOS Apple Silicon + Intel and Windows 10/11; Linux deferred to post-v1.0 per [[Assumptions]] `A01`)**, and verbatim 20-row traceability to [[Constraints]] (`#1`–`#8`), [[Principles]] (`SV-01`–`SV-20`), [[Kill-Criteria]] (`KC-01`–`KC-07`), [[Risk-Register]] (`RK-01`–`RK-10`), and [[License-Registry]].
+> **Scope & Operating Mandate:** This architecture defines Avalon's five-layer automated verification pyramid for **`v0.1` Implementation CI (post-Phase-5)** (noting that Charter Phases 0–5 are strictly **PLAN-ONLY** per `01-Charter/Charter.md`), anchored to quantitative Phase 2 spike baselines (`S01`–`S08`), a `$0` GitHub Actions CI matrix for **`v0.1`–`v1.0` (macOS Apple Silicon + Intel and Windows 10/11; Linux deferred to post-v1.0 per [[Assumptions]] `A01`)**, and verbatim 20-row traceability to [[Constraints]] (`#1`–`#8`), [[Principles]] (`SV-01`–`SV-20`), [[Kill-Criteria]] (`KC-01`–`KC-07`), [[Risk-Register]] (`RK-01`–`RK-10`), and [[License-Registry]].
 >
 > **Safety Rail (Non-Negotiable):** Automated tests and CI execute **strictly in paper, local-simulator, or loopback wire-mock mode** — **zero live orders**, **zero real broker credentials**, **zero paid accounts**, and **zero commercial data agreements** (`[[Constraints]]` #1, #2, #8, `[[Constraints]]` §3 Safety Rails, and `[[0009-oms-broker-and-prop-firm-strategy|ADR-0009]]`).
 
@@ -41,10 +41,10 @@ code_refs:
 ### 2.1 Layer 1 — Unit, Property & Static-Invariant Tests
 
 1. **Zero-Float Financial & Domain Lint (`Constraints` #7, `SV-08`):**
-   - A workspace CI check (`scripts/ci/check-no-floats.sh` + Rust clippy/AST lint) scans all non-test source files in financial and domain crates (`allegedly-core`, `allegedly-ingest`, `allegedly-orderflow`, `allegedly-oms`, `allegedly-replay`) and fails the build if any `f32` or `f64` type appears in structs, fields, function signatures, or arithmetic.
-   - **Boundary exception:** Ingress adapters whose upstream wire protocol mandates IEEE floats (specifically Dukascopy `.bi5` big-endian `f32` indicative volume, `S05`) must convert immediately into `1e-9` scaled `i64` inside a dedicated `#[allow(allegedly_ingress_float_parse)]` module and stamp `VenueCoverage::OtcIndicative`. **Study** math kernels inside `allegedly-studies` (`EMA`, `RSI`, `VWAP` standard deviation) may use `f64` strictly for dimensionless **Study** outputs while consuming fixed-point `i64` bar inputs (`S07`).
+   - A workspace CI check (`scripts/ci/check-no-floats.sh` + Rust clippy/AST lint) scans all non-test source files in financial and domain crates (`avalon-core`, `avalon-ingest`, `avalon-orderflow`, `avalon-oms`, `avalon-replay`) and fails the build if any `f32` or `f64` type appears in structs, fields, function signatures, or arithmetic.
+   - **Boundary exception:** Ingress adapters whose upstream wire protocol mandates IEEE floats (specifically Dukascopy `.bi5` big-endian `f32` indicative volume, `S05`) must convert immediately into `1e-9` scaled `i64` inside a dedicated `#[allow(avalon_ingress_float_parse)]` module and stamp `VenueCoverage::OtcIndicative`. **Study** math kernels inside `avalon-studies` (`EMA`, `RSI`, `VWAP` standard deviation) may use `f64` strictly for dimensionless **Study** outputs while consuming fixed-point `i64` bar inputs (`S07`).
 2. **Zero Legacy Brand Prefix & Extension Gate (`ADR-0001` §3.2, `RK-04`, `RT3-04`):**
-   - A merge-blocking CI grep gate (`scripts/ci/check-no-legacy-prefix.sh`) scans all Rust crates (`Cargo.toml`, `crates/**`), TypeScript sources, Tauri configs, and JSON/TOML schemas and fails the build if any retired `mv-`, `mv_`, `.mv` file extension (e.g., `.mvanalysis.toml`, `.mvworkspace.toml`, `.mvtemplate.toml`, `.mvdepth`), `MotiveView`, or `MotiveScript` token appears in new code or schemas. Canonical crates are strictly `allegedly-core`, `allegedly-ingest`, `allegedly-storage`, `allegedly-orderflow`, `allegedly-studies`, `allegedly-replay`, `allegedly-oms`, `allegedly-ipc`, `allegedly-app` (plus dev-only `allegedly-docgen`), and canonical local formats are `analysis.toml`, `workspace.toml`, `template.toml`, `.atvault`, and `.atdepth`.
+   - A merge-blocking CI grep gate (`scripts/ci/check-no-legacy-prefix.sh`) scans all Rust crates (`Cargo.toml`, `crates/**`), TypeScript sources, Tauri configs, and JSON/TOML schemas and fails the build if any retired `mv-`, `mv_`, `.mv` file extension (e.g., `.mvanalysis.toml`, `.mvworkspace.toml`, `.mvtemplate.toml`, `.mvdepth`), `MotiveView`, or `MotiveScript` token appears in new code or schemas. Canonical crates are strictly `avalon-core`, `avalon-ingest`, `avalon-storage`, `avalon-orderflow`, `avalon-studies`, `avalon-replay`, `avalon-oms`, `avalon-ipc`, `avalon-app` (plus dev-only `avalon-docgen`), and canonical local formats are `analysis.toml`, `workspace.toml`, `template.toml`, `.atvault`, and `.atdepth`.
 3. **Fixed-Point Canonical Representation & Struct Layout (`S05`, `S06`, `S08`):**
    - Verify exact decimal string → `i64` (`1e-9` scale) → string round-trips across crypto satoshis (`0.00000001`), CME futures ticks (`0.25`), and FX pips (`1.12074`), including `parse("0.1") + parse("0.2") == parse("0.3")`, scientific notation, Kraken `serde_json::value::RawValue` unquoted numeric parsing, and strict rejection (never silent truncation) on `PrecisionLoss` or `i64` overflow.
    - Compile-time / unit assertions lock `size_of::<TickEvent>() == 32` and `size_of::<FootprintCell>() == 32` (`S08`).
@@ -54,9 +54,9 @@ code_refs:
    - **TPO Bitmask (`u128` / multi-word composite, `RT3-10`):** Verify `popcnt`, Value Area, Initial Balance, and zero-rescan bitwise split/merge identity (`left | (right << k) == original`) across both standard 30m (`<= 48` periods) and 15m 24h (`96` periods) sessions.
    - **Conservative L2 Queue-Position Fill Realism:** Verify that a `10`-lot touch at the best bid behind a `100`-lot resting queue does **not** trigger a simulated fill; fills occur only after cumulative depletion `>= 100` lots or trade-through (`S08`, `R07`).
 5. **Study Runtime Parity, MTF Non-Repainting & `TA-Lib` CI Oracle (`S07`, `KC-06`):**
-   - **Multi-Runtime Bit-Identity:** Native Rust (`allegedly-studies`), Wasmtime (`v51.0.0`), and Luau (`mlua v0.12.3`) must produce `0.000e0` max diff and identical trade counts across `100,000` historical `Bar`s + `10,000` live ticks (`S07` verified `6,607` trades, `0.000e0` diff).
+   - **Multi-Runtime Bit-Identity:** Native Rust (`avalon-studies`), Wasmtime (`v51.0.0`), and Luau (`mlua v0.12.3`) must produce `0.000e0` max diff and identical trade counts across `100,000` historical `Bar`s + `10,000` live ticks (`S07` verified `6,607` trades, `0.000e0` diff).
    - **MTF Non-Repainting & Intrabar Rollback:** Batch load vs. streaming replay on `15,000` `1m` base bars + `15m` HTF bars (`t_htf_close <= t_base_close`) and `500` noisy intrabar tick sequences using `commit_snapshot()`/`rollback()` must produce **`0` `u64::to_bits` mismatches**.
-   - **Dev-Only `TA-Lib v0.8.3` (`BSD-3-Clause`) CI Oracle (`[UNVERIFIED — v0.1 Implementation CI target]`):** A dedicated `dev-dependencies` / CI-only crate validates `allegedly-studies` built-ins (`EMA`, `SMA`, `RSI`, `ATR`, `MACD`, `Bollinger Bands`) against `TA-Lib v0.8.3` within `<= 1e-9` absolute tolerance. `TA-Lib` is strictly prohibited from shipping in production release binaries (`[[License-Registry]]`).
+   - **Dev-Only `TA-Lib v0.8.3` (`BSD-3-Clause`) CI Oracle (`[UNVERIFIED — v0.1 Implementation CI target]`):** A dedicated `dev-dependencies` / CI-only crate validates `avalon-studies` built-ins (`EMA`, `SMA`, `RSI`, `ATR`, `MACD`, `Bollinger Bands`) against `TA-Lib v0.8.3` within `<= 1e-9` absolute tolerance. `TA-Lib` is strictly prohibited from shipping in production release binaries (`[[License-Registry]]`).
 6. **OMS Canonical 12-State Machine, `Bracket Order` OCO & Safety Invariants (`S06`, `Data-Model` §3.3, `ADR-0009`):**
    - Verify all monotonic state transitions across the canonical 12-state `OrderState` enum (`[[Data-Model]]` §3.3): **`IntentLogged`**, **`PendingNew`**, **`Accepted`**, **`PartiallyFilled`**, **`Filled`**, **`PendingCancel`**, **`Canceled`**, **`PendingReplace`**, **`Replaced`**, **`Rejected`**, **`Expired`**, and **`UnknownPendingReconcile`**.
    - Verify UUIDv7 `client_order_id` idempotency, `exec_id` fill deduplication, native & client-managed `Bracket Order` partial fills (`[3, 7]` and `[3, 4, 3]` with `ProtectiveLegMode::ClientManagedWarning`), `final_pos == 0` invariant on OCO completion, and the **Risk-Reduction Bypass Rule** (`BookState != Live` or `RECONCILING` blocks risk-increasing entries while always permitting `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch`, and `reduce_only: true` closing orders).
@@ -67,7 +67,7 @@ code_refs:
 ### 2.2 Layer 2 — Contract, Fault-Injection, Sandbox & License Security Tests
 
 1. **Zero-Network Offline Boot Isolation Test (`SV-01`, `Principles` P1):**
-   - Launch packaged Allegedly inside a zero-network sandbox/firewall namespace with a fresh profile (`updates.checkOnStartup = false` default per `[[Release-Signing-Update]]` §3.2) and assert **`0` outbound DNS/TCP/UDP packets**, **`0` error modals**, and interactive canvas `< 2,000 ms`.
+   - Launch packaged Avalon inside a zero-network sandbox/firewall namespace with a fresh profile (`updates.checkOnStartup = false` default per `[[Release-Signing-Update]]` §3.2) and assert **`0` outbound DNS/TCP/UDP packets**, **`0` error modals**, and interactive canvas `< 2,000 ms`.
 2. **Market-Data Protocol & Resilience Harness (`S05`):**
    - **Protocol Correctness:** Official Kraken WS v2 CRC32 top-10 book checksum vector + depth-trimming touch preservation; Coinbase Advanced Trade `sequence_num` monotonicity + mandatory maker→taker inversion (`"SELL"` maker → `Buy` aggressor, `"BUY"` maker → `Sell` aggressor, stamped `ExchangeReportedInverted`).
    - **Loopback TCP/WS Fault Injection (`127.0.0.1`):**
@@ -79,7 +79,7 @@ code_refs:
    - **SQLite WAL Crash Recovery (`journal_mode=WAL`, `synchronous=FULL` + mandatory `PRAGMA fullfsync = ON` for `BrokerLive` on macOS):** Seed `500` orders (`1,965` WAL events), simulate abrupt kill mid-flight with `20` offline fills and `5` `UnknownPendingReconcile` intents → reboot replay + broker reconcile must recover `100%` of state with `0` orphans and `0` position mismatches (`S06` measured `1.803 ms` WAL replay + `4.345 ms` reconcile). Separate negative test injects an unknown broker order and asserts `RECONCILING = true` remains **latched**, blocking risk-increasing entries while permitting `oms.cancel_order`, `oms.cancel_all`, `oms.trigger_kill_switch`, and `reduce_only: true` exits.
    - **Panic Kill-Switch SLA:** Seed `50` working orders + `5` open positions across `LocalPaperAdapter` and `AlpacaPaperAdapter` wire-mock → assert local intake halt **`< 10 ms`** (`S06` measured **`41 ns` p50**) and full cancel + flatten completion with **`0` stray working orders** (`S06` measured **`6.125–7.043 ms` p50**). In `v0.1` Implementation CI on macOS APFS, also benchmark single-transaction batched Kill-Switch WAL commits with `PRAGMA fullfsync = ON` (`<= 25 ms` target, **`UNVERIFIED`**).
 4. **Mandatory Hostile-Script Sandbox Escape Suite (`S07`, `KC-06`):**
-   - Every PR touching `allegedly-studies` or scripting bindings runs all hostile vectors against **both Wasmtime (`v51.0.0`) and Luau (`mlua v0.12.3`)**:
+   - Every PR touching `avalon-studies` or scripting bindings runs all hostile vectors against **both Wasmtime (`v51.0.0`) and Luau (`mlua v0.12.3`)**:
      1. **Infinite loop:** Wasmtime fuel trap (`S07`: `0.242 ms`), Luau VM interrupt (`S07`: `0.526 ms`).
      2. **Memory bomb:** Wasmtime `StoreLimits(64 MiB)` (`S07`: `1.778 ms`), Luau `set_memory_limit(32 MiB)` (tightened from S07's `64 MiB` / `18.712 ms` probe to drive worst-case OOM trap toward `< 5 ms`, hard ceiling `< 50 ms`).
      3. **Ambient FS / Network / Env escape:** Wasmtime zero-WASI `Linker` link-time rejection (`0.718 ms`); Luau `sandbox(true)` verifying `io`, `package`, `dofile`, `loadfile`, `os.execute`, `os.getenv` are `nil` (`0.105 ms`).
@@ -168,7 +168,7 @@ All thresholds below are anchored directly to **measured Phase 2 spike baselines
 
 ## 3. `$0` GitHub Actions CI Matrix (`v0.1` Implementation CI, post-Phase-5 — macOS + Windows)
 
-Because Allegedly is a public `Apache-2.0` repository (`emrisca/allegedly`), standard GitHub-hosted runners are **`$0`**. Per [[Assumptions]] `A01`, **`v0.1`–`v1.0` CI enforces macOS (Apple Silicon + Intel) and Windows 10/11**. Linux is documented below strictly as a post-v1.0 blueprint.
+Because Avalon is a public `Apache-2.0` repository (`emrisca/Avalon`), standard GitHub-hosted runners are **`$0`**. Per [[Assumptions]] `A01`, **`v0.1`–`v1.0` CI enforces macOS (Apple Silicon + Intel) and Windows 10/11**. Linux is documented below strictly as a post-v1.0 blueprint.
 
 ### 3.1 Active `v0.1`–`v1.0` Implementation CI Matrix
 
@@ -180,8 +180,8 @@ Because Allegedly is a public `Apache-2.0` repository (`emrisca/allegedly`), sta
 | **`ci-pre-release-soak.yml`** | Manual dispatch before `v0.x` tag (`13:30–16:00 UTC`) | `macos-14`, `windows-latest` | 30-min live `$0` Kraken WS v2 (`depth=100`, 3 pairs) + Coinbase WS soak (`>= 1,000` trades/venue, `0` CRC32/seq faults, RSS `< 60 MB`); optional human-triggered remote `paper-api.alpaca.markets/v2` smoke (opt-in secret only, never on PRs) | `~40 min` |
 
 ### 3.2 Local Developer Test Hygiene (`AGENTS.md` & `RK-10`)
-- Always export `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target` before any local `cargo` invocation so zero `target/` artifacts enter the Obsidian vault.
-- Never store temporary multi-hundred-MB replay/Parquet test artifacts inside the repo or vault; isolate them under `/tmp/allegedly-*-test/` with runtime path assertions (`!path.contains("/Documents/Obsidian/")`) and automatic post-test cleanup (`S08`).
+- Always export `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target` before any local `cargo` invocation so zero `target/` artifacts enter the Obsidian vault.
+- Never store temporary multi-hundred-MB replay/Parquet test artifacts inside the repo or vault; isolate them under `/tmp/avalon-*-test/` with runtime path assertions (`!path.contains("/Documents/Obsidian/")`) and automatic post-test cleanup (`S08`).
 - Respect `pnpm` minimum-release-age policy (`AGENTS.md`, `RT3-14`): never bypass or disable it in CI or local scripts; stop and ask Abel if a package install is blocked by release age. Pin `@ui-sdk/react` and `@ui-sdk/core` strictly to exact version `"0.1.0-beta.17"` (no `^`/`~`).
 
 ### 3.3 Post-v1.0 Linux CI Blueprint (Deferred — Not Active in `v0.1`–`v1.0`)
@@ -231,7 +231,7 @@ When the post-v1.0 Linux milestone opens (`A01`, `RK-01`), add `ubuntu-24.04` (`
 
 ## 5. Explicitly `UNVERIFIED` Items (Tracked for `v0.1` Implementation CI, post-Phase-5)
 
-In accordance with Allegedly's anti-hallucination evidence protocol, the following test targets are **not yet empirically executed** and remain mandatory **`v0.1` Implementation CI (post-Phase-5)** activation gates:
+In accordance with Avalon's anti-hallucination evidence protocol, the following test targets are **not yet empirically executed** and remain mandatory **`v0.1` Implementation CI (post-Phase-5)** activation gates:
 
 1. **Windows `WebView2` (`x86_64-pc-windows-msvc`) & Intel macOS (`x86_64-apple-darwin`) Performance, Sync & Size Matrix (`UNVERIFIED`):** All Phase 2 benchmarks (`S01`–`S08`) ran on Apple M2 `aarch64-apple-darwin`. Windows WebGL2/Canvas2D frame times, `luau0-src` MSVC C++17 build, `x86_64` stripped binary deltas, and cross-OS SHA-256 replay identity must pass on `windows-latest` and Intel macOS in `v0.1` Implementation CI.
 2. **macOS APFS `PRAGMA fullfsync = ON` Batched Kill-Switch WAL Benchmark (`UNVERIFIED`, `RT3-10`):** Validate that mandatory `BrokerLive` `PRAGMA fullfsync = ON` paired with single-transaction batched Kill-Switch WAL commits (1 `F_FULLFSYNC` per 50-order cancel wave) stays `<= 25 ms` on macOS APFS hardware in `v0.1` Implementation CI.

@@ -1,21 +1,21 @@
 [package]
-name = "allegedly-desktop"
+name = "avalon-desktop"
 version = "0.1.12"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "Allegedly Tauri v2 desktop shell (macOS + Windows, SV-01 zero-network offline boot)."
+description = "Avalon Tauri v2 desktop shell (macOS + Windows, SV-01 zero-network offline boot)."
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-allegedly-app = { path = "../../../crates/allegedly-app" }
-allegedly-core = { path = "../../../crates/allegedly-core" }
-allegedly-ingest = { path = "../../../crates/allegedly-ingest" }
-allegedly-ipc = { path = "../../../crates/allegedly-ipc" }
-allegedly-replay = { path = "../../../crates/allegedly-replay" }
-allegedly-studies = { path = "../../../crates/allegedly-studies" }
+avalon-app = { path = "../../../crates/avalon-app" }
+avalon-core = { path = "../../../crates/avalon-core" }
+avalon-ingest = { path = "../../../crates/avalon-ingest" }
+avalon-ipc = { path = "../../../crates/avalon-ipc" }
+avalon-replay = { path = "../../../crates/avalon-replay" }
+avalon-studies = { path = "../../../crates/avalon-studies" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "raw_value"] }
 tauri = { version = "2", features = [] }

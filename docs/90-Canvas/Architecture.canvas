@@ -63,7 +63,7 @@
 		{
 			"id": "n-core",
 			"type": "text",
-			"text": "## Rust Core Process (allegedly-*, Apache-2.0)\nPer-Provider rtrb SPSC → Single-Thread Dispatcher\nIngest (Kraken/Coinbase/DBN/.bi5) · Fixed-Point i64/i128\nOrderflow 32B Slab + 16-ary VRVP + u128 TPO\nStudies: Native → Wasmtime v51 → Luau (mlua)\nOMS + WAL + Kill-Switch + In-Process BrokerAdapters\n(ADRs 0001, 0005, 0006, 0008, 0009)",
+			"text": "## Rust Core Process (avalon-*, Apache-2.0)\nPer-Provider rtrb SPSC → Single-Thread Dispatcher\nIngest (Kraken/Coinbase/DBN/.bi5) · Fixed-Point i64/i128\nOrderflow 32B Slab + 16-ary VRVP + u128 TPO\nStudies: Native → Wasmtime v51 → Luau (mlua)\nOMS + WAL + Kill-Switch + In-Process BrokerAdapters\n(ADRs 0001, 0005, 0006, 0008, 0009)",
 			"x": 190,
 			"y": -75,
 			"width": 380,
@@ -113,7 +113,7 @@
 		{
 			"id": "n-sidecars",
 			"type": "text",
-			"text": "## Optional Out-of-Process Sidecars\nNautilusTrader (LGPL-3.0-only, Parquet/JSON-RPC isolated)\nDuckDB v2.0.1 (MIT, read-only ad-hoc SQL over Parquet)\nQuantConnect Lean (Apache-2.0, optional backtest)\nZero Static Linking in allegedly-* Core\n(ADRs 0001, 0006, 0007)",
+			"text": "## Optional Out-of-Process Sidecars\nNautilusTrader (LGPL-3.0-only, Parquet/JSON-RPC isolated)\nDuckDB v2.0.1 (MIT, read-only ad-hoc SQL over Parquet)\nQuantConnect Lean (Apache-2.0, optional backtest)\nZero Static Linking in avalon-* Core\n(ADRs 0001, 0006, 0007)",
 			"x": 630,
 			"y": 155,
 			"width": 340,
@@ -123,7 +123,7 @@
 		{
 			"id": "n-ops",
 			"type": "text",
-			"text": "## Ops, Quality, Release & Docs ($0 Core)\n[[Error-Observability]] · [[Testing-Strategy]]\n[[Release-Signing-Update]] (Opt-In Minisign + SignPath)\n[[Docs-Strategy]] · [[AGENTS]] (ui-sdk)\nDev Tool: allegedly-docgen · SV-01..SV-20 CI Gates",
+			"text": "## Ops, Quality, Release & Docs ($0 Core)\n[[Error-Observability]] · [[Testing-Strategy]]\n[[Release-Signing-Update]] (Opt-In Minisign + SignPath)\n[[Docs-Strategy]] · [[AGENTS]] (ui-sdk)\nDev Tool: avalon-docgen · SV-01..SV-20 CI Gates",
 			"x": -520,
 			"y": 175,
 			"width": 280,

@@ -29,31 +29,31 @@ code_refs:
 # OpenMarket Audit 01: TradingView-Clean UI Simplification, Frontend Inconsistency Audit & Under-the-Hood Charting/Drawing Mechanics
 
 > [!IMPORTANT]
-> **Product Direction Anchor (2026-11-27)**: Allegedly's UI must be **simple, consistent, and effortless like TradingView** — zero visual clutter, zero leaked developer telemetry, and **NOT** an overwhelming chrome-heavy interface like OpenMarket. Every recommendation in this audit is filtered through three goals:
+> **Product Direction Anchor (2026-11-27)**: Avalon's UI must be **simple, consistent, and effortless like TradingView** — zero visual clutter, zero leaked developer telemetry, and **NOT** an overwhelming chrome-heavy interface like OpenMarket. Every recommendation in this audit is filtered through three goals:
 > 1. **Bring the right under-the-hood mechanics** (drawing precision, multi-pane charting, WebGL2 orderflow, clean auto-generated indicator `Inputs`/`Style` dialogs) while **explicitly rejecting** OpenMarket's UI bloat.
-> 2. **Strip, unify, and fix every concrete UI inconsistency** across Allegedly's current desktop frontend.
+> 2. **Strip, unify, and fix every concrete UI inconsistency** across Avalon's current desktop frontend.
 > 3. **Remove TradingView free-tier restrictions cleanly** (unlimited indicators, intraday/tick replay, multi-chart splits, custom timeframes, local alerts, saved layouts, volume profile/footprint/TPO) without adding chrome clutter.
 
 > [!NOTE]
-> **Clean-Room & IP Hygiene Notice (per `02-Research/R09-Legal-Licensing.md`)**: All observations from OpenMarket's public documentation (24 pages retrieved `2026-11-27`) are written independently in our own words with zero verbatim text and zero third-party brand/indicator/theme names copied as Allegedly names.
+> **Clean-Room & IP Hygiene Notice (per `02-Research/R09-Legal-Licensing.md`)**: All observations from OpenMarket's public documentation (24 pages retrieved `2026-11-27`) are written independently in our own words with zero verbatim text and zero third-party brand/indicator/theme names copied as Avalon names.
 
 ---
 
 ## Question
 
-How should Allegedly combine **(1)** the best under-the-hood drawing, rendering, and declarative study mechanics observed in OpenMarket, **(2)** a rigorous cleanup of Allegedly's current frontend UI inconsistencies and debug clutter, and **(3)** full removal of TradingView free-tier paywall limits — while keeping the visible interface **TradingView-clean, consistent, fast (60 fps, React strictly off hot paths), Apache-2.0 `$0` core, local-first, and targeting macOS + Windows first**?
+How should Avalon combine **(1)** the best under-the-hood drawing, rendering, and declarative study mechanics observed in OpenMarket, **(2)** a rigorous cleanup of Avalon's current frontend UI inconsistencies and debug clutter, and **(3)** full removal of TradingView free-tier paywall limits — while keeping the visible interface **TradingView-clean, consistent, fast (60 fps, React strictly off hot paths), Apache-2.0 `$0` core, local-first, and targeting macOS + Windows first**?
 
 ---
 
 ## Findings (Facts with Citations)
 
-### 1. Concrete UI Inconsistency & Clutter Audit of Allegedly's Current Frontend
+### 1. Concrete UI Inconsistency & Clutter Audit of Avalon's Current Frontend
 
-Direct inspection of Allegedly's desktop UI files (`OA01-C01`..`OA01-C19`) reveals **four structural causes** behind the inconsistent, cluttered feel: (A) duplicate buttons performing identical actions, (B) raw engineering/QA telemetry exposed in primary user chrome, (C) fragmented hardcoded color/radius/sizing tokens ignoring `styles.css` variables, and (D) broken/lying controls that fail to do what their icons imply.
+Direct inspection of Avalon's desktop UI files (`OA01-C01`..`OA01-C19`) reveals **four structural causes** behind the inconsistent, cluttered feel: (A) duplicate buttons performing identical actions, (B) raw engineering/QA telemetry exposed in primary user chrome, (C) fragmented hardcoded color/radius/sizing tokens ignoring `styles.css` variables, and (D) broken/lying controls that fail to do what their icons imply.
 
 #### 1.1 Duplicate & Conflicting Controls (Strip / Consolidate)
 
-| Redundant Action | Current Duplicate Locations in Allegedly | Exact Citations | Fix (TradingView-Clean Target) |
+| Redundant Action | Current Duplicate Locations in Avalon | Exact Citations | Fix (TradingView-Clean Target) |
 | :--- | :--- | :--- | :--- |
 | **Provenance / Status (5×!)** | (1) Left `A` monogram circle in Tier 2 toolbar; (2) right-cluster gradient avatar circle; (3) right-cluster lightbulb-plus icon; (4) `RightIconRail` layers icon; plus (5) non-clickable decorative `A` badge at bottom of `RightIconRail`. | `chrome-toolbar.tsx` (lines 504, 838, 902), `right-icon-rail.tsx` (lines 64, 114) | **Keep 1 entry**: move Provenance & Diagnostics into a single subtle status popover or App Menu item. Remove all 4 duplicate icons. |
 | **Symbol Search / `Cmd+K` (3×)** | (1) `NQ1!` pill on Tier 2 left; (2) `+` "Compare" circle icon right next to it (opens the exact same `Cmd+K` switcher, does NOT compare!); (3) Magnifying-glass-spark icon on Tier 2 right. | `chrome-toolbar.tsx` (lines 517, 608, 848) | **Keep 1**: clean symbol search button on top-left (plus optional real Compare overlay later). Remove duplicate search icon on right. |
@@ -75,7 +75,7 @@ Direct inspection of Allegedly's desktop UI files (`OA01-C01`..`OA01-C19`) revea
 
 #### 1.3 Design-Token, Layout & Primitive Inconsistencies (Unify Immediately)
 
-1. **CSS Tokens Defined but Ignored**: `apps/desktop/src/styles.css` defines 9 semantic variables (`--allegedly-bg`, `--allegedly-chrome`, `--allegedly-canvas`, `--allegedly-elevated`, `--allegedly-hover`, `--allegedly-active`, `--allegedly-border`, `--allegedly-text`, `--allegedly-muted`), yet components hardcode raw Tailwind hexes everywhere:
+1. **CSS Tokens Defined but Ignored**: `apps/desktop/src/styles.css` defines 9 semantic variables (`--avalon-bg`, `--avalon-chrome`, `--avalon-canvas`, `--avalon-elevated`, `--avalon-hover`, `--avalon-active`, `--avalon-border`, `--avalon-text`, `--avalon-muted`), yet components hardcode raw Tailwind hexes everywhere:
    - **8 different background hexes**: `#0c0d11`, `#0e1015`, `#0f1014`, `#101217`, `#14171f`, `#15171e`, `#16181f`, `#181a20`.
    - **13 different border hexes**: `#1c1e26`, `#1d202b`, `#22252e`, `#232733`, `#242833`, `#262934`, `#262a35`, `#292d38`, `#2a2d38`, `#2a2e39`, `#2a2f3d`, `#2c3140`, `#343a4c`.
    - **6 different muted-text hexes**: `#6f7687`, `#787e8d`, `#868c9b`, `#8c93a4`, `#959baa`, `#9aa1b2`.
@@ -86,7 +86,7 @@ Direct inspection of Allegedly's desktop UI files (`OA01-C01`..`OA01-C19`) revea
 
 #### 1.4 Broken / Misleading Controls & Core Charting Bugs (Fix Immediately)
 
-| ID | Severity | Verified Defect in Allegedly | Exact Citation |
+| ID | Severity | Verified Defect in Avalon | Exact Citation |
 | :--- | :--- | :--- | :--- |
 | **BUG-01** | **P0** | **Magnet snaps to the newest candle, not the cursor's candle**: `collectMagnetTargets()` reads only `activeCandles[activeCandles.length - 1]`, pulling historical drawing anchors toward the latest bar's price. | `chart-panel.tsx` (`collectMagnetTargets`) |
 | **BUG-02** | **P0** | **Placed drawings cannot be selected, moved, styled, or deleted individually**: `pointerSurfaceRef` sets `pointer-events-none` whenever `activeTool === "cursor"` (lines 2947–2952). Zero hit-testing, zero selection handles, zero anchor/body drag, zero `Delete`/`Backspace`, zero Quick-Style Bar, zero per-drawing Settings modal. | `chart-panel.tsx` (lines 2945–2954), `render-drawings.ts` |
@@ -105,7 +105,7 @@ Direct inspection of Allegedly's desktop UI files (`OA01-C01`..`OA01-C19`) revea
 
 Auditing all 24 OpenMarket documentation pages (`OA01-S01`..`OA01-S24`) shows why OpenMarket feels overwhelming to traders: it exposes too many competing visual surfaces, bespoke card skins, and deep multi-page settings rails. However, several of its **under-the-hood engineering mechanics** are genuinely strong and make a **simple, TradingView-clean UI** dramatically better.
 
-| OpenMarket Capability (`OA01-S01`..`OA01-S24`) | Verdict for Allegedly | How Allegedly Should Surface It (TradingView-Clean, Zero Clutter) |
+| OpenMarket Capability (`OA01-S01`..`OA01-S24`) | Verdict for Avalon | How Avalon Should Surface It (TradingView-Clean, Zero Clutter) |
 | :--- | :---: | :--- |
 | **3-Mode Magnet (`Off` / `Weak` / `Strong` + `Ctrl/Cmd` temporary flip) & `Shift` 45°/square/axis lock** (`OA01-S21`) | **ADOPT** | Exact TradingView left-rail magnet icon (click toggles, tiny menu switches Weak/Strong). Zero extra chrome. |
 | **Full drawing lifecycle: hit-test, anchor/body drag, `Ctrl/Cmd`-drag clone, arrow nudge, Floating Quick-Style Bar, 3-scope auto-save (`This chart / Layout / Global`), timeframe visibility mask** (`OA01-S21`) | **ADOPT** | Floating Quick-Style Bar appears **only** while a drawing is selected (just like TradingView: color, thickness, line style, settings gear, lock, trash). Auto-saves silently to local `.atanalysis.toml`. |
@@ -114,7 +114,7 @@ Auditing all 24 OpenMarket documentation pages (`OA01-S01`..`OA01-S24`) shows wh
 | **Declarative indicator outputs (`line`, `histogram`/`bar`, `area`, `candle`, gated `shape`, `range`/`fill`, `box`/`segment`, `z`-order, `displacement_bars`) & LWC v5 multi-pane (`addPane`)** (`OA01-S01`..`OA01-S05`) | **ADOPT (Engine)** | Completely invisible in chrome — indicators simply render cleanly in proper panes with a standard TV-style legend row (`Name · Values · Eye · Gear · ×`). |
 | **Typed indicator parameter manifest (`int`, `number`, `bool`, `choice`, `color`, `source`, `timeframe`, `session`) + auto-derived `Style` tab with `@param` deduplication + reset-to-default dot + dead-setting build lint** (`OA01-S12`..`OA01-S20`) | **ADOPT (Simplified)** | Render as a **clean TradingView-style 2-tab modal (`Inputs` + `Style`, plus optional `Visibility`)** — **NOT** OpenMarket's sprawling multi-page left-rail mega-dialog! Keep chart-click `Pick` for `time`/`price` (great for Anchored VWAP). |
 | **GPU-accelerated Price Canvases (Multi-bar Footprint with MSDF text, Volume Profile `session`/`range`/`visible`, TPO, optional Liquidity Heatmap)** (`OA01-S07`) | **ADOPT (Clean Entry)** | Access Footprint/TPO directly from the **Chart Type** dropdown and Volume Profile/Heatmap from **Indicators** — zero floating debug toggle chips (`FP`/`VP`/`TPO`) cluttering the chart canvas! |
-| **3-layer non-destructive Theme Stack (Dark/Light mode -> Semantic Palette -> Per-chart overrides that survive theme switches)** (`OA01-S23`) | **ADOPT (Minimal)** | Simple Dark / Light toggle + 3–4 clean Allegedly palettes (`Obsidian Dark`, `Classic Dark`, `Light Paper`, `East-Asia Red-Up`) backed by ONE unified CSS + Canvas token table. |
+| **3-layer non-destructive Theme Stack (Dark/Light mode -> Semantic Palette -> Per-chart overrides that survive theme switches)** (`OA01-S23`) | **ADOPT (Minimal)** | Simple Dark / Light toggle + 3–4 clean Avalon palettes (`Obsidian Dark`, `Classic Dark`, `Light Paper`, `East-Asia Red-Up`) backed by ONE unified CSS + Canvas token table. |
 | **12 ornate HUD card "looks" (`scanlines`, `phosphor`, `cockpit`, `window` fake titlebars, `cover`, `broadsheet`)** (`OA01-S11`) | **REJECT** | Pure visual noise. If a study needs a summary readout, render **one** clean, minimal, translucent theme-matching corner table/readout that respects safe areas. |
 | **Sub-chart `panel.pie`, `panel.tiles`, multi-instance terminal widget sprawl & 16-chart `4×4` walls in default chrome** (`OA01-S06`, `OA01-S24`) | **REJECT (Defer)** | Keep workspace simple like TradingView: `1×1`, `1×2`, `2×1`, `2×2` chart grid splits + clean collapsible right sidebar (Watchlist, Object Tree, Alerts, optional DOM/Paper panel). |
 | **15+ exotic chart types & 10 stylized arrows in primary pickers** (`OA01-S21`, `OA01-S22`) | **TRIM** | Ship the **10 essential chart types** traders actually use: Candles, Hollow Candles, Bars (OHLC), Line, Area, Baseline, Heikin Ashi, Step Line, plus native Footprint and TPO. |
@@ -123,9 +123,9 @@ Auditing all 24 OpenMarket documentation pages (`OA01-S01`..`OA01-S24`) shows wh
 
 ### 3. Removing TradingView Free-Tier Limits Cleanly (Zero Extra Chrome)
 
-Abel's core goal is *"a nice simple UI like TradingView that I can just use and have it work so I can chart and do analysis and be happy with no limits on what TradingView free subscription is limiting me on."* Every paywalled TradingView restriction maps to an unobtrusive, first-class capability in Allegedly:
+Abel's core goal is *"a nice simple UI like TradingView that I can just use and have it work so I can chart and do analysis and be happy with no limits on what TradingView free subscription is limiting me on."* Every paywalled TradingView restriction maps to an unobtrusive, first-class capability in Avalon:
 
-| TradingView Free-Tier Restriction | Allegedly Free Local-First Implementation | UI Surface (Zero Clutter) |
+| TradingView Free-Tier Restriction | Avalon Free Local-First Implementation | UI Surface (Zero Clutter) |
 | :--- | :--- | :--- |
 | **Max 2 indicators per chart** | **Unlimited built-in & custom Luau indicators**, with real LWC v5 multi-pane oscillators (`chart.addPane()`) and per-indicator `Inputs` / `Style` settings. | Standard top-bar `Indicators` modal + inline per-pane legend (`Eye / Gear / ×`). |
 | **Bar Replay locked to Daily+ only** | **Unlimited intraday & tick-level Bar Replay** on any timeframe (`1m`, `5m`, `15m`, etc.) with Play, Pause, Step, Speed (`1x..Max`), and Jump-to-Date. | Clean TV-style compact floating Replay bar (no `SV-09` / `SHA-256` dev badges). |
@@ -140,7 +140,7 @@ Abel's core goal is *"a nice simple UI like TradingView that I can just use and 
 
 ### 4. Spec Precision Matrix: Coordinate Anchoring & Hot-Path Classification
 
-Even with a radically simpler UI, Allegedly preserves strict financial precision (`PriceE9` / integer `priceTick: bigint`) and strict **hot-path isolation** (React `@ui-sdk/react` stays 100% off 60 fps canvas rendering and 30+ Hz market ticks):
+Even with a radically simpler UI, Avalon preserves strict financial precision (`PriceE9` / integer `priceTick: bigint`) and strict **hot-path isolation** (React `@ui-sdk/react` stays 100% off 60 fps canvas rendering and 30+ Hz market ticks):
 
 | Surface | Coordinate Anchoring | Off-Screen & Future Behavior | Hot-Path Tier | React Allowed on Tick/Hover? |
 | :--- | :--- | :--- | :--- | :---: |
@@ -178,7 +178,7 @@ Even with a radically simpler UI, Allegedly preserves strict financial precision
 #### P1 — TradingView Free-Tier Parity (Unlimited Analysis, Clean UX)
 4. **Clean Chart Types + Unified Dark/Light Theme System**:
    - Replace the monochrome color-toggle button with a clean **Chart Type** dropdown: Candles, Hollow Candles, Bars (OHLC), Line, Area, Baseline, Heikin Ashi, Step Line, plus native **Footprint** and **TPO** modes.
-   - Ship Dark + Light base modes + 4 clean Allegedly palettes (`Obsidian Dark`, `Classic Dark`, `Light Paper`, `East-Asia Red-Up`) with non-destructive per-chart overrides.
+   - Ship Dark + Light base modes + 4 clean Avalon palettes (`Obsidian Dark`, `Classic Dark`, `Light Paper`, `East-Asia Red-Up`) with non-destructive per-chart overrides.
 5. **Under-the-Hood Declarative Indicator Manifest -> Clean 2-Tab (`Inputs` / `Style`) Dialog**:
    - Add typed parameters (`int`, `number`, `bool`, `choice`, `color`, `time`/`price` with chart-click `Pick`, `source` + blends, `timeframe`, `session`) and expanded plot outputs (`line`, `histogram`/`bar`, `area`, `candle`, gated `shape`, `range`/`fill`, `box`/`segment`, `z`-order, `displacement_bars`) with `@param` style deduplication, modified-dot reset, and build-time dead-setting lint — rendered in a clean, minimal TV-style `Inputs | Style | Visibility` modal.
 6. **Multi-Bar GPU Footprint, Full TPO & Multi-Span Volume Profile (`BUG-10`)**:
@@ -214,7 +214,7 @@ Even with a radically simpler UI, Allegedly preserves strict financial precision
 
 **Adopt Option B: A strict TradingView-clean, single-token shell powered under the hood by LWC v5 multi-pane, WebGL2 MSDF orderflow canvases, fixed-point interactive drawings, and a simplified declarative `Inputs`/`Style` study schema.**
 
-1. **Directly resolves user pain first**: Stripping the 5× duplicated Provenance triggers, 3× layout/search duplicates, leaked engineering badges (`LIVE_ARMED`, `UPDATES_ON_BOOT`, `Verify SV-09`, `SHA-256`, `ALG2`), 8 conflicting background hexes, and dead settings immediately transforms Allegedly from a developer prototype into a calm, cohesive charting app.
+1. **Directly resolves user pain first**: Stripping the 5× duplicated Provenance triggers, 3× layout/search duplicates, leaked engineering badges (`LIVE_ARMED`, `UPDATES_ON_BOOT`, `Verify SV-09`, `SHA-256`, `ALG2`), 8 conflicting background hexes, and dead settings immediately transforms Avalon from a developer prototype into a calm, cohesive charting app.
 2. **Delivers the real value of OpenMarket without its UX weight**: Users get rock-solid drawing physics (cursor-bar 3-mode magnet, `Shift` constraints, hit-testing/handles/quick bar, logical-index projection, auto-save), multi-pane indicators with zero-boilerplate `Inputs`/`Style` dialogs, and GPU-accelerated Footprint/TPO/Volume Profile — all tucked cleanly behind familiar TradingView entry points.
 3. **Eliminates every TradingView free-tier wall cleanly**: Unlimited indicators, intraday/tick Bar Replay, `1×1`..`2×2` splits, unlimited layouts/alerts/watchlists, custom timeframes, and orderflow tools work out of the box locally for `$0` without adding a single noisy toolbar strip.
 
@@ -222,7 +222,7 @@ Even with a radically simpler UI, Allegedly preserves strict financial precision
 
 ### Inferences
 
-- **Inference 1**: Most of Allegedly's visual fragmentation happened because `ChromeToolbar`, `LeftDrawingRail`, `RightIconRail`, `StatusBar`, `WatchlistPanel`, `ChartSettingsDialog`, and `ChartContextMenu` were authored in separate passes with raw Tailwind hex values rather than referencing `styles.css` CSS variables or shared `@ui-sdk/react` component wrappers. Enforcing semantic utility classes (e.g., `bg-[var(--bg-chrome)]`) and a lint rule banning raw hexes in TSX will prevent drift from returning.
+- **Inference 1**: Most of Avalon's visual fragmentation happened because `ChromeToolbar`, `LeftDrawingRail`, `RightIconRail`, `StatusBar`, `WatchlistPanel`, `ChartSettingsDialog`, and `ChartContextMenu` were authored in separate passes with raw Tailwind hex values rather than referencing `styles.css` CSS variables or shared `@ui-sdk/react` component wrappers. Enforcing semantic utility classes (e.g., `bg-[var(--bg-chrome)]`) and a lint rule banning raw hexes in TSX will prevent drift from returning.
 - **Inference 2**: Extracting headless controllers (`DrawingController`, `StudyPaneManager`) out of the ~3,000-line `chart-panel.tsx` monolith before adding multi-chart splits (`2×2`) will avoid state duplication and prevent the current bug where layout toggles remount the chart and wipe drawings.
 - **Inference 3**: Sharing one pooled offscreen WebGL2 context across `1×2` / `2×2` chart splits avoids hitting WKWebView / WebView2 WebGL context limits while keeping memory overhead low on laptops.
 
@@ -241,7 +241,7 @@ Even with a radically simpler UI, Allegedly preserves strict financial precision
 
 ### Open Questions
 
-1. **Default Layout Chrome**: Should Allegedly boot into a pure TradingView-style single chart + collapsible right Watchlist drawer (with DOM Ladder & Paper Trading tucked cleanly as optional tabs on the right rail), reserving Dockview free-form docking for an explicit `"Advanced Workspace"` toggle? (Recommended default: **Yes**.)
+1. **Default Layout Chrome**: Should Avalon boot into a pure TradingView-style single chart + collapsible right Watchlist drawer (with DOM Ladder & Paper Trading tucked cleanly as optional tabs on the right rail), reserving Dockview free-form docking for an explicit `"Advanced Workspace"` toggle? (Recommended default: **Yes**.)
 2. **Chart-Settings Scope**: Should the `Trading` and `Events` tabs in `ChartSettingsDialog` be hidden completely until their features are wired, leaving a crisp 4-tab dialog (`Symbol`, `Status line`, `Scales`, `Appearance`)? (Recommended default: **Yes — zero dead switches**.)
 3. **WebGL2 MSDF Blit Benchmark**: Verify `ctx2d.drawImage(offscreenWebGL2Canvas)` frame times at 4K/Retina DPR on macOS WKWebView and Windows WebView2 across a `2×2` split before committing to shared-context blitting vs direct stacked WebGL2 canvas.
 
@@ -286,7 +286,7 @@ Even with a radically simpler UI, Allegedly preserves strict financial precision
 | `OA01-S23` | https://openmarket.xyz/learn/charting/themes-and-appearance | 2026-11-27 | Direct HTTP fetch (`read_url_content`) & full inspection | High |
 | `OA01-S24` | https://openmarket.xyz/learn/charting/workspaces-and-widgets | 2026-11-27 | Direct HTTP fetch (`read_url_content`) & full inspection | High |
 
-#### Internal Allegedly Codebase & Research Sources
+#### Internal Avalon Codebase & Research Sources
 
 | ID | Local File Path | Retrieved Date | How Verified | Confidence |
 | :--- | :--- | :--- | :--- | :---: |

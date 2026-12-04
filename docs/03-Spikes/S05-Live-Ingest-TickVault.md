@@ -46,17 +46,17 @@ code_refs:
 - **OS:** macOS `26.6.2` (`Build 25G83`, Darwin Kernel `25.6.0`)
 - **Toolchain:** `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1 (5f94df478 2026-08-27)`
 - **Git Base Commit (before S05 edits):** `6507faf`
-- **Build & Artifact Isolation:** `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target` (verified zero `target/` directory inside `/Users/abelmora/Documents/Obsidian/Allegedly/spikes/S05-live-ingest-tickvault/`); temporary benchmark files isolated in `/tmp/allegedly-s05-bench/` (**total size `3.3 MB`**, well below the `50 MB` cleanup threshold).
+- **Build & Artifact Isolation:** `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target` (verified zero `target/` directory inside `/Users/abelmora/Documents/Obsidian/Avalon/spikes/S05-live-ingest-tickvault/`); temporary benchmark files isolated in `/tmp/avalon-s05-bench/` (**total size `3.3 MB`**, well below the `50 MB` cleanup threshold).
 - **Network / Accounts:** US residential IP, **`$0` spent**, **zero API keys**, **zero signups**, **zero commercial data agreements**.
 
 ### 2.2 Exact Commands Executed
 ```bash
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
 
 # 1. Fetch real unauthenticated Dukascopy .bi5 hour fixture (HTTP 200, 44,077 bytes)
-mkdir -p /tmp/allegedly-s05-bench
+mkdir -p /tmp/avalon-s05-bench
 curl -sS -w "HTTP %{http_code} %{size_download} bytes\n" \
-  -o /tmp/allegedly-s05-bench/EURUSD_2026_09_15_12h.bi5 \
+  -o /tmp/avalon-s05-bench/EURUSD_2026_09_15_12h.bi5 \
   "https://datafeed.dukascopy.com/datafeed/EURUSD/2026/09/15/12h_ticks.bi5"
 
 # 2. Compile & run all 14 unit + resilience + vault + DBN + bi5 + inference tests in release mode
@@ -66,7 +66,7 @@ cargo test --release --manifest-path spikes/S05-live-ingest-tickvault/Cargo.toml
 cargo run --release --manifest-path spikes/S05-live-ingest-tickvault/Cargo.toml -- --soak-secs 60
 ```
 
-**Temporary Benchmark Files Produced in `/tmp/allegedly-s05-bench/` (`3.3 MB` total):**
+**Temporary Benchmark Files Produced in `/tmp/avalon-s05-bench/` (`3.3 MB` total):**
 - `EURUSD_2026_09_15_12h.bi5` (`44,077 B` / `43 KB`)
 - `live_soak.atvault` (`12,035 B` / `12 KB`)
 - `bench_100k.atvault` (`1,236,506 B` / `1.2 MB`)
@@ -78,7 +78,7 @@ cargo run --release --manifest-path spikes/S05-live-ingest-tickvault/Cargo.toml 
 
 ## 3. Measured Results (Verified Facts)
 
-All metrics below are directly measured outputs from `/tmp/allegedly-s05-bench/s05_results.json` and release test stdout on `2026-11-24` (`2026-11-25T05:13Z` UTC).
+All metrics below are directly measured outputs from `/tmp/avalon-s05-bench/s05_results.json` and release test stdout on `2026-11-24` (`2026-11-25T05:13Z` UTC).
 
 ### 3.1 Live Dual-Venue Ingest Soak (`Kraken Spot WS v2` + `Coinbase Advanced Trade WS`)
 
@@ -167,7 +167,7 @@ All comparisons use exact `i128` midpoint inequality (`2 * price` vs `best_bid +
 3. **A 60-Second Evening Soak Cannot Substitute for a 30-Minute Multi-Regime Endurance Soak:**
    During `05:13–05:14 UTC`, Kraken `BTC/USD + ETH/USD` printed only `78` live trades (`1.3/s`) while Coinbase printed `579` (`9.65/s`). While CRC32 (`18,112/18,112`) and `sequence_num` (`2,594/2,594`) had zero faults, long-duration memory stability, TLS keep-alive renewal, and high-volatility US-open bursts require a 30-minute unattended soak in Phase 3/4.
 4. **Dukascopy `.bi5` Wire Format Embeds IEEE `f32` Indicative Volume:**
-   The official Dukascopy `>3I2f` binary format encodes indicative top-of-book liquidity in millions as big-endian `f32`. Allegedly converts those two fields immediately at the ingress boundary into scaled `i64` (`1e-9`) and tags every record `VenueCoverage::OtcIndicative` + `AggressorSource::None`, so `f32` never enters domain structs — and FX Footprint Delta remains locked by default.
+   The official Dukascopy `>3I2f` binary format encodes indicative top-of-book liquidity in millions as big-endian `f32`. Avalon converts those two fields immediately at the ingress boundary into scaled `i64` (`1e-9`) and tags every record `VenueCoverage::OtcIndicative` + `AggressorSource::None`, so `f32` never enters domain structs — and FX Footprint Delta remains locked by default.
 5. **Zero-Cost Real-Time CME Futures Still Cannot Exist:**
    `dbn v0.75.0` proves our offline CME `GLBX.MDP3` ingest pipeline runs at `5.67M–18.43M rec/s` at `$0`, but real-time CME remains strictly gated behind user-owned Databento (`$199/mo`) or licensed broker entitlements ([[R03-Market-Data#3. Brutal Truths (What CANNOT Be Free)]]).
 
@@ -218,7 +218,7 @@ All comparisons use exact `i128` midpoint inequality (`2 * price` vs `best_bid +
 
 1. **UNVERIFIED — Real Databento Portal `.dbn.zst` CME `GLBX.MDP3` File:**
    - *Gap:* Spike S05 verified `dbn v0.75.0` on self-encoded synthetic `GLBX.MDP3` `TradeMsg` (`200k`) and `Mbp10Msg` (`50k`) `.dbn.zst` files to avoid account creation during the `$0` spike.
-   - *Concrete Human Verification Step:* Have Abel download one real 1-hour `ES` `trades` + `mbp-10` `.dbn.zst` file using Databento's `$125` free credits into `/tmp/allegedly-s05-bench/` and run the S05 `DbnDecoder::from_zstd_file` loader against it (verifying `Schema::Mbo`, `InstrumentDefMsg` tick-size metadata, and non-synthetic timestamps/flags).
+   - *Concrete Human Verification Step:* Have Abel download one real 1-hour `ES` `trades` + `mbp-10` `.dbn.zst` file using Databento's `$125` free credits into `/tmp/avalon-s05-bench/` and run the S05 `DbnDecoder::from_zstd_file` loader against it (verifying `Schema::Mbo`, `InstrumentDefMsg` tick-size metadata, and non-synthetic timestamps/flags).
 2. **UNVERIFIED — 30-Minute Unattended Peak-Volatility Live Soak (`S05-G1` full duration & depth=100):**
    - *Gap:* S05 measured a 60-second soak at `05:13 UTC` (`BTC/USD`, `ETH/USD`, Kraken depth=25).
    - *Concrete Human Verification Step:* Run `cargo run --release --manifest-path spikes/S05-live-ingest-tickvault/Cargo.toml -- --soak-secs 1800` during US session hours (13:30–16:00 UTC) after extending the soak CLI flag to accept `--depth 100` and `SOL/USD`, confirming `0` CRC32 failures, `0` unrecovered gaps, and flat RSS.
@@ -233,9 +233,9 @@ All comparisons use exact `i128` midpoint inequality (`2 * price` vs `best_bid +
 
 | Source ID | Track | Title / Primary Artifact | URL / Local Artifact | Retrieved | How Verified | Confidence |
 |---|---|---|---|---|---|---|
-| `S05-S01` | S05 | S05 Live Dual-Venue Soak, Vault, Resilience, DBN, `.bi5` & Inference Benchmark JSON (`2026-11-25T05:13:45Z–05:14:46Z`) | `/tmp/allegedly-s05-bench/s05_results.json` & `spikes/S05-live-ingest-tickvault/` | 2026-11-24 | Built & ran `cargo test --release` (`14/14`) + 60s live soak on Apple M2 | High |
+| `S05-S01` | S05 | S05 Live Dual-Venue Soak, Vault, Resilience, DBN, `.bi5` & Inference Benchmark JSON (`2026-11-25T05:13:45Z–05:14:46Z`) | `/tmp/avalon-s05-bench/s05_results.json` & `spikes/S05-live-ingest-tickvault/` | 2026-11-24 | Built & ran `cargo test --release` (`14/14`) + 60s live soak on Apple M2 | High |
 | `S05-S02` | S05 | Kraken Spot WebSocket v2 (`trade` direct `side`, `book` CRC32 checksum spec) | https://docs.kraken.com/api/docs/websocket-v2/trade *(also `R03-S10`)* | 2026-11-24 | Live 60s WS soak (`wss://ws.kraken.com/v2`, `18,112/18,112` CRC32 pass, `78/78` BBO match) | High |
 | `S05-S03` | S05 | Coinbase Advanced Trade WebSocket (`level2`, `market_trades` inverted maker `side`, `sequence_num`) | https://docs.cdp.coinbase.com/advanced-trade/docs/ws-overview *(also `R03-S08`)* | 2026-11-24 | Live 60s WS soak (`wss://advanced-trade-ws.coinbase.com/`, `2,594/2,594` seq pass, `85.84%` inv vs `13.99%` raw) | High |
 | `S05-S04` | S05 | Databento `dbn` Rust Crate `v0.75.0` (`Apache-2.0`, `FIXED_PRICE_SCALE = 1_000_000_000`) | https://github.com/databento/dbn *(also `R03-S27`; verified local Cargo registry `dbn-0.75.0/Cargo.toml`)* | 2026-11-24 | Verified `license = "Apache-2.0"` in crate manifest + `200k` `TradeMsg` & `50k` `Mbp10Msg` `.dbn.zst` round-trip | High |
 | `S05-S05` | S05 | Dukascopy Historical Tick Feed Live Binary `.bi5` (`EURUSD/2026/09/15/12h_ticks.bi5`) | https://datafeed.dukascopy.com/datafeed/EURUSD/2026/09/15/12h_ticks.bi5 *(also `R03-S31`)* | 2026-11-24 | Live HTTP 200 fetch (`44,077 B`) + Rust `lzma-rs` `>3I2f` decode (`9,686` ticks, `OtcIndicative`) | High |
-| `S05-S06` | S05 | Allegedly `R03` Pre-Declared S05 Gate Thresholds & Microstructure Inference Literature (`R03-S35`–`S40`) | `02-Research/R03-Market-Data.md` & `06-Risk/Kill-Criteria.md` | 2026-11-24 | Direct vault read & quantitative gate evaluation | High |
+| `S05-S06` | S05 | Avalon `R03` Pre-Declared S05 Gate Thresholds & Microstructure Inference Literature (`R03-S35`–`S40`) | `02-Research/R03-Market-Data.md` & `06-Risk/Kill-Criteria.md` | 2026-11-24 | Direct vault read & quantitative gate evaluation | High |

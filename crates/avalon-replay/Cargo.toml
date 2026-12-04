@@ -1,0 +1,17 @@
+[package]
+name = "avalon-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Avalon deterministic streaming tick replay engine producing bit-exact SHA-256 state hashes across speeds (SV-09)."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+avalon-orderflow.workspace = true
+avalon-storage.workspace = true
+serde.workspace = true
+sha2.workspace = true

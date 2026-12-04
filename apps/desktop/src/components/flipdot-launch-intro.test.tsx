@@ -41,7 +41,7 @@ describe("FlipdotLaunchIntro (Black & White A launch screen)", () => {
       />,
     );
 
-    expect(getByRole("img", { name: "Allegedly A" })).toBeTruthy();
+    expect(getByRole("img", { name: "Avalon A" })).toBeTruthy();
     expect(getByRole("status", { name: "Loading" })).toBeTruthy();
 
     act(() => {

@@ -238,7 +238,7 @@ export const MARKET_DATA_PROVIDERS: readonly MarketProviderMeta[] = [
   },
 ];
 
-export const PROVIDERS_STORAGE_KEY = "allegedly.market_providers.v1";
+export const PROVIDERS_STORAGE_KEY = "avalon.market_providers.v1";
 
 const SECRET_PROVIDER_KEYS = ["apiKey", "apiSecret", "password"] as const;
 

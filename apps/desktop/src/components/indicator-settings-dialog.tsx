@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { BuiltinStudyKind } from "@allegedly/ipc-client";
+import type { BuiltinStudyKind } from "@avalon/ipc-client";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -12,7 +12,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { DEFAULT_VWAP, type VwapSettings } from "../indicators/vwap-settings";
 import { DEFAULT_VOLUME, type VolumeSettings } from "../indicators/volume-settings";
-import { ColorPickerButton, colorWithOpacity, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
+import { ColorPickerButton, colorWithOpacity, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@avalon/ui-chrome";
 
 export type IndicatorLineStyle = "solid" | "dashed" | "dotted";
 export type IndicatorPriceSource = "close" | "open" | "high" | "low" | "hl2" | "hlc3" | "ohlc4";

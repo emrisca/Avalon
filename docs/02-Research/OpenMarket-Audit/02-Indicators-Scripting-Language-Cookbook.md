@@ -7,12 +7,12 @@ updated: 2026-11-27
 scope:
   - OpenMarket Docs: Get started, Indicators, Language, Reference, Cookbook
   - OpenMarket Learn: Indicators Library & Suites
-  - Allegedly Baseline: crates/allegedly-studies, apps/desktop, packages/ipc-client
+  - Avalon Baseline: crates/avalon-studies, apps/desktop, packages/ipc-client
 code_refs:
-  - crates/allegedly-studies/src/lib.rs
-  - crates/allegedly-studies/src/builtins.rs
-  - crates/allegedly-studies/src/luau_sandbox.rs
-  - crates/allegedly-app/src/lib.rs
+  - crates/avalon-studies/src/lib.rs
+  - crates/avalon-studies/src/builtins.rs
+  - crates/avalon-studies/src/luau_sandbox.rs
+  - crates/avalon-app/src/lib.rs
   - apps/desktop/src-tauri/src/main.rs
   - packages/ipc-client/src/offline-sim-adapter.ts
   - apps/desktop/src/App.tsx
@@ -25,7 +25,7 @@ code_refs:
 
 > [!IMPORTANT]
 > **Clean-Room & IP Hygiene Compliance (`01-Charter/Constraints.md`, `02-Research/R09-Legal-Licensing.md`)**:
-> This audit documents observable external behavior, standard public-domain textbook mathematical definitions, execution invariants, and UI ergonomics in original engineering prose. Zero verbatim external documentation copy, zero proprietary scripting/language branding, and zero proprietary trademarks are carried into Allegedly's proposed APIs, types, or UI specifications.
+> This audit documents observable external behavior, standard public-domain textbook mathematical definitions, execution invariants, and UI ergonomics in original engineering prose. Zero verbatim external documentation copy, zero proprietary scripting/language branding, and zero proprietary trademarks are carried into Avalon's proposed APIs, types, or UI specifications.
 
 ---
 
@@ -33,27 +33,27 @@ code_refs:
 
 **Verified Summary**: OpenMarket's indicator and scripting architecture is built around a single coherent contract: declarative static metadata driving zero-recompile parameter UIs, a deterministic bar-by-bar stateful WebAssembly runtime (AssemblyScript compiled in a Web Worker) with strict fixed-memory limits (`4 MiB`, zero heap growth after init), forming-bar snapshot/rollback, static compiler proofs for partial pan-back recomputation, non-repainting multi-timeframe primitives, flat microstructure cell arrays, and an 82-indicator stateful TA library (`52` core + `30` extended) verified bit-exact against a reference fixture.
 
-By contrast, Allegedly's current study implementation (`crates/allegedly-studies` + desktop UI) is an early prototype with **6 built-in batch functions** and a **single-shot Luau evaluator** that has critical architectural bugs:
+By contrast, Avalon's current study implementation (`crates/avalon-studies` + desktop UI) is an early prototype with **6 built-in batch functions** and a **single-shot Luau evaluator** that has critical architectural bugs:
 1. **Broken fixed-point boundary**: The frontend sends JSON `Vec<f64>` closes (omitting `open`, `high`, `low`, and `time` completely) to Rust instead of Rust reading canonical `PriceE9`/`QtyE9` (`i64`) bars directly from core storage.
 2. **Incorrect VWAP & NaN-poisoned built-ins**: `vwap_series` receives `closes` instead of `(H+L+C)/3`, never resets on session/calendar boundaries, and silently substitutes `1.0` volumes on length mismatch; `sma`, `ema`, and `wilder_rsi` permanently poison on any `NaN`.
-3. **Zero live/replay/symbol lifecycle**: Active studies in `App.tsx` never recompute when new candles arrive, when stepping replay, or when changing symbols/timeframes, and there is no intrabar snapshot/rollback or Wasmtime runner in `allegedly-studies` yet (despite `04-Architecture/Plugin-ABI.md` specifying both).
+3. **Zero live/replay/symbol lifecycle**: Active studies in `App.tsx` never recompute when new candles arrive, when stepping replay, or when changing symbols/timeframes, and there is no intrabar snapshot/rollback or Wasmtime runner in `avalon-studies` yet (despite `04-Architecture/Plugin-ABI.md` specifying both).
 4. **Hardcoded UI & fake offline mode**: Oscillators render squashed inside the main price pane as single lines formatted as prices, parameters are hardcoded with no settings dialog, `indicators-dialog.tsx` misreports the Luau memory cap as `2 MiB` when Rust enforces `8 MiB`, and `offline-sim-adapter.ts` silently returns a 2-bar average for arbitrary Luau code.
 
 ---
 
-## 1. Allegedly Baseline Inventory (Facts)
+## 1. Avalon Baseline Inventory (Facts)
 
-All facts below were verified directly against the Allegedly workspace on `2026-11-27`.
+All facts below were verified directly against the Avalon workspace on `2026-11-27`.
 
 ### 1.1 Rust Core & Tauri Bridge
 
 | Component | File & Symbols | Verified Current Behavior | Gaps / Anomalies Observed |
 | :--- | :--- | :--- | :--- |
-| **Crate dependencies** | [`crates/allegedly-studies/Cargo.toml`](../../crates/allegedly-studies/Cargo.toml) | Depends on `mlua` (`luau`, `vendored`), `serde`, `thiserror`. | No `wasmtime` dependency yet (Tier-2 WASM runtime from `Plugin-ABI.md` is not implemented in this crate). |
-| **Study request/response & dispatch** | [`crates/allegedly-studies/src/lib.rs`](../../crates/allegedly-studies/src/lib.rs#L12-L115) (`BuiltinStudyKind`, `StudyRunRequest`, `StudyRunResponse`, `evaluate_study_request`) | Accepts JSON-deserialized `closes: Vec<f64>`, `volumes`, `buy_volumes`, `sell_volumes`. Supports 6 built-ins (`sma`, `ema`, `wilder_rsi`, `vwap`, `cvd`, `footprint_delta`) or one `luau_script: String`. Converts non-finite outputs (`NaN`, `±Inf`) to `None` via `sanitize_series`. | No `opens`, `highs`, `lows`, `timestamps_ns`, or `PriceE9`/`QtyE9` inputs. Passes `&req.closes` into `vwap_series` (`L95`) instead of HLC3. Silently fabricates `vec![1.0; closes.len()]` when `volumes.len() != closes.len()` (`L92-L94`). Hardcodes `overlay: true` for all Luau scripts (`L69`). Instantiates a fresh `LuauStudyRunner::new` per call (`L58-L60`), dropping the pool reservation before reading `pool.reserved_bytes()` (`L71`), so `memory_pool_reserved_bytes` is always `0` on non-concurrent calls. |
-| **Built-in TA math** | [`crates/allegedly-studies/src/builtins.rs`](../../crates/allegedly-studies/src/builtins.rs#L3-L113) (`sma`, `ema`, `wilder_rsi`, `vwap_series`, `footprint_delta_series`, `cvd_series`) | Stateless batch functions returning `Vec<f64>`. `sma`: rolling add/subtract (`L3-L18`). `ema`: SMA-seeded, `k = 2/(p+1)` (`L20-L34`). `wilder_rsi`: Wilder 1978 smoothing, returns `100.0` when `avg_loss == 0.0` (`L37-L71`). `vwap_series`: centered-offset cumulative sum (`L74-L92`). `footprint_delta_series` & `cvd_series`: `buy - sell` and running sum (`L95-L113`). | Zero incremental `update()` / `snapshot()` / `restore()` state. `sma` permanently poisons on any `NaN` and accumulates floating-point cancellation drift. `ema` and `wilder_rsi` permanently poison on any `NaN`. `vwap_series` has no session/calendar anchor reset. `cvd_series` has no session reset and silently truncates mismatched lengths via `.min()`. |
-| **Luau sandbox** | [`crates/allegedly-studies/src/luau_sandbox.rs`](../../crates/allegedly-studies/src/luau_sandbox.rs#L6-L189) (`GlobalStudyMemoryPool`, `LuauStudyRunner`, `FloatSeriesView`) | Global atomic pool cap `64 MiB` (`L7`), default per-study cap `8 MiB` (`L8`), default interrupt budget `250_000` (`L9`). Strips `os`, `io`, `package`, `debug`, `dofile`, `loadfile`, `require`, `math.random`, `math.randomseed`; calls `lua.sandbox(true)` and `lua.set_memory_limit(effective_cap)`. RAII `PoolReservation` and `InterruptGuard`. | Only exposes `close` (`FloatSeriesView`), `close_bytes` (packed LE string), and `close_len`. Allocates a full `8 * N` byte Rust `Vec<u8>` AND copies it into a Lua string inside the 8 MiB VM heap on every call (`L172-L178`), consuming half the VM heap at ~500k bars. No `open`/`high`/`low`/`volume`/`time`/`ta.*` bindings, no persistent bar-by-bar state, no wall-clock timeout, no multi-output support. |
-| **App facade & Tauri IPC** | [`crates/allegedly-app/src/lib.rs`](../../crates/allegedly-app/src/lib.rs#L580-L620), [`apps/desktop/src-tauri/src/main.rs`](../../apps/desktop/src-tauri/src/main.rs#L90-L160) | `#[tauri::command] fn run_study` locks `state.runtime.lock()` synchronously and forwards `StudyRunRequest` straight to `allegedly_studies::evaluate_study_request`. | Holds the global app runtime mutex synchronously during Luau/study execution, blocking other commands. Bypasses core Rust `Bar` / tick storage completely. |
+| **Crate dependencies** | [`crates/avalon-studies/Cargo.toml`](../../crates/avalon-studies/Cargo.toml) | Depends on `mlua` (`luau`, `vendored`), `serde`, `thiserror`. | No `wasmtime` dependency yet (Tier-2 WASM runtime from `Plugin-ABI.md` is not implemented in this crate). |
+| **Study request/response & dispatch** | [`crates/avalon-studies/src/lib.rs`](../../crates/avalon-studies/src/lib.rs#L12-L115) (`BuiltinStudyKind`, `StudyRunRequest`, `StudyRunResponse`, `evaluate_study_request`) | Accepts JSON-deserialized `closes: Vec<f64>`, `volumes`, `buy_volumes`, `sell_volumes`. Supports 6 built-ins (`sma`, `ema`, `wilder_rsi`, `vwap`, `cvd`, `footprint_delta`) or one `luau_script: String`. Converts non-finite outputs (`NaN`, `±Inf`) to `None` via `sanitize_series`. | No `opens`, `highs`, `lows`, `timestamps_ns`, or `PriceE9`/`QtyE9` inputs. Passes `&req.closes` into `vwap_series` (`L95`) instead of HLC3. Silently fabricates `vec![1.0; closes.len()]` when `volumes.len() != closes.len()` (`L92-L94`). Hardcodes `overlay: true` for all Luau scripts (`L69`). Instantiates a fresh `LuauStudyRunner::new` per call (`L58-L60`), dropping the pool reservation before reading `pool.reserved_bytes()` (`L71`), so `memory_pool_reserved_bytes` is always `0` on non-concurrent calls. |
+| **Built-in TA math** | [`crates/avalon-studies/src/builtins.rs`](../../crates/avalon-studies/src/builtins.rs#L3-L113) (`sma`, `ema`, `wilder_rsi`, `vwap_series`, `footprint_delta_series`, `cvd_series`) | Stateless batch functions returning `Vec<f64>`. `sma`: rolling add/subtract (`L3-L18`). `ema`: SMA-seeded, `k = 2/(p+1)` (`L20-L34`). `wilder_rsi`: Wilder 1978 smoothing, returns `100.0` when `avg_loss == 0.0` (`L37-L71`). `vwap_series`: centered-offset cumulative sum (`L74-L92`). `footprint_delta_series` & `cvd_series`: `buy - sell` and running sum (`L95-L113`). | Zero incremental `update()` / `snapshot()` / `restore()` state. `sma` permanently poisons on any `NaN` and accumulates floating-point cancellation drift. `ema` and `wilder_rsi` permanently poison on any `NaN`. `vwap_series` has no session/calendar anchor reset. `cvd_series` has no session reset and silently truncates mismatched lengths via `.min()`. |
+| **Luau sandbox** | [`crates/avalon-studies/src/luau_sandbox.rs`](../../crates/avalon-studies/src/luau_sandbox.rs#L6-L189) (`GlobalStudyMemoryPool`, `LuauStudyRunner`, `FloatSeriesView`) | Global atomic pool cap `64 MiB` (`L7`), default per-study cap `8 MiB` (`L8`), default interrupt budget `250_000` (`L9`). Strips `os`, `io`, `package`, `debug`, `dofile`, `loadfile`, `require`, `math.random`, `math.randomseed`; calls `lua.sandbox(true)` and `lua.set_memory_limit(effective_cap)`. RAII `PoolReservation` and `InterruptGuard`. | Only exposes `close` (`FloatSeriesView`), `close_bytes` (packed LE string), and `close_len`. Allocates a full `8 * N` byte Rust `Vec<u8>` AND copies it into a Lua string inside the 8 MiB VM heap on every call (`L172-L178`), consuming half the VM heap at ~500k bars. No `open`/`high`/`low`/`volume`/`time`/`ta.*` bindings, no persistent bar-by-bar state, no wall-clock timeout, no multi-output support. |
+| **App facade & Tauri IPC** | [`crates/avalon-app/src/lib.rs`](../../crates/avalon-app/src/lib.rs#L580-L620), [`apps/desktop/src-tauri/src/main.rs`](../../apps/desktop/src-tauri/src/main.rs#L90-L160) | `#[tauri::command] fn run_study` locks `state.runtime.lock()` synchronously and forwards `StudyRunRequest` straight to `avalon_studies::evaluate_study_request`. | Holds the global app runtime mutex synchronously during Luau/study execution, blocking other commands. Bypasses core Rust `Bar` / tick storage completely. |
 
 ### 1.2 Frontend, Chart Rendering & Offline Adapter
 
@@ -93,7 +93,7 @@ All behavioral facts in Section 2 were retrieved from OpenMarket's public docume
 4. **Packaging, Versioning & Visibility**:
    - Scripts follow immutable SemVer releases (`0.1.0` with Patch/Minor/Major bumps).
    - Visibility tiers distinguish open-source forkable scripts (`<= 256 KiB`), compiled-binary-only modules, and server-executed protected modules, with audience controls (`Everyone`, `Invite only`, `Just me`).
-   - *Clean-room relevance to Allegedly*: Allegedly is local-first FOSS (`Constraints.md` #1, #3), so cloud-hosted protected execution is explicitly out of scope; however, immutable local bundle versioning, SHA-256 manifest hashing, forkable built-in source code, multi-stage diagnostics, and AI-context export are directly applicable.
+   - *Clean-room relevance to Avalon*: Avalon is local-first FOSS (`Constraints.md` #1, #3), so cloud-hosted protected execution is explicitly out of scope; however, immutable local bundle versioning, SHA-256 manifest hashing, forkable built-in source code, multi-stage diagnostics, and AI-context export are directly applicable.
 
 ### 2.2 Tab 2 — Indicators (TA Library, Extra Indicators, Stats & History)
 
@@ -177,7 +177,7 @@ OpenMarket ships **82 stateful indicator classes** (`52` core + `30` extended) p
 
 OpenMarket organizes `79` templates + `6` walkthrough recipes (`85` total) into 6 clear engineering domains:
 
-| Cookbook Group | Representative Patterns Studied | Architectural Takeaway for Allegedly |
+| Cookbook Group | Representative Patterns Studied | Architectural Takeaway for Avalon |
 | :--- | :--- | :--- |
 | **1. On price** | Anchored VWAP using `time.trade_date` + emitting `NaN` during the incomplete first session; 4h staircase regime filter; key levels; supply/demand zones; session maps; trend candles. | Session-aware VWAP requires exchange trade-date boundaries and honest `NaN` masking when bar 0 lands mid-session. |
 | **2. Order flow** | Cross-venue Aggregated CVD (`follow: "coin"` + venue bitmask + unit toggle); Absorption (delta spike vs rolling mean + narrow ATR range + batched span boxes); Volume Footprint (`plot.footprint` + diagonal 3:1 imbalance + 3 stacked imbalances + cumulative pane); TPO letters; book heat; liquidation bursts. | High-value orderflow studies need flat celled footprint/profile/trade-size inputs, multi-output plot routing (price overlay + separate cumulative delta pane), and batched draw spans. |
@@ -206,20 +206,20 @@ OpenMarket organizes `79` templates + `6` walkthrough recipes (`85` total) into 
 
 ---
 
-## 3. Allegedly Architectural Boundary & Spec Precision
+## 3. Avalon Architectural Boundary & Spec Precision
 
 ### 3.1 Fixed-Point `PriceE9` / `QtyE9` (`i64`) ↔ `f64` Study Boundary
 
 Per `01-Charter/Constraints.md` (#2, #6, #8) and `04-Architecture/Plugin-ABI.md`:
 - **Core Rule**: Ingestion, storage (`DuckDB`/Parquet/tick logs), bar aggregation, order books, OMS, and IPC **MUST** store and transmit prices and quantities as fixed-point `i64` (`PriceE9`, `QtyE9`, scale $10^9$).
-- **Exact Conversion Boundary**: Conversion `i64 -> f64` (`val as f64 * 1e-9`) happens **exclusively inside `crates/allegedly-studies`** (never in frontend JS, never by round-tripping `Vec<f64>` over Tauri JSON).
+- **Exact Conversion Boundary**: Conversion `i64 -> f64` (`val as f64 * 1e-9`) happens **exclusively inside `crates/avalon-studies`** (never in frontend JS, never by round-tripping `Vec<f64>` over Tauri JSON).
 - **Zero-Allocation Read from Core Store**: `StudyRunRequest` should pass a `(series_id / symbol, timeframe, bar_range)` handle (or shared read-only `Arc<BarSlice>` backed by Rust `BarRing`) — **never** `closes: Vec<f64>` copied out of React state.
 - **Output Encoding**:
   - For overlay studies whose values represent prices (`SMA`, `EMA`, `VWAP`, `BB`, `Supertrend`, `PSAR`), convert finite outputs back to `PriceE9` (`(v * 1e9).round() as i64`) when persisting or crossing binary fixed-point ABI boundaries, with `i64::MIN` as the canonical sentinel for `NaN`/`None` (matching `Plugin-ABI.md`).
   - For dimensionless/oscillator/volume outputs (`RSI`, `ADX`, `Zscore`, `Correlation`, `CVD`), tag each `OutputSeries` with an explicit `OutputUnit` (`Price`, `Percent`, `Volume`, `Delta`, `Ratio`, `Integer`, `Timestamp`) so chart formatters never display `RSI 64.20` as `\$64.20`.
   - **Strict `Infinity` Rejection**: Reject `v.is_infinite()` with a structured `StudyEvalError::NonFiniteOverflow { output, bar_index }` instead of silently mapping `±Inf` to `None`.
 
-### 3.2 Clean-Room Incremental Study Contract (`allegedly-studies`)
+### 3.2 Clean-Room Incremental Study Contract (`avalon-studies`)
 
 To support live 60 fps ticks, deterministic 100M-tick replay (`S08`), intrabar rollback, and Tier-1/Tier-2/Tier-3 parity, replace stateless `Vec<f64>` functions with a clean-room stateful trait:
 
@@ -272,62 +272,62 @@ pub enum HistoryClass {
 
 | Tier / Runtime | Per-Instance Memory Cap | Post-Init Growth | CPU / Execution Budget | Global Pool Cap | Determinism & Isolation |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Tier 1: Native Rust (`allegedly-studies`)** | Bounded struct size (`<= 256 KiB` typical) | Zero per-bar heap alloc | `O(1)` / `O(log p)` per bar (`< 50 ns` target) | Tracked in `GlobalStudyMemoryPool` | Deterministic IEEE-754, zero I/O, zero PRNG |
+| **Tier 1: Native Rust (`avalon-studies`)** | Bounded struct size (`<= 256 KiB` typical) | Zero per-bar heap alloc | `O(1)` / `O(log p)` per bar (`< 50 ns` target) | Tracked in `GlobalStudyMemoryPool` | Deterministic IEEE-754, zero I/O, zero PRNG |
 | **Tier 2: Wasmtime (`v51.0.0`, flat SoA ABI)** | **`4 MiB`** default (`8 MiB` max via manifest override) | **Optional `0 B` post-init lock** (after `on_start`) | Fuel metering (`500k` fuel/bar, `50M` fuel/run) + epoch interruption (`5 s` batch / `16 ms` forming tick) | Shared `<= 64 MiB` terminal pool + LRU background eviction | Zero WASI, strict import allowlist, `.cwasm` AOT cache, full linear-memory snapshot/rollback |
 | **Tier 3: Embedded Luau (`mlua`, `sandbox(true)`)** | **`4 MiB`** default (reconcile UI label with Rust constant — eliminate the `2 MiB` vs `8 MiB` lie!) | Enforced by `lua.set_memory_limit` | Interrupt hook (`250k` ticks/batch, `5k` ticks/forming bar) + wall-clock deadline (`2 s` batch / `10 ms` tick) | Shared `<= 64 MiB` terminal pool (`1:1` reservation, long-lived VM pool) | `os`/`io`/`package`/`debug`/`require`/`math.random` stripped; expose zero-copy `UserData` OHLCV views (remove `close_bytes` Lua string copy!) |
 
-### 3.5 Clean-Room Naming & IP Hygiene Rules for Allegedly
+### 3.5 Clean-Room Naming & IP Hygiene Rules for Avalon
 
-- **Do NOT use** in Allegedly code, docs, or UI: `wrun`, `Pine Script`, `TradingView`, `OpenMarket`, `OpenMarket Plus`, `kScore`, or any third-party indicator suite brand names.
-- **Use neutral, Allegedly-native terminology**:
-  - Crate & runtime: `allegedly-studies`, `StudyManifest`, `StudyRuntime`, `StudyHost`, `WasmStudyRunner`, `LuauStudyRunner`.
+- **Do NOT use** in Avalon code, docs, or UI: `wrun`, `Pine Script`, `TradingView`, `OpenMarket`, `OpenMarket Plus`, `kScore`, or any third-party indicator suite brand names.
+- **Use neutral, Avalon-native terminology**:
+  - Crate & runtime: `avalon-studies`, `StudyManifest`, `StudyRuntime`, `StudyHost`, `WasmStudyRunner`, `LuauStudyRunner`.
   - Standard library module exposed to scripts: `ta` (universal public-domain technical analysis abbreviation), `stats`, `ring` / `history`, `bar`, `book`, `footprint`.
   - UI constructs: **Indicators**, **Study Packs** (or **Indicator Presets** / **Study Bundles**), **Custom Studies**, **Script Workspace**, **Pane Manager**.
-  - Persistence: Local-first sovereign `.toml` / `.json` files in the user's Allegedly workspace directory (`~/.allegedly/studies/` and `<workspace>/studies.toml`), never cloud-locked or browser-`localStorage`-only.
+  - Persistence: Local-first sovereign `.toml` / `.json` files in the user's Avalon workspace directory (`~/.avalon/studies/` and `<workspace>/studies.toml`), never cloud-locked or browser-`localStorage`-only.
 
 ---
 
-## 4. What Allegedly Is Doing Wrong (Concrete Defects)
+## 4. What Avalon Is Doing Wrong (Concrete Defects)
 
 1. **Passing `Vec<f64>` closes from React over Tauri JSON instead of reading `PriceE9`/`QtyE9` bars from Rust core**
-   - *Where*: [`crates/allegedly-studies/src/lib.rs:21-33`](../../crates/allegedly-studies/src/lib.rs#L21-L33), [`apps/desktop/src/App.tsx:225-260`](../../apps/desktop/src/App.tsx#L225-L260).
+   - *Where*: [`crates/avalon-studies/src/lib.rs:21-33`](../../crates/avalon-studies/src/lib.rs#L21-L33), [`apps/desktop/src/App.tsx:225-260`](../../apps/desktop/src/App.tsx#L225-L260).
    - *Impact*: Violates `Constraints.md` #2 (fixed-point boundary), duplicates bar arrays in JS + JSON + Rust, and omits `open`, `high`, `low`, `time` entirely — making ATR, Stochastic, CCI, Ichimoku, Supertrend, PSAR, and real VWAP impossible.
 2. **VWAP uses `closes` instead of HLC3, never resets on sessions, and silently fabricates unit volumes**
-   - *Where*: [`crates/allegedly-studies/src/lib.rs:90-96`](../../crates/allegedly-studies/src/lib.rs#L90-L96), [`crates/allegedly-studies/src/builtins.rs:74-92`](../../crates/allegedly-studies/src/builtins.rs#L74-L92).
+   - *Where*: [`crates/avalon-studies/src/lib.rs:90-96`](../../crates/avalon-studies/src/lib.rs#L90-L96), [`crates/avalon-studies/src/builtins.rs:74-92`](../../crates/avalon-studies/src/builtins.rs#L74-L92).
    - *Impact*: Produces mathematically wrong VWAP values that drift with scrollback length and silently fabricates `1.0` volume on mismatched vectors (violating `Constraints.md` #6/#8).
 3. **`sma`, `ema`, and `wilder_rsi` permanently poison on any `NaN` and suffer floating-point drift**
-   - *Where*: [`crates/allegedly-studies/src/builtins.rs:3-71`](../../crates/allegedly-studies/src/builtins.rs#L3-L71).
+   - *Where*: [`crates/avalon-studies/src/builtins.rs:3-71`](../../crates/avalon-studies/src/builtins.rs#L3-L71).
    - *Impact*: A single gap or missing tick corrupts the entire downstream series; rolling `sum += x[i]; sum -= x[i-p]` drifts over long histories.
 4. **Active studies never re-evaluate on live ticks, replay steps, or symbol/timeframe changes**
    - *Where*: [`apps/desktop/src/App.tsx:515-675`](../../apps/desktop/src/App.tsx#L515-L675).
    - *Impact*: Switching from `BTCUSD` to `ES` leaves old BTC SMA/RSI numbers plotted on the new chart until manually toggled off and on.
 5. **Synchronous mutex lock in Tauri `run_study` + fresh `Lua::new()` on every invocation**
-   - *Where*: [`apps/desktop/src-tauri/src/main.rs:90-160`](../../apps/desktop/src-tauri/src/main.rs#L90-L160), [`crates/allegedly-studies/src/lib.rs:56-75`](../../crates/allegedly-studies/src/lib.rs#L56-L75).
+   - *Where*: [`apps/desktop/src-tauri/src/main.rs:90-160`](../../apps/desktop/src-tauri/src/main.rs#L90-L160), [`crates/avalon-studies/src/lib.rs:56-75`](../../crates/avalon-studies/src/lib.rs#L56-L75).
    - *Impact*: Blocks the runtime mutex during script execution, discards VM state every call, and reports `memory_pool_reserved_bytes: 0` because the RAII guard drops before telemetry is read.
 6. **Redundant `close_bytes` Lua string copy inside the Luau VM heap**
-   - *Where*: [`crates/allegedly-studies/src/luau_sandbox.rs:171-178`](../../crates/allegedly-studies/src/luau_sandbox.rs#L171-L178).
+   - *Where*: [`crates/avalon-studies/src/luau_sandbox.rs:171-178`](../../crates/avalon-studies/src/luau_sandbox.rs#L171-L178).
    - *Impact*: Copies `8 * N` bytes into Rust AND into the Luau VM's 8 MiB heap even when the script only uses zero-copy `FloatSeriesView` (`close[i]`), triggering premature OOM on large histories.
 7. **Memory-cap UI lie & fake offline Luau evaluation**
    - *Where*: [`apps/desktop/src/components/indicators-dialog.tsx:614`](../../apps/desktop/src/components/indicators-dialog.tsx#L614) (`Luau (2 MiB)` vs Rust `8 MiB`), [`packages/ipc-client/src/offline-sim-adapter.ts:421-436`](../../packages/ipc-client/src/offline-sim-adapter.ts#L421-L436) (returns 2-bar average for any Luau script).
    - *Impact*: Misleads users about both sandbox budgets and script correctness.
 8. **Silent `±Infinity` coercion to `None`**
-   - *Where*: [`crates/allegedly-studies/src/lib.rs:47-51`](../../crates/allegedly-studies/src/lib.rs#L47-L51).
+   - *Where*: [`crates/avalon-studies/src/lib.rs:47-51`](../../crates/avalon-studies/src/lib.rs#L47-L51).
    - *Impact*: Masks division-by-zero / overflow bugs in user scripts as ordinary warm-up gaps.
 9. **Oscillators squashed into the price pane with hidden scale and price-formatted legend**
    - *Where*: [`apps/desktop/src/panels/chart-panel.tsx:449`](../../apps/desktop/src/panels/chart-panel.tsx#L449), [`L2349-L2361`](../../apps/desktop/src/panels/chart-panel.tsx#L2349-L2361).
    - *Impact*: RSI, CVD, and Footprint Delta render as single lines overlaid over the bottom 28% of price candles with no dedicated axis and wrong currency formatting.
 10. **Luau scripts hardcoded to `overlay: true` and `localStorage` indicator persistence**
-    - *Where*: [`crates/allegedly-studies/src/lib.rs:69`](../../crates/allegedly-studies/src/lib.rs#L69), [`apps/desktop/src/components/indicators-dialog.tsx`](../../apps/desktop/src/components/indicators-dialog.tsx).
+    - *Where*: [`crates/avalon-studies/src/lib.rs:69`](../../crates/avalon-studies/src/lib.rs#L69), [`apps/desktop/src/components/indicators-dialog.tsx`](../../apps/desktop/src/components/indicators-dialog.tsx).
     - *Impact*: Custom scripts cannot render in lower panes; favorites and saved scripts live in WebView `localStorage` instead of portable on-disk files.
 
 ---
 
-## 5. What Allegedly Is Missing (Gap Matrix)
+## 5. What Avalon Is Missing (Gap Matrix)
 
-| Domain | OpenMarket Benchmark Capability | Allegedly Current State | Severity |
+| Domain | OpenMarket Benchmark Capability | Avalon Current State | Severity |
 | :--- | :--- | :--- | :--- |
 | **Built-in TA Catalog** | `82` stateful zero-alloc classes (`52` core + `30` extended) + slice `stats` + `History` ring buffer, bit-exact fixture tests. | `6` stateless batch functions (`sma`, `ema`, `wilder_rsi`, `vwap`, `cvd`, `footprint_delta`). | **P0** |
-| **WASM Sandbox (Tier 2)** | AssemblyScript→WASM worker, `4 MiB` fixed heap, `0 B` post-init growth, allowlist validation, linear-memory snapshot/rollback. | Specified in `Plugin-ABI.md` & Spike `S07`, **not wired into `crates/allegedly-studies`**. | **P0** |
+| **WASM Sandbox (Tier 2)** | AssemblyScript→WASM worker, `4 MiB` fixed heap, `0 B` post-init growth, allowlist validation, linear-memory snapshot/rollback. | Specified in `Plugin-ABI.md` & Spike `S07`, **not wired into `crates/avalon-studies`**. | **P0** |
 | **Incremental & Live Engine** | Causal `onStart`/`onBar`, closed-bar snapshot + forming-bar rollback (`<= 1 Hz`), pan-back static warmup optimization. | Full-array one-shot batch recompute; zero live/replay/symbol re-evaluation. | **P0** |
 | **Declarative Manifest & Settings UI** | 15 typed parameter kinds, sections/presets, zero-recompile style bindings (`@param`), auto-generated settings modal. | Hardcoded periods (`SMA 20`, `RSI 14`), zero settings gear/modal, zero style controls. | **P0** |
 | **Multi-Output & Rich Plots** | Multi-series (`BB`, `MACD`, `Ichimoku`, `ADX`), histograms, fills/bands, candles, shapes, boxes/segments, footprint/TPO/profile/heatmap/matrix, HUD/table. | Single `LineSeries` per study only; no lower panes (squashed into main pane). | **P0 / P1** |
@@ -343,8 +343,8 @@ pub enum HistoryClass {
 
 ### P0 — Foundation & Correctness (Fix Broken Architecture First)
 
-1. **Enforce the Rust Fixed-Point Study Boundary (`crates/allegedly-studies`, `crates/allegedly-app`)**:
-   - Replace `StudyRunRequest { closes: Vec<f64>, ... }` with a bar-store query handle (`symbol`, `timeframe`, `range`, `params`) so Rust reads canonical `PriceE9`/`QtyE9` OHLCV + `buy_vol`/`sell_vol` + `timestamp_ns` directly from core storage and converts `i64 -> f64` strictly inside `allegedly-studies`.
+1. **Enforce the Rust Fixed-Point Study Boundary (`crates/avalon-studies`, `crates/avalon-app`)**:
+   - Replace `StudyRunRequest { closes: Vec<f64>, ... }` with a bar-store query handle (`symbol`, `timeframe`, `range`, `params`) so Rust reads canonical `PriceE9`/`QtyE9` OHLCV + `buy_vol`/`sell_vol` + `timestamp_ns` directly from core storage and converts `i64 -> f64` strictly inside `avalon-studies`.
    - Move `run_study` execution off the synchronous app runtime lock onto a dedicated study worker pool (`tokio::task::spawn_blocking` / rayon study lane) with bounded concurrency.
 2. **Implement `IncrementalStudy` + Fix Existing 6 Built-Ins + Expand to Tier-1 Core 25**:
    - Refactor `builtins.rs` into stateful `IncrementalStudy` implementations with `snapshot_state()` / `restore_state()` and exact `HistoryClass`.
@@ -362,9 +362,9 @@ pub enum HistoryClass {
 
 ### P1 — Parity & Competitive Differentiation
 
-1. **Integrate Tier-2 Wasmtime Runner (`crates/allegedly-studies/src/wasm_sandbox.rs`)**:
-   - Promote Spike `S07` into `allegedly-studies` using Wasmtime `v51.0.0`, flat SoA linear-memory ABI (`Plugin-ABI.md`), `4 MiB` fixed memory (`0 B` growth option post-`on_start`), fuel + epoch deadlines, `.cwasm` AOT caching, and linear-memory snapshot/rollback for forming bars.
-   - Support compiling Rust/AssemblyScript/C studies to this ABI with versioned frozen ABI headers (`allegedly-study-abi-v1`).
+1. **Integrate Tier-2 Wasmtime Runner (`crates/avalon-studies/src/wasm_sandbox.rs`)**:
+   - Promote Spike `S07` into `avalon-studies` using Wasmtime `v51.0.0`, flat SoA linear-memory ABI (`Plugin-ABI.md`), `4 MiB` fixed memory (`0 B` growth option post-`on_start`), fuel + epoch deadlines, `.cwasm` AOT caching, and linear-memory snapshot/rollback for forming bars.
+   - Support compiling Rust/AssemblyScript/C studies to this ABI with versioned frozen ABI headers (`avalon-study-abi-v1`).
 2. **Complete Full 82-Indicator Built-In Parity + `stats` Module**:
    - Add remaining 57 indicators (`Alma`, `Swma`, `Linreg`, `Dema`, `Tema`, `Zlema`, `Tsi`, `Cmo`, `Wpr`, `Trix`, `Ultimate`, `Vortex`, `Aroon`, `Choppiness`, `Efficiency`, `Kama`, `Bbw`, `Kcw`, `AccDist`, `Nvi`/`Pvi`, `Pvt`, `Zscore`, `Correlation`, `Percentile`, `PercentRank`, `HeikinAshi`, etc.) plus allocation-free `stats` helpers.
 3. **Non-Repainting Multi-Timeframe (MTF) & Celled Microstructure Inputs**:
@@ -381,21 +381,21 @@ pub enum HistoryClass {
 2. **Ship Local-First Clean-Room Cookbook (30–50 Starter Recipes)**:
    - Ship MIT/Apache-2.0 clean-room starter scripts organized by domain: *On Price* (Session Anchored VWAP, HTF Regime Gate, Pivot Structure), *Order Flow* (Cross-Venue CVD, Absorption Detector, Stacked Footprint Imbalances), *HUDs* (Session Stats HUD, Book Imbalance Card), *Profiles & Matrices* (Docked VRVP, Correlation Matrix), and *Strategies* (ATR Risk-Sized Mean Reversion).
 3. **Unified Alert & Deterministic Replay Strategy Hooks**:
-   - Allow `StudyManifest` to declare edge-triggered alerts and strategy signals executed identically across live feeds and Allegedly's 100M-tick replay backtest engine (`S08`), plus static pan-back `HistoryClass` optimization.
+   - Allow `StudyManifest` to declare edge-triggered alerts and strategy signals executed identically across live feeds and Avalon's 100M-tick replay backtest engine (`S08`), plus static pan-back `HistoryClass` optimization.
 
 ---
 
 ## 7. Inferences, Risks & Open Questions
 
 ### Inferences
-- **Why OpenMarket's AssemblyScript/WASM model feels snappy despite running in a browser**: Zero post-init allocation, fixed `4 MiB` linear memory, `<= 1 Hz` forming-bar throttling, linear-memory snapshot rollback, and compiler-proved pan-back warmup windows eliminate GC pauses and redundant history recomputes. Allegedly has an even larger structural advantage because Tier-1 native Rust and Tier-2 native Wasmtime execute directly on desktop CPU cores against memory-mapped local tick storage without browser serialization overhead.
-- **Why Allegedly should keep both Tier-2 Wasmtime AND Tier-3 Luau**: Luau (`mlua`) gives zero-toolchain instant edit-and-run scripting for traders (no external compiler needed), while Wasmtime (`v51.0.0`) delivers near-native speed, strict fixed-memory snapshots, and multi-language extensibility (Rust, AssemblyScript, C, Zig) for heavy footprint/ML/orderflow studies.
+- **Why OpenMarket's AssemblyScript/WASM model feels snappy despite running in a browser**: Zero post-init allocation, fixed `4 MiB` linear memory, `<= 1 Hz` forming-bar throttling, linear-memory snapshot rollback, and compiler-proved pan-back warmup windows eliminate GC pauses and redundant history recomputes. Avalon has an even larger structural advantage because Tier-1 native Rust and Tier-2 native Wasmtime execute directly on desktop CPU cores against memory-mapped local tick storage without browser serialization overhead.
+- **Why Avalon should keep both Tier-2 Wasmtime AND Tier-3 Luau**: Luau (`mlua`) gives zero-toolchain instant edit-and-run scripting for traders (no external compiler needed), while Wasmtime (`v51.0.0`) delivers near-native speed, strict fixed-memory snapshots, and multi-language extensibility (Rust, AssemblyScript, C, Zig) for heavy footprint/ML/orderflow studies.
 
 ### Open Questions & Unverified Items
-1. **`UNVERIFIED` — AssemblyScript Compiler Bundling**: OpenMarket compiles AssemblyScript inside a browser Web Worker (`~300 KB` JS compiler bundle). Whether Allegedly should bundle an offline AssemblyScript→WASM compiler in the desktop app (so users can author TS-like Tier-2 WASM scripts without installing Rust) or keep Luau as the built-in zero-toolchain language and Rust/WASM as the compiled SDK is an open product decision.
-2. **`UNVERIFIED` — OpenMarket Internal Pan-Back AST Analyzer**: Exact AST rules used by OpenMarket's compiler to prove `history_independent` vs `history_warmup(W)` were inferred from its public execution-model docs; exact internal compiler heuristics are not open-source (`UNVERIFIED`). For Allegedly Tier-1 Rust built-ins, explicit `HistoryClass` trait metadata achieves the same optimization with zero compiler complexity.
-3. **`UNVERIFIED` — Cross-Venue Live Feed Normalization for `follow: "coin"`**: OpenMarket's Aggregated CVD relies on a managed server-side symbology map across venues. In Allegedly's local-first architecture, multi-venue aggregation depends on user-configured local adapters and a local `.toml` instrument-mapping registry (owned by ingestion/symbology research).
-4. **Open Question — Multi-Pane Chart Library Limits**: Verify whether Allegedly's current charting canvas (`chart-panel.tsx` / lightweight-charts or custom WebGL renderer) supports dynamic stacked panes with independent synced time scales and custom non-time-axis overlays (`profile`, `matrix`, `heatmap`) without React re-renders in the 60 fps loop.
+1. **`UNVERIFIED` — AssemblyScript Compiler Bundling**: OpenMarket compiles AssemblyScript inside a browser Web Worker (`~300 KB` JS compiler bundle). Whether Avalon should bundle an offline AssemblyScript→WASM compiler in the desktop app (so users can author TS-like Tier-2 WASM scripts without installing Rust) or keep Luau as the built-in zero-toolchain language and Rust/WASM as the compiled SDK is an open product decision.
+2. **`UNVERIFIED` — OpenMarket Internal Pan-Back AST Analyzer**: Exact AST rules used by OpenMarket's compiler to prove `history_independent` vs `history_warmup(W)` were inferred from its public execution-model docs; exact internal compiler heuristics are not open-source (`UNVERIFIED`). For Avalon Tier-1 Rust built-ins, explicit `HistoryClass` trait metadata achieves the same optimization with zero compiler complexity.
+3. **`UNVERIFIED` — Cross-Venue Live Feed Normalization for `follow: "coin"`**: OpenMarket's Aggregated CVD relies on a managed server-side symbology map across venues. In Avalon's local-first architecture, multi-venue aggregation depends on user-configured local adapters and a local `.toml` instrument-mapping registry (owned by ingestion/symbology research).
+4. **Open Question — Multi-Pane Chart Library Limits**: Verify whether Avalon's current charting canvas (`chart-panel.tsx` / lightweight-charts or custom WebGL renderer) supports dynamic stacked panes with independent synced time scales and custom non-time-axis overlays (`profile`, `matrix`, `heatmap`) without React re-renders in the 60 fps loop.
 
 ---
 
@@ -425,4 +425,4 @@ pub enum HistoryClass {
 | `OMA-02-S20` | `https://openmarket.xyz/wrun/cookbook/overview` | `2026-11-27` | Direct HTTP fetch of 6 recipe groups & template inventory | High |
 | `OMA-02-S21` | `https://openmarket.xyz/wrun/cookbook/{anchored-vwap,aggregated-cvd,absorption,volume-footprint,strategy-risk-reversion}.md` | `2026-11-27` | Direct HTTP fetch of 5 representative cookbook implementations | High |
 | `OMA-02-S22` | `https://openmarket.xyz/learn/indicators` | `2026-11-27` | Direct HTTP fetch of Learn Indicators UI, 8 categories & suites | High |
-| `OMA-02-S23` | Allegedly repo (`crates/allegedly-studies`, `crates/allegedly-app`, `apps/desktop`, `packages/ipc-client`, `01-Charter/Constraints.md`, `04-Architecture/Plugin-ABI.md`) | `2026-11-27` | Direct source file inspection (`client_view_file`) | High |
+| `OMA-02-S23` | Avalon repo (`crates/avalon-studies`, `crates/avalon-app`, `apps/desktop`, `packages/ipc-client`, `01-Charter/Constraints.md`, `04-Architecture/Plugin-ABI.md`) | `2026-11-27` | Direct source file inspection (`client_view_file`) | High |

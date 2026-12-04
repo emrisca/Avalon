@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PaperAccountSnapshot } from "@allegedly/ipc-client";
+import type { PaperAccountSnapshot } from "@avalon/ipc-client";
 import {
   calculateProjectedPnl,
   calculateRiskReward,

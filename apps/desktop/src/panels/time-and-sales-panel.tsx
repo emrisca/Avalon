@@ -8,7 +8,7 @@ import {
   ProvenanceTier,
   type LiveTradeRecord,
   type TransportAdapter,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 import {
   formatTapeSize,
   formatTapeTime,

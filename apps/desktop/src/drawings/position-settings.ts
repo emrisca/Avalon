@@ -1,4 +1,4 @@
-import { formatFixedE9 } from "@allegedly/ipc-client";
+import { formatFixedE9 } from "@avalon/ipc-client";
 
 export const POSITION_STAT_OPTIONS = [
   { id: "tpPriceOffset", label: "TP price offset" },
@@ -299,7 +299,7 @@ export interface PositionTemplate {
 export function loadPositionTemplate(kind: string): PositionTemplate | null {
   try {
     return JSON.parse(
-      localStorage.getItem(`allegedly.position.template.${kind}`) ?? "null",
+      localStorage.getItem(`avalon.position.template.${kind}`) ?? "null",
     ) as PositionTemplate | null;
   } catch {
     return null;
@@ -308,7 +308,7 @@ export function loadPositionTemplate(kind: string): PositionTemplate | null {
 
 export function savePositionTemplate(kind: string, template: PositionTemplate): void {
   try {
-    localStorage.setItem(`allegedly.position.template.${kind}`, JSON.stringify(template));
+    localStorage.setItem(`avalon.position.template.${kind}`, JSON.stringify(template));
   } catch {
     // New drawings use the built-in defaults if storage is unavailable.
   }

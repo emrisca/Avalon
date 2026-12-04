@@ -75,7 +75,7 @@
     "processCount": 2,
     "processes": [
       {
-        "comm": "/Users/abelmora/.cache/allegedly-target/release/s02-tauri-ipc",
+        "comm": "/Users/abelmora/.cache/avalon-target/release/s02-tauri-ipc",
         "pid": 37273,
         "rssMB": 110.19
       },

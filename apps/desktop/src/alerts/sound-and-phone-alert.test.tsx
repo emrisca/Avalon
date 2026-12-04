@@ -216,7 +216,7 @@ describe("Phone push notification formatting, config persistence, and provider d
       ...DEFAULT_ALERT_PHONE_CONFIG,
       enabled: true,
       provider: "ntfy",
-      ntfy_topic: "allegedly-eth-topic",
+      ntfy_topic: "avalon-eth-topic",
       ntfy_token: "tk_secret",
     };
     expect(isAlertPhoneConfigured(ntfyCfg)).toBe(true);
@@ -227,7 +227,7 @@ describe("Phone push notification formatting, config persistence, and provider d
     expect(ntfyRes.provider).toBe("ntfy");
     expect(ntfyCalls[0].url).toBe("https://ntfy.sh/");
     expect(ntfyCalls[0].headers.Authorization).toBe("Bearer tk_secret");
-    expect(ntfyCalls[0].body).toContain("allegedly-eth-topic");
+    expect(ntfyCalls[0].body).toContain("avalon-eth-topic");
 
     // 2. Pushover
     const poCfg: AlertPhoneConfig = {

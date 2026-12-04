@@ -4,7 +4,7 @@ import {
   isProviderConfigured,
   type MarketProviderConfigMap,
   type MarketProviderId,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 import { formatDisplaySymbol, getSymbolMeta } from "../data/symbols";
 
 export interface WatchlistPriceSample {

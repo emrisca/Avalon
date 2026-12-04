@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ColorPickerButton, UiButton, UiSelect, UiSettingRow, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
+import { ColorPickerButton, UiButton, UiSelect, UiSettingRow, UiSwitch, useDraggableDialog } from "@avalon/ui-chrome";
 import { TPO_COLOR_FIELDS, type TpoSettings } from "../render/tpo-settings";
 
 interface Props {

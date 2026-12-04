@@ -1,4 +1,4 @@
-import { alignTimeSecToTimeframe } from "@allegedly/ipc-client";
+import { alignTimeSecToTimeframe } from "@avalon/ipc-client";
 
 export interface FormingCandle {
   time: number;

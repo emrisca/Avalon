@@ -1,5 +1,5 @@
 import type { CandlestickData } from "lightweight-charts";
-import { colorWithOpacity } from "@allegedly/ui-chrome";
+import { colorWithOpacity } from "@avalon/ui-chrome";
 import type { CoordinateBridge } from "../render/webgl2-orderflow-overlay";
 
 export type SessionTimezone =
@@ -41,7 +41,7 @@ export const DEFAULT_TRADING_SESSIONS_CONFIG: TradingSessionsConfig = {
   showSessionNames: true,
 };
 
-const STORAGE_KEY = "allegedly.trading_sessions.v1";
+const STORAGE_KEY = "avalon.trading_sessions.v1";
 
 export function cloneTradingSessionsConfig(src: TradingSessionsConfig): TradingSessionsConfig {
   return { ...src };

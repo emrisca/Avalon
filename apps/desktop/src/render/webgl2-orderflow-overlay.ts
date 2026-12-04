@@ -5,7 +5,7 @@ import {
   BIT_SELL_IMBAL,
   type VolumeProfileBin,
   type VolumeProfileSummary,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 
 export interface OverlayVisibility {
   footprint: boolean;
@@ -59,7 +59,7 @@ void main() {
 
 const MAX_QUADS = 16_384;
 const FLOATS_PER_QUAD = 8; // x, y, w, h, r, g, b, a
-// Imbalance & POC bitmasks imported from @allegedly/ipc-client (canonical ALG2 contract)
+// Imbalance & POC bitmasks imported from @avalon/ipc-client (canonical ALG2 contract)
 
 /**
  * Instanced WebGL2 orderflow quad renderer (Footprint + VRVP + u128 TPO)

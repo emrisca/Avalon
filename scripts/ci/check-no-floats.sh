@@ -5,14 +5,14 @@ set -euo pipefail
 # and mandatory serde_json arbitrary_precision so exchange JSON decimals never round-trip via f64.
 REPO_ROOT="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 CRATES=(
-  "crates/allegedly-core/src"
-  "crates/allegedly-ipc/src"
-  "crates/allegedly-ingest/src"
-  "crates/allegedly-storage/src"
-  "crates/allegedly-orderflow/src"
-  "crates/allegedly-replay/src"
-  "crates/allegedly-oms/src"
-  "crates/allegedly-app/src"
+  "crates/avalon-core/src"
+  "crates/avalon-ipc/src"
+  "crates/avalon-ingest/src"
+  "crates/avalon-storage/src"
+  "crates/avalon-orderflow/src"
+  "crates/avalon-replay/src"
+  "crates/avalon-oms/src"
+  "crates/avalon-app/src"
   "apps/desktop/src-tauri/src"
 )
 

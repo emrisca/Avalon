@@ -1,0 +1,26 @@
+[package]
+name = "avalon-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Avalon per-provider rtrb SPSC ingest pipeline, Synthetic Sim, Kraken/Coinbase parsers with maker->taker inversion, and Lee-Ready/Tick-Rule provenance classifier."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+avalon-ipc.workspace = true
+crc32fast.workspace = true
+rtrb.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+futures-util.workspace = true
+http.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
+webpki-roots.workspace = true

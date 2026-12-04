@@ -15,7 +15,7 @@ Measures end-to-end Rust → JS binary framing throughput, latency, memory footp
 ```bash
 cd spikes/S02-tauri-ipc-throughput
 pnpm install
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
 cargo build --release
 pnpm bench
 ```

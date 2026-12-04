@@ -1,0 +1,14 @@
+[package]
+name = "avalon-orderflow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Avalon zero-float FootprintSlabArena, 16-ary Dyadic VRVP Segment Tree, u128 TPO Profile, and CVD/VWAP engine."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+avalon-ipc.workspace = true

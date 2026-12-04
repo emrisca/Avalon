@@ -5,8 +5,8 @@
  * Designed for 60 Hz Canvas2D rendering with zero React allocations per tick.
  */
 
-import type { LiveTradeRecord } from "@allegedly/ipc-client";
-import { unpackTradeFlags } from "@allegedly/ipc-client";
+import type { LiveTradeRecord } from "@avalon/ipc-client";
+import { unpackTradeFlags } from "@avalon/ipc-client";
 
 export type TapeFilterMode = "all" | "min_qty" | "min_notional" | "whale_only";
 export type TapeSideFilter = "both" | "buy" | "sell";
@@ -37,7 +37,7 @@ export const DEFAULT_TIME_AND_SALES_SETTINGS: TimeAndSalesSettings = {
   soundOnWhale: false,
 };
 
-export const TIME_AND_SALES_SETTINGS_STORAGE_KEY = "allegedly.timeAndSalesSettings.v1";
+export const TIME_AND_SALES_SETTINGS_STORAGE_KEY = "avalon.timeAndSalesSettings.v1";
 
 export function loadTimeAndSalesSettings(): TimeAndSalesSettings {
   try {

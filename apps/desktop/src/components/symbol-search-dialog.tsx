@@ -6,7 +6,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import type { VestSymbolInfo } from "@allegedly/ipc-client";
+import type { VestSymbolInfo } from "@avalon/ipc-client";
 import {
   getMarketProviderMeta,
   isProviderConfigured,
@@ -14,7 +14,7 @@ import {
   type MarketProviderConfigMap,
   type MarketProviderId,
   useDraggableDialog,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 import {
   SYMBOL_CATALOG,
   formatDisplaySymbol,

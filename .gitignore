@@ -3,14 +3,14 @@ node_modules/
 target/
 dist/
 !bend/dist/
-!bend/dist/allegedly_core.mjs
+!bend/dist/avalon_core.mjs
 build/
 .venv/
 spikes/*/node_modules/
 spikes/*/target/
 spikes/*/dist/
 !bend/dist/
-!bend/dist/allegedly_core.mjs
+!bend/dist/avalon_core.mjs
 *.tsbuildinfo
 spikes/*/gen/schemas/
 apps/desktop/src-tauri/gen/
@@ -46,7 +46,7 @@ data-dumps/
 .obsidian/workspace-mobile.json
 
 # Local private planning prompts (never push publicly)
-Allegedly Prompt.md
+Avalon Prompt.md
 MotiveView Prompt.md
 
 # Local desktop runtime & alert configs (never commit credentials or window state)

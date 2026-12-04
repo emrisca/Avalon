@@ -5,7 +5,7 @@ import {
   UiSettingRow,
   UiSwitch,
   useDraggableDialog,
-} from "@allegedly/ui-chrome";
+} from "@avalon/ui-chrome";
 import {
   Dialog,
   DialogBackdrop,

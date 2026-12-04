@@ -27,11 +27,11 @@ fn resolve_wasm_path() -> PathBuf {
             return p;
         }
     }
-    PathBuf::from("/Users/abelmora/.cache/allegedly-target/wasm32-unknown-unknown/release/s07_guest_wasm.wasm")
+    PathBuf::from("/Users/abelmora/.cache/avalon-target/wasm32-unknown-unknown/release/s07_guest_wasm.wasm")
 }
 
 fn main() {
-    println!("=== Allegedly Spike S07: Scripting & Study Sandbox Shootout ===");
+    println!("=== Avalon Spike S07: Scripting & Study Sandbox Shootout ===");
     println!("Workload: EMA-20 + RSI-14 + Session VWAP (±2σ) + Stateful Crossover Strategy");
     println!("Dataset : 100,000 historical bars + 10,000 single-bar incremental live ticks");
     println!("Baseline RSS: {:.2} MiB\n", rss_mb());

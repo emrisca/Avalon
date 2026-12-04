@@ -1,6 +1,6 @@
 //! Exact fixed-point decimal parsing and formatting scaled by 1e-9 (`i64`).
 //!
-//! Enforces Allegedly Non-Negotiable #7 (Financial Correctness):
+//! Enforces Avalon Non-Negotiable #7 (Financial Correctness):
 //! zero IEEE-754 `f32`/`f64` operations in price or quantity parsing/math.
 //! Scale `1e-9` aligns 1:1 with Databento DBN `FIXED_PRICE_SCALE = 1_000_000_000`.
 

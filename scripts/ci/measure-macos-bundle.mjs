@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Allegedly macOS arm64 Bundle & UV-05 / SV-01 Empirical Profiler (RTSD-05 hardened)
+ * Avalon macOS arm64 Bundle & UV-05 / SV-01 Empirical Profiler (RTSD-05 hardened)
  *
  * Packages the release Tauri v2 desktop binary (compiled with `custom-protocol`
- * embedding `apps/desktop/dist`) into a standalone macOS `Allegedly.app` and
- * compressed `Allegedly_0.1.0_aarch64.dmg` inside external `CARGO_TARGET_DIR`
+ * embedding `apps/desktop/dist`) into a standalone macOS `Avalon.app` and
+ * compressed `Avalon_0.1.0_aarch64.dmg` inside external `CARGO_TARGET_DIR`
  * (0 files inside Obsidian vault), then measures across 3 isolated runs:
  *   1. Uncompressed `.app` size & `.dmg` installer size (< 40 MB budget)
  *   2. Authentic UI paint-ready cold start latency: launches inside macOS
- *      `sandbox-exec` with `(deny network-outbound (remote ip))` + `ALLEGEDLY_BENCH_READY=1`
- *      and waits for `ALLEGEDLY_UI_READY_MS=<ms>` printed by Rust ONLY after React 19
+ *      `sandbox-exec` with `(deny network-outbound (remote ip))` + `AVALON_BENCH_READY=1`
+ *      and waits for `AVALON_UI_READY_MS=<ms>` printed by Rust ONLY after React 19
  *      mounts inside WKWebView, completes double-rAF first paint, and round-trips
  *      `report_ui_ready` over Tauri IPC (fails if process exits early or times out).
  *   3. SV-01 continuous zero-network proof: kernel-enforced `sandbox-exec` denial of
@@ -17,7 +17,7 @@
  *      `lsof -nP -i` process-tree socket audit (`0` sockets).
  *   4. UV-05 full macOS OS process-tree idle RAM (< 300 MB), explicitly including
  *      launchd-parented `com.apple.WebKit.{WebContent,Networking,GPU}` XPC helpers.
- *   5. SQLite WAL boot check (`paper_oms.sqlite` created in isolated `ALLEGEDLY_DATA_DIR`).
+ *   5. SQLite WAL boot check (`paper_oms.sqlite` created in isolated `AVALON_DATA_DIR`).
  */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -27,24 +27,24 @@ import path from "node:path";
 const args = process.argv.slice(2);
 const packageOnly = args.includes("--package-only");
 const repoRoot = path.resolve(args.find((arg) => arg !== "--package-only") ?? path.join(import.meta.dirname, "../.."));
-const targetDir = process.env.CARGO_TARGET_DIR || "/Users/abelmora/.cache/allegedly-target";
-const binPath = path.join(targetDir, "release", "allegedly-desktop");
+const targetDir = process.env.CARGO_TARGET_DIR || "/Users/abelmora/.cache/avalon-target";
+const binPath = path.join(targetDir, "release", "avalon-desktop");
 
 if (!fs.existsSync(binPath)) {
   console.error(`FAIL: release binary not found at ${binPath}. Run cargo build --release first.`);
   process.exit(1);
 }
 
-// 1. Assemble clean macOS Allegedly.app and compressed .dmg outside vault
+// 1. Assemble clean macOS Avalon.app and compressed .dmg outside vault
 const bundleDir = path.join(targetDir, "bundle");
-const appDir = path.join(bundleDir, "Allegedly.app");
+const appDir = path.join(bundleDir, "Avalon.app");
 const macosDir = path.join(appDir, "Contents", "MacOS");
 const resDir = path.join(appDir, "Contents", "Resources");
 fs.rmSync(appDir, { recursive: true, force: true });
 fs.mkdirSync(macosDir, { recursive: true });
 fs.mkdirSync(resDir, { recursive: true });
 
-const appBin = path.join(macosDir, "Allegedly");
+const appBin = path.join(macosDir, "Avalon");
 fs.copyFileSync(binPath, appBin);
 fs.chmodSync(appBin, 0o755);
 
@@ -57,10 +57,10 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIconFile</key><string>icon.icns</string>
-  <key>CFBundleExecutable</key><string>Allegedly</string>
-  <key>CFBundleIdentifier</key><string>dev.allegedly.terminal</string>
+  <key>CFBundleExecutable</key><string>Avalon</string>
+  <key>CFBundleIdentifier</key><string>dev.avalon.terminal</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Allegedly</string>
+  <key>CFBundleName</key><string>Avalon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
@@ -74,14 +74,14 @@ execFileSync("codesign", ["--force", "--sign", "-", appDir]);
 execFileSync("codesign", ["--verify", "--deep", "--strict", appDir]);
 
 // Create both .tar.gz and authentic compressed macOS .dmg installer
-const tarPath = path.join(bundleDir, "Allegedly-macos-arm64.tar.gz");
-const dmgPath = path.join(bundleDir, "Allegedly_0.1.0_aarch64.dmg");
+const tarPath = path.join(bundleDir, "Avalon-macos-arm64.tar.gz");
+const dmgPath = path.join(bundleDir, "Avalon_0.1.0_aarch64.dmg");
 fs.rmSync(tarPath, { force: true });
 fs.rmSync(dmgPath, { force: true });
-execFileSync("tar", ["-czf", tarPath, "-C", bundleDir, "Allegedly.app"]);
+execFileSync("tar", ["-czf", tarPath, "-C", bundleDir, "Avalon.app"]);
 execFileSync(
   "hdiutil",
-  ["create", "-volname", "Allegedly", "-srcfolder", appDir, "-ov", "-format", "UDZO", dmgPath],
+  ["create", "-volname", "Avalon", "-srcfolder", appDir, "-ov", "-format", "UDZO", dmgPath],
   { stdio: "ignore" },
 );
 
@@ -156,7 +156,7 @@ function sleep(ms) {
 const SANDBOX_PROFILE = "(version 1)(allow default)(deny network-outbound (remote ip))";
 
 async function runSingleMeasurement(runIdx) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `allegedly-bench-${runIdx}-`));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `avalon-bench-${runIdx}-`));
   const beforeWebKit = listWebKitPids();
   const t0 = performance.now();
 
@@ -165,9 +165,9 @@ async function runSingleMeasurement(runIdx) {
     detached: false,
     env: {
       ...process.env,
-      ALLEGEDLY_OFFLINE_BOOT: "1",
-      ALLEGEDLY_BENCH_READY: "1",
-      ALLEGEDLY_DATA_DIR: dataDir,
+      AVALON_OFFLINE_BOOT: "1",
+      AVALON_BENCH_READY: "1",
+      AVALON_DATA_DIR: dataDir,
     },
   });
 
@@ -181,7 +181,7 @@ async function runSingleMeasurement(runIdx) {
     const timer = setTimeout(() => resolve(false), 6000);
     child.stdout.on("data", (chunk) => {
       stdoutBuf += chunk.toString();
-      const match = /ALLEGEDLY_UI_READY_MS=(\d+)/.exec(stdoutBuf);
+      const match = /AVALON_UI_READY_MS=(\d+)/.exec(stdoutBuf);
       if (match && wallReadyMs === null) {
         rustReadyMs = Number.parseInt(match[1], 10);
         wallReadyMs = Math.round(performance.now() - t0);

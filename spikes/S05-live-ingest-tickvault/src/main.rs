@@ -9,20 +9,20 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use allegedly_s05_live_ingest_tickvault::coinbase::{CoinbaseSoakStats, run_coinbase_soak};
-use allegedly_s05_live_ingest_tickvault::inference::evaluate_inference_against_ground_truth;
-use allegedly_s05_live_ingest_tickvault::kraken::{KrakenSoakStats, run_kraken_soak};
-use allegedly_s05_live_ingest_tickvault::model::{
+use avalon_s05_live_ingest_tickvault::coinbase::{CoinbaseSoakStats, run_coinbase_soak};
+use avalon_s05_live_ingest_tickvault::inference::evaluate_inference_against_ground_truth;
+use avalon_s05_live_ingest_tickvault::kraken::{KrakenSoakStats, run_kraken_soak};
+use avalon_s05_live_ingest_tickvault::model::{
     AggressorSide, AggressorSource, NormalizedTick, ProvenanceHeader, SYM_COINBASE_BTC_USD,
     SYM_COINBASE_ETH_USD, SYM_KRAKEN_BTC_USD, SYM_KRAKEN_ETH_USD, SYM_SYNTHETIC_BTC_USD,
     Timeliness, Venue, VenueCoverage, now_unix_ns,
 };
-use allegedly_s05_live_ingest_tickvault::offline::{
+use avalon_s05_live_ingest_tickvault::offline::{
     Bi5CheckReport, DbnCheckReport, decode_dukascopy_bi5_bytes, run_dbn_verification,
 };
-use allegedly_s05_live_ingest_tickvault::orderbook::L2OrderBook;
-use allegedly_s05_live_ingest_tickvault::resilience::{ResilienceReport, run_resilience_harness};
-use allegedly_s05_live_ingest_tickvault::vault::{
+use avalon_s05_live_ingest_tickvault::orderbook::L2OrderBook;
+use avalon_s05_live_ingest_tickvault::resilience::{ResilienceReport, run_resilience_harness};
+use avalon_s05_live_ingest_tickvault::vault::{
     VaultRoundTripReport, roundtrip_verify_and_benchmark,
 };
 use serde::Serialize;
@@ -351,7 +351,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .and_then(|w| w[1].parse().ok())
         .unwrap_or(45);
 
-    let out_dir = PathBuf::from("/tmp/allegedly-s05-bench");
+    let out_dir = PathBuf::from("/tmp/avalon-s05-bench");
     std::fs::create_dir_all(&out_dir)?;
 
     let rss_start_mb = current_rss_mb();
@@ -493,7 +493,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         dbn.mbp10_field_mismatches,
     );
 
-    // 6. Dukascopy .bi5 check if cached at /tmp/allegedly-s05-bench/EURUSD_2026_09_15_12h.bi5
+    // 6. Dukascopy .bi5 check if cached at /tmp/avalon-s05-bench/EURUSD_2026_09_15_12h.bi5
     let bi5_path = out_dir.join("EURUSD_2026_09_15_12h.bi5");
     let dukascopy_bi5 = if bi5_path.exists() {
         let bytes = std::fs::read(&bi5_path)?;

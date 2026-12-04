@@ -309,8 +309,8 @@ export function evaluateAlertsOnPrice(params: {
   return { alerts: changed ? nextAlerts : (alerts as ChartAlert[]), triggered, changed };
 }
 
-const ALERTS_STORAGE_KEY = "allegedly.chartAlerts.v1";
-const ALERT_LOGS_STORAGE_KEY = "allegedly.chartAlertLogs.v1";
+const ALERTS_STORAGE_KEY = "avalon.chartAlerts.v1";
+const ALERT_LOGS_STORAGE_KEY = "avalon.chartAlertLogs.v1";
 
 export function loadStoredAlerts(): ChartAlert[] {
   try {

@@ -89,7 +89,7 @@ export function getAppAppearanceForMode(mode: AppThemeMode, baseColors?: Partial
 
 export const DEFAULT_APP_APPEARANCE: AppAppearanceSettings = getAppAppearanceForMode("dark");
 
-const STORAGE_KEY = "allegedly.app_appearance.v2";
+const STORAGE_KEY = "avalon.app_appearance.v2";
 
 export function cloneAppAppearance(src: AppAppearanceSettings): AppAppearanceSettings {
   return { ...src };

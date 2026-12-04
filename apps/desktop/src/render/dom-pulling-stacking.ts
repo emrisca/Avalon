@@ -9,8 +9,8 @@
  * - Designed for 60Hz Canvas2D hot-path rendering with zero React state allocations per tick.
  */
 
-import type { LiveL2BookLevel, LiveTradeRecord } from "@allegedly/ipc-client";
-import { unpackTradeFlags } from "@allegedly/ipc-client";
+import type { LiveL2BookLevel, LiveTradeRecord } from "@avalon/ipc-client";
+import { unpackTradeFlags } from "@avalon/ipc-client";
 
 export type DomPullStackWindowSec = 0 | 10 | 30 | 60;
 
@@ -29,7 +29,7 @@ export const DEFAULT_DOM_LADDER_SETTINGS: DomLadderSettings = {
   pullStackWindowSec: 30,
 };
 
-export const DOM_LADDER_SETTINGS_STORAGE_KEY = "allegedly.domLadderSettings.v1";
+export const DOM_LADDER_SETTINGS_STORAGE_KEY = "avalon.domLadderSettings.v1";
 
 export function loadDomLadderSettings(): DomLadderSettings {
   try {

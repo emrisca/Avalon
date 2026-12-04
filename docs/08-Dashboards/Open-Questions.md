@@ -19,5 +19,5 @@ SORT updated DESC
 ## Live Summary (Phase 3 Complete — Overnight Autonomous Execution)
 | File | Topic | Status | Waiting On |
 |---|---|---|---|
-| [[Questions-For-Abel]] | Phase 0/1 Decisions: `Q1` (macOS + Windows first; Linux post-v1.0), `Q7` (FOSS Desktop-only), `Q8` (in-repo spikes), Brand (**Allegedly**), UI kit (**`ui-sdk`**) **RESOLVED**; defaults `Q2`–`Q6` active in [[Assumptions]] | `resolved` | None (Abel may override anytime) |
+| [[Questions-For-Abel]] | Phase 0/1 Decisions: `Q1` (macOS + Windows first; Linux post-v1.0), `Q7` (FOSS Desktop-only), `Q8` (in-repo spikes), Brand (**Avalon**), UI kit (**`ui-sdk`**) **RESOLVED**; defaults `Q2`–`Q6` active in [[Assumptions]] | `resolved` | None (Abel may override anytime) |
 | **Overnight Autonomous Authorization (`2026-11-25`)** | Abel explicitly authorized autonomous progression through Phase 3, Phase 4, Phase 5, and `v0.1` implementation without pausing for manual phase-gate sign-offs | `authorized` | Review morning summary & commits |

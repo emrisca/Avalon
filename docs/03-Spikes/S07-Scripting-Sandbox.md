@@ -37,7 +37,7 @@ code_refs:
   3. **MTF Non-Repainting & Intrabar Rollback Determinism Verified (`100%` Bit-Identical):** `15,000` bars of `1m` base + `15m` HTF closed-bar alignment and `500` bars of noisy intrabar preview/rollback matched clean bar-close evaluation with **`0` bit mismatches** (`u64::to_bits`).
   4. **All 12 / 12 Hostile-Script Sandbox Escape Tests Passed:** Infinite loops, memory bombs, ambient FS/Net/Env access, and infinite stack recursion were all deterministically trapped across Wasmtime, Rhai, and Luau, with sibling study instances verified completely uncorrupted afterward.
 - **Why `PASS-WITH-CAVEAT` (Honest Scope Disclosures):**
-  1. **`TA-Lib v0.8.3` C Oracle Parity (`UNVERIFIED`):** Numerical parity (`0.000e0` max diff, exact `6,607` trades) was verified across all 4 Allegedly runtimes against the reference Native Rust study, but cross-checking against the external `TA-Lib v0.8.3` (`BSD-3-Clause`) C library remains a Phase 3 CI test vector.
+  1. **`TA-Lib v0.8.3` C Oracle Parity (`UNVERIFIED`):** Numerical parity (`0.000e0` max diff, exact `6,607` trades) was verified across all 4 Avalon runtimes against the reference Native Rust study, but cross-checking against the external `TA-Lib v0.8.3` (`BSD-3-Clause`) C library remains a Phase 3 CI test vector.
   2. **Cross-Platform Binary Size Matrix (`UNVERIFIED` on Linux/Windows):** Stripped size probes were measured empirically on `aarch64-apple-darwin` (macOS); `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc` size checks (and verifying Luau's C++17 `cc` build cleanly on MSVC/Linux) are deferred to Phase 3 GitHub Actions CI.
   3. **Memory-Bomb Trap Latency Nuance:** Wasmtime's `StoreLimits` cap trapped the 128 MiB bomb in `1.778 ms` (`<= 5 ms` gate); Luau's 150 MiB string-table bomb hit its 64 MiB cap cleanly in `18.712 ms` (well below the `50 ms` hang failure trigger, though above the `5 ms` ideal because the script allocates 64 × 1 MiB strings sequentially before reaching 64 MiB — in production, pairing a tighter per-script `16–32 MiB` cap with the instruction interrupt keeps worst-case OOM termination under `< 5 ms`).
 
@@ -51,7 +51,7 @@ code_refs:
 - **Toolchain:** `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1 (5f94df478 2026-08-27)`
 - **Installed Targets:** `aarch64-apple-darwin`, `wasm32-unknown-unknown`, `x86_64-pc-windows-msvc`
 - **Git Base Commit (before S07 edits):** `6507faf`
-- **Build Artifact Isolation:** `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target` (verified zero `target/` directories inside `/Users/abelmora/Documents/Obsidian/Allegedly/spikes/S07-scripting-sandbox/`).
+- **Build Artifact Isolation:** `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target` (verified zero `target/` directories inside `/Users/abelmora/Documents/Obsidian/Avalon/spikes/S07-scripting-sandbox/`).
 
 ### 2.2 Locked Crate & License Audit
 | Crate | Exact Locked Version | License | Role in S07 |
@@ -64,7 +64,7 @@ code_refs:
 
 ### 2.3 Reproducible Run Commands
 ```bash
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
 
 # 1. Build optimized WASM guest (wasm32-unknown-unknown, opt-level=3, LTO, strip)
 cargo build --release --target wasm32-unknown-unknown \
@@ -176,13 +176,13 @@ done
 ### Inferences
 1. **Why Rhai hit `954 ms` and a `4.77 ms` live tail spike:** Rhai's AST tree-walking interpreter clones `Dynamic` `Map` state across function boundaries (`st.field` hash lookups on every bar) and allocates short-lived `Array`/`Map` heap objects, causing `~10×` slower batch execution and allocator/OS jitter spikes (`4.77 ms`) in the live loop. Even with native Rust `ta.*` intrinsics reducing script loops, any user-written stateful strategy loop in Rhai degrades `~10–20×` faster than Luau's register-based bytecode VM.
 2. **Why Luau's GC did NOT stall our hot path:** Across `10,000` live ticks in both isolated and 10-study mix runs, Luau's incremental collector produced **`27.50 µs` max latency (`0.0275 ms`)** — `18×` below the `0.5 ms` GC-spike threshold — because the study updates primitive `number` locals with zero per-tick table allocations.
-3. **Why Wasmtime's size surprise transforms Allegedly's architecture:** In `R06`, we feared Wasmtime Cranelift might consume `10–15 MB` compressed (based on upstream C-API release tarballs that bundle full WASI, component-model CLI tools, and debug tables). Measuring the actual Rust crate with `default-features = false, features = ["cranelift", "runtime", "std"]` under `opt-level = "z"`, `lto = true`, `strip = true` proved it adds only **`+1.74 MiB` gzip-9 (`+1.28 MiB` xz-6)**! Shipping **both Wasmtime AND Luau in core** costs just **`+2.20 MiB` gzip-9 (`+1.62 MiB` xz-6)**, easily fitting inside the `< 40 MB` installer budget.
+3. **Why Wasmtime's size surprise transforms Avalon's architecture:** In `R06`, we feared Wasmtime Cranelift might consume `10–15 MB` compressed (based on upstream C-API release tarballs that bundle full WASI, component-model CLI tools, and debug tables). Measuring the actual Rust crate with `default-features = false, features = ["cranelift", "runtime", "std"]` under `opt-level = "z"`, `lto = true`, `strip = true` proved it adds only **`+1.74 MiB` gzip-9 (`+1.28 MiB` xz-6)**! Shipping **both Wasmtime AND Luau in core** costs just **`+2.20 MiB` gzip-9 (`+1.62 MiB` xz-6)**, easily fitting inside the `< 40 MB` installer budget.
 
 ---
 
 ## 6. Phase 3 ADR Recommendations
 
-1. **ADR-S07-1 (3-Tier Study Runtime Lock):** Lock Allegedly's study runtime to:
+1. **ADR-S07-1 (3-Tier Study Runtime Lock):** Lock Avalon's study runtime to:
    - **Tier 1 (v0.1):** Native Rust `mv-studies` (`i64` tick/volume inputs, `f64` math kernels, explicit `commit_snapshot` / `rollback` state machines).
    - **Tier 2 (v0.2):** `wasmtime` (`v51.0.0`, `default-features = false`, `features = ["cranelift", "runtime", "std"]`, zero WASI) with `1,000`-bar linear-memory batch crossings, deterministic fuel budgets, `64 MiB` `StoreLimits`, and on-disk `.cwasm` AOT module caching to reduce repeat cold starts from `31.6 ms` to `< 1 ms`.
    - **Tier 3 (v0.3):** `mlua` (`v0.12.3`, `luau` feature, MIT) with `sandbox(true)`, `set_memory_limit(32 MiB)` per script instance, `set_interrupt` op budget, and zero-allocation Rust `ta.*` / `orderflow.*` host userdata bindings — **dropping Rhai from the roadmap**.
@@ -203,8 +203,8 @@ done
 
 | Source ID | Artifact / Reference | URL / Path | Retrieved | How Verified | Confidence |
 |---|---|---|---|---|---|
-| `S07-S01` | Spike S07 Rust Shootout Harness & Unit Tests | [spikes/S07-scripting-sandbox/src/main.rs](file:///Users/abelmora/Documents/Obsidian/Allegedly/spikes/S07-scripting-sandbox/src/main.rs) | 2026-11-24 | Compiled & executed release build (`cargo test --release`, `cargo run --release`) on Apple M2 | High |
-| `S07-S02` | Spike S07 WASM Guest Crate (`wasm32-unknown-unknown`) | [spikes/S07-scripting-sandbox/guest-wasm/src/lib.rs](file:///Users/abelmora/Documents/Obsidian/Allegedly/spikes/S07-scripting-sandbox/guest-wasm/src/lib.rs) | 2026-11-24 | Built `s07_guest_wasm.wasm` (`20.0 KiB`) & executed inside Wasmtime `v51.0.0` | High |
-| `S07-S03` | Spike S07 Stripped Binary Size Probes (`opt-level="z"`, LTO) | [spikes/S07-scripting-sandbox/size-probes/Cargo.toml](file:///Users/abelmora/Documents/Obsidian/Allegedly/spikes/S07-scripting-sandbox/size-probes/Cargo.toml) | 2026-11-24 | Built, executed, and measured `stat`/`gzip -9`/`xz -6` on all 4 binaries | High |
-| `S07-S04` | Phase 1 Research & Pre-Declared Gates (`R06`) | [02-Research/R06-Scripting-Indicator-Engine.md](file:///Users/abelmora/Documents/Obsidian/Allegedly/02-Research/R06-Scripting-Indicator-Engine.md) | 2026-11-24 | Direct workspace read (`R06-S01`–`R06-S19`) | High |
-| `S07-S05` | Allegedly Charter Constraints & Glossary | [01-Charter/Constraints.md](file:///Users/abelmora/Documents/Obsidian/Allegedly/01-Charter/Constraints.md) | 2026-11-24 | Direct workspace read | High |
+| `S07-S01` | Spike S07 Rust Shootout Harness & Unit Tests | [spikes/S07-scripting-sandbox/src/main.rs](file:///Users/abelmora/Documents/Obsidian/Avalon/spikes/S07-scripting-sandbox/src/main.rs) | 2026-11-24 | Compiled & executed release build (`cargo test --release`, `cargo run --release`) on Apple M2 | High |
+| `S07-S02` | Spike S07 WASM Guest Crate (`wasm32-unknown-unknown`) | [spikes/S07-scripting-sandbox/guest-wasm/src/lib.rs](file:///Users/abelmora/Documents/Obsidian/Avalon/spikes/S07-scripting-sandbox/guest-wasm/src/lib.rs) | 2026-11-24 | Built `s07_guest_wasm.wasm` (`20.0 KiB`) & executed inside Wasmtime `v51.0.0` | High |
+| `S07-S03` | Spike S07 Stripped Binary Size Probes (`opt-level="z"`, LTO) | [spikes/S07-scripting-sandbox/size-probes/Cargo.toml](file:///Users/abelmora/Documents/Obsidian/Avalon/spikes/S07-scripting-sandbox/size-probes/Cargo.toml) | 2026-11-24 | Built, executed, and measured `stat`/`gzip -9`/`xz -6` on all 4 binaries | High |
+| `S07-S04` | Phase 1 Research & Pre-Declared Gates (`R06`) | [02-Research/R06-Scripting-Indicator-Engine.md](file:///Users/abelmora/Documents/Obsidian/Avalon/02-Research/R06-Scripting-Indicator-Engine.md) | 2026-11-24 | Direct workspace read (`R06-S01`–`R06-S19`) | High |
+| `S07-S05` | Avalon Charter Constraints & Glossary | [01-Charter/Constraints.md](file:///Users/abelmora/Documents/Obsidian/Avalon/01-Charter/Constraints.md) | 2026-11-24 | Direct workspace read | High |

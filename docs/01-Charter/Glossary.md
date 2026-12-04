@@ -1,5 +1,5 @@
 ---
-title: Allegedly Domain Glossary
+title: Avalon Domain Glossary
 type: glossary
 status: living
 owner: orchestrator
@@ -7,7 +7,7 @@ updated: 2026-12-03
 code_refs: []
 ---
 
-# Allegedly
+# Avalon
 
 A local-first, cross-platform trading terminal combining clean charting and scripting with deep order-flow, profile, and execution tooling.
 
@@ -104,7 +104,7 @@ The canonical 5-tier data honesty classification attached to every Bar, Tick, Fo
 _Avoid_: Data quality enum, tier badge
 
 **BookState**:
-The canonical 5-state order-book health machine (`Live`, `Stale`, `Rebuilding`, `Disconnected`, `Halted`) enforced across `allegedly-ingest`, `allegedly-oms`, binary IPC, and the plugin ABI. Any non-`Live` state blocks risk-increasing live entries while preserving the Risk-Reduction Bypass Rule.
+The canonical 5-state order-book health machine (`Live`, `Stale`, `Rebuilding`, `Disconnected`, `Halted`) enforced across `avalon-ingest`, `avalon-oms`, binary IPC, and the plugin ABI. Any non-`Live` state blocks risk-increasing live entries while preserving the Risk-Reduction Bypass Rule.
 _Avoid_: Feed status, connection flag
 
 **Risk-Reduction Bypass Rule**:
@@ -112,7 +112,7 @@ The non-negotiable OMS safety invariant ensuring that whenever `BookState != Liv
 _Avoid_: Stale lockout, emergency override
 
 **Tick Vault (`.atvault`)**:
-The local-first, Hive-partitioned Apache Parquet + SQLite WAL archive format owned by `allegedly-storage` storing normalized fixed-point `i64` (`1e-9`) ticks, books, and provenance headers for deterministic streaming replay (`SV-07`, `SV-14`).
+The local-first, Hive-partitioned Apache Parquet + SQLite WAL archive format owned by `avalon-storage` storing normalized fixed-point `i64` (`1e-9`) ticks, books, and provenance headers for deterministic streaming replay (`SV-07`, `SV-14`).
 _Avoid_: Cache DB, `.mvdepth`, `.scid`
 
 **Workspace Revision (`state_rev`)**:
@@ -146,11 +146,11 @@ The canonical, runtime-agnostic output schema (`meta`, `inputs`, `plots`, `fillB
 _Avoid_: Indicator payload
 
 **Pine Runner Sidecar**:
-An optional, strictly process-isolated external CLI process (`AGPL-3.0-only` boundary, zero linkage into Allegedly core) that executes Pine Script v5/v6 scripts over an arm's-length JSON `scan` / `run` protocol and emits `StudyVisualArtifact` outputs (`ADR-0011`).
+An optional, strictly process-isolated external CLI process (`AGPL-3.0-only` boundary, zero linkage into Avalon core) that executes Pine Script v5/v6 scripts over an arm's-length JSON `scan` / `run` protocol and emits `StudyVisualArtifact` outputs (`ADR-0011`).
 _Avoid_: Embedded Pine engine
 
-**`allegedly-mcp`**:
-Allegedly's opt-in, disabled-by-default (`SV-01`), execution-free local Model Context Protocol (MCP) server (`stdio` / `127.0.0.1`) exposing chart state, historical/resampled bars, order-flow summaries, and replay post-mortems to user-chosen local AI clients at `$0` platform cost (`ADR-0011`).
+**`avalon-mcp`**:
+Avalon's opt-in, disabled-by-default (`SV-01`), execution-free local Model Context Protocol (MCP) server (`stdio` / `127.0.0.1`) exposing chart state, historical/resampled bars, order-flow summaries, and replay post-mortems to user-chosen local AI clients at `$0` platform cost (`ADR-0011`).
 _Avoid_: Cloud AI agent
 
 **Continuous Futures Symbology (`.v.0` / `.c.0` / `.n.0` / `.FUT`)**:

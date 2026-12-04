@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-pub const RELEASES_PAGE_URL: &str = "https://github.com/emrisca/allegedly/releases";
-pub const UPDATE_PROGRESS_EVENT: &str = "allegedly://update-progress";
+pub const RELEASES_PAGE_URL: &str = "https://github.com/emrisca/Avalon/releases";
+pub const UPDATE_PROGRESS_EVENT: &str = "avalon://update-progress";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -214,7 +214,7 @@ pub async fn check_for_app_update(
                 release_notes: None,
                 published_at: None,
                 releases_url: RELEASES_PAGE_URL.to_string(),
-                message: Some("You are running the latest version of Allegedly.".to_string()),
+                message: Some("You are running the latest version of Avalon.".to_string()),
             })
         }
         Err(err) => {
@@ -272,7 +272,7 @@ pub async fn install_app_update(
                 .map_err(|err| format!("Updater is not configured in this build: {err}"))?;
             match updater.check().await {
                 Ok(Some(u)) => u,
-                Ok(None) => return Err("Allegedly is already up to date.".to_string()),
+                Ok(None) => return Err("Avalon is already up to date.".to_string()),
                 Err(err) => {
                     let (_, friendly) = classify_updater_error(&err.to_string());
                     return Err(friendly);
@@ -289,7 +289,7 @@ pub async fn install_app_update(
             downloaded_bytes: 0,
             total_bytes: None,
             percent: Some(0),
-            message: Some(format!("Downloading Allegedly v{version}…")),
+            message: Some(format!("Downloading Avalon v{version}…")),
         },
     );
 
@@ -312,7 +312,7 @@ pub async fn install_app_update(
                     downloaded_bytes: total_downloaded,
                     total_bytes: content_length,
                     percent: pct,
-                    message: Some(format!("Downloading Allegedly v{version_for_chunk}…")),
+                    message: Some(format!("Downloading Avalon v{version_for_chunk}…")),
                 };
                 let st = app_for_chunk.state::<UpdaterState>();
                 st.set_progress(&app_for_chunk, next);
@@ -327,7 +327,7 @@ pub async fn install_app_update(
                         downloaded_bytes: prev.downloaded_bytes,
                         total_bytes: prev.total_bytes,
                         percent: Some(100),
-                        message: Some(format!("Installing Allegedly v{version_for_finish}…")),
+                        message: Some(format!("Installing Avalon v{version_for_finish}…")),
                     },
                 );
             },
@@ -356,7 +356,7 @@ pub async fn install_app_update(
             downloaded_bytes: downloaded_acc.load(std::sync::atomic::Ordering::SeqCst),
             total_bytes: None,
             percent: Some(100),
-            message: Some(format!("Restarting into Allegedly v{version}…")),
+            message: Some(format!("Restarting into Avalon v{version}…")),
         },
     );
 

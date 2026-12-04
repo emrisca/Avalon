@@ -1,4 +1,4 @@
-import type { HistoricalOhlcBar } from "@allegedly/ipc-client";
+import type { HistoricalOhlcBar } from "@avalon/ipc-client";
 
 export type ReplaySide = "long" | "short";
 export type BacktestOrderKind = "market" | "limit" | "stop";

@@ -8,7 +8,7 @@ const BRAVE_PATH = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser
 const PORT = 4173;
 const WS_PORT = 4174;
 const URL = `http://127.0.0.1:${PORT}/`;
-const BENCH_TAG = `allegedly-s03-${process.pid}`;
+const BENCH_TAG = `avalon-s03-${process.pid}`;
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -130,7 +130,7 @@ async function run() {
       executablePath: BRAVE_PATH,
       headless: true,
       args: [
-        `--allegedly-bench-tag=${BENCH_TAG}`,
+        `--avalon-bench-tag=${BENCH_TAG}`,
         '--enable-precise-memory-info',
         '--disable-popup-blocking',
       ],

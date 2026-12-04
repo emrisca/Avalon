@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "@allegedly/ipc-client";
+import { isTauriRuntime } from "@avalon/ipc-client";
 import {
   ALERT_OPERATOR_LABELS,
   formatAlertPrice,
@@ -42,7 +42,7 @@ export const DEFAULT_ALERT_EMAIL_CONFIG: AlertEmailConfig = {
   enabled: false,
   provider: "resend",
   to_email: "",
-  from_email: "Allegedly Alerts <onboarding@resend.dev>",
+  from_email: "Avalon Alerts <onboarding@resend.dev>",
   api_key: "",
   webhook_url: "",
   smtp_host: "",
@@ -52,7 +52,7 @@ export const DEFAULT_ALERT_EMAIL_CONFIG: AlertEmailConfig = {
   smtp_use_tls: true,
 };
 
-const EMAIL_META_STORAGE_KEY = "allegedly.alert_email_meta.v1";
+const EMAIL_META_STORAGE_KEY = "avalon.alert_email_meta.v1";
 // In browser dev mode (outside Tauri), secrets live only in memory — never in localStorage.
 let sessionSecrets: { api_key: string; smtp_password: string } = {
   api_key: "",
@@ -136,11 +136,11 @@ export function formatAlertEmailText(payload: AlertEmailPayload): {
   subject: string;
   body: string;
 } {
-  const prefix = payload.is_test ? "[Allegedly Test Alert]" : "[Allegedly Alert]";
+  const prefix = payload.is_test ? "[Avalon Test Alert]" : "[Avalon Alert]";
   const subject = `${prefix} ${payload.symbol} ${payload.condition} ${payload.target_price}`;
   const custom = payload.custom_message.trim() || "(none)";
   const body = [
-    "Allegedly Price Alert Triggered",
+    "Avalon Price Alert Triggered",
     "================================",
     `Symbol:        ${payload.symbol}`,
     `Condition:     ${payload.condition}`,
@@ -210,7 +210,7 @@ export async function dispatchAlertEmailNotification(
         Authorization: `Bearer ${config.api_key.trim()}`,
       },
       body: JSON.stringify({
-        from: config.from_email.trim() || "Allegedly Alerts <onboarding@resend.dev>",
+        from: config.from_email.trim() || "Avalon Alerts <onboarding@resend.dev>",
         to: [config.to_email.trim()],
         subject,
         text: body,

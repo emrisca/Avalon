@@ -23,7 +23,7 @@ code_refs:
 
 ## 1. Context
 
-Institutional order-flow visualization pushes two distinct `60 fps` hot paths inside Allegedly's WebView:
+Institutional order-flow visualization pushes two distinct `60 fps` hot paths inside Avalon's WebView:
 1. **Chart-Aligned Order-Flow Overlays (`S01`):** Up to `500` visible **Footprint Bars** (`~10,500+` instanced bid/ask cells + crisp DPR volume numerals), Liquidity Heatmaps (`100k–200k` historical L2 cells), **Volume Profiles**, and **TPO Profiles** must track `Lightweight Charts v5.3.0` (`[[0003-chart-base-and-viewport-windowing]]`) across rapid panning, zooming, pane resizing, and `2× → 1×` DPR display switches with **zero visual tearing or 1-frame coordinate lag**.
 2. **High-Frequency DOM Ladder & Time-and-Sales Tape (`S04`):** `100` live **Book Levels** + `50` streaming trade rows updating at `30–60 Hz` (`500–2,000` deltas/s) must never trigger browser Layout or RecalcStyle thrashing that starves sibling chart panes.
 
@@ -53,7 +53,7 @@ Weights: **Main-Thread CPU & Zero Layout Thrash (40%)**, **60 FPS Stability Unde
 
 | Option | Zero Layout Thrash (40%) | 60 FPS Stability (25%) | Visual Crispness (15%) | Hit-Test / A11y (10%) | Memory / DOM (10%) | Weighted Score (/5.0) |
 |---|---:|---:|---:|---:|---:|---:|
-| **B1. Dedicated Canvas2D (`@allegedly/dom-canvas`) + Thin Accessible Header/Toolbar Chrome** *(Selected)* | **5.0** (`0.00 ms` Layout, `0.00 ms` RecalcStyle, `1.7%` CPU `S04`) | **5.0** (`60.2 fps`, `0` stalls `> 20 ms`, `0.4 ms` p95 `S04`) | **4.8** (Native DPR scaling + `JetBrains Mono` tabular canvas glyphs) | **4.0** (Exact O(1) row/col coordinate math + aria live summary) | **5.0** (`36` DOM nodes, `+0.69 MB` heap `S04`) | **4.87** |
+| **B1. Dedicated Canvas2D (`@avalon/dom-canvas`) + Thin Accessible Header/Toolbar Chrome** *(Selected)* | **5.0** (`0.00 ms` Layout, `0.00 ms` RecalcStyle, `1.7%` CPU `S04`) | **5.0** (`60.2 fps`, `0` stalls `> 20 ms`, `0.4 ms` p95 `S04`) | **4.8** (Native DPR scaling + `JetBrains Mono` tabular canvas glyphs) | **4.0** (Exact O(1) row/col coordinate math + aria live summary) | **5.0** (`36` DOM nodes, `+0.69 MB` heap `S04`) | **4.87** |
 | **B2. Imperative DOM + CSS `contain: strict` (`imperative-dom-contained`)** *(Rejected)* | **2.0** (`268.36 ms` Layout + `86.46 ms` RecalcStyle = `5.3×` CPU `S04`) | **3.5** (Risk of frame drops when combined with multi-pane charts) | **4.8** | **4.8** | **2.5** (`3,686` DOM nodes `S04`) | **3.13** |
 | **B3. React 19 State + Zustand (`react-state`)** *(Rejected)* | **2.2** (`208.05 ms` Layout + `74.40 ms` RecalcStyle = `4.9×–6.8×` CPU, `300` commits `S04`) | **3.2** (Competes with React UI chrome commits) | **4.8** | **5.0** | **3.0** (`1,684` DOM nodes, `+1.54 MB` heap `S04`) | **3.20** |
 
@@ -61,11 +61,11 @@ Weights: **Main-Thread CPU & Zero Layout Thrash (40%)**, **60 FPS Stability Unde
 
 ## 3. Decision
 
-1. **Build a Thin Raw WebGL2 Instanced Order-Flow Renderer (`@allegedly/orderflow-gl`, `B1` in [[Adopt-Build-Fork]]):**
+1. **Build a Thin Raw WebGL2 Instanced Order-Flow Renderer (`@avalon/orderflow-gl`, `B1` in [[Adopt-Build-Fork]]):**
    - Renders **Footprint Bars** (from canonical `32 B` `FootprintCell` slabs including `imbalance_flags` and `trade_count`), **Volume Profiles** (Session, Anchored, and Dyadic VRVP), **TPO Profiles** (`u128` / multi-word bitsets), Liquidity Heatmaps, and imbalance highlights using WebGL 2.0 instanced vertex buffers (`gl.drawArraysInstanced`) and a crisp **DPR-aware bitmap glyph atlas** (`JetBrains Mono v2.304`, `OFL-1.1`).
    - **Mandatory Synchronous Paint Hook:** All chart-aligned GPU draws MUST be driven from inside a `Lightweight Charts` `ISeriesPrimitive` `useBitmapCoordinateSpace` callback (converting LWC logical/price coordinates to physical framebuffer pixels inside the exact same paint pass). Decoupled `rAF` or `subscribeVisibleLogicalRangeChange` rendering loops are **prohibited** due to `S01`'s `54–557 CSS px` drift proof.
    - **Context Budget & Graceful Fallback:** Enforce a strict per-window WebGL2 context cap (pooled/shared offscreen or single context per active chart pane with clean `loseContext()` disposal on panel unmount). On `webglcontextlost` or software-GL detection, automatically fall back to a decimated Canvas2D Footprint/Profile renderer and display a non-blocking GPU status badge.
-2. **Mandate Dedicated Canvas2D Rendering for DOM Ladder & Time-and-Sales (`@allegedly/dom-canvas`):**
+2. **Mandate Dedicated Canvas2D Rendering for DOM Ladder & Time-and-Sales (`@avalon/dom-canvas`):**
    - All `>= 30 Hz` tabular market-data panels (**DOM Ladder**, Time & Sales tape, high-frequency quote grids) render directly to a DPR-scaled HTML5 `<canvas>` fed by zero-copy typed views from `IPC Contract v1` (`16 ms`-batched `LIVE_L2_BOOK_BATCH` and `40 B` `LIVE_TRADE_BATCH`).
    - Pointer hit-testing (single-click limit/stop order entry, modifier-key cancel, center-on-last-price, drag-to-modify working order) uses deterministic `O(1)` pixel-to-`PriceTicks(i64)` math aligned to row height (`0` DOM hit-test nodes).
    - Surrounding static panel headers, account selector, order-size presets, and armed-status toggles use `ui-sdk` + React (`[[0010-ui-kit-docking-and-settings-as-code]]`), strictly decoupled from the `60 Hz` canvas draw loop.
@@ -82,7 +82,7 @@ Weights: **Main-Thread CPU & Zero Layout Thrash (40%)**, **60 FPS Stability Unde
 - **Zero External Graphics Bloat:** No `PixiJS`, `Three.js`, or copyleft (`GPL-3.0` Flowsurface) dependencies.
 
 ### Negative
-- **Custom Shader & Glyph Atlas Maintenance:** `@allegedly/orderflow-gl` (`~2–4k` LOC GLSL ES 3.00 + TypeScript) and `@allegedly/dom-canvas` must be maintained in-house, including DPR font-atlas regeneration on display scale changes and explicit WCAG AA / Okabe-Ito colorblind theme token uploads (`SV-19`).
+- **Custom Shader & Glyph Atlas Maintenance:** `@avalon/orderflow-gl` (`~2–4k` LOC GLSL ES 3.00 + TypeScript) and `@avalon/dom-canvas` must be maintained in-house, including DPR font-atlas regeneration on display scale changes and explicit WCAG AA / Okabe-Ito colorblind theme token uploads (`SV-19`).
 - **Accessibility Requires Explicit Bridge:** Because Canvas2D DOM Ladder rows are not native DOM `<tr>` elements, keyboard navigation (arrow-key price ladder stepping, screen-reader aria-live BBO/position announcements) must be explicitly implemented on the canvas wrapper.
 
 ### Risks & Explicit `UNVERIFIED` Gaps
@@ -93,8 +93,8 @@ Weights: **Main-Thread CPU & Zero Layout Thrash (40%)**, **60 FPS Stability Unde
 
 ## 5. Reversal Cost
 
-- **Low–Medium (2–3 Engineering Weeks) for DOM Ladder:** `@allegedly/dom-canvas` consumes a clean typed `BookSnapshot` / `TradeRing` buffer; switching to a virtualized DOM or WebGL2 DOM renderer affects only one package.
-- **Medium (3–5 Engineering Weeks) for GPU Backend:** Because Rust `allegedly-orderflow` owns all Footprint/VRVP/TPO integer math and streams flat binary `32 B` cell slabs (`IPC Contract v1`), upgrading `@allegedly/orderflow-gl` from WebGL2 to WebGPU (once `WKWebView`/`WebView2` support is ubiquitous) or swapping the compositing bridge stays isolated inside one package.
+- **Low–Medium (2–3 Engineering Weeks) for DOM Ladder:** `@avalon/dom-canvas` consumes a clean typed `BookSnapshot` / `TradeRing` buffer; switching to a virtualized DOM or WebGL2 DOM renderer affects only one package.
+- **Medium (3–5 Engineering Weeks) for GPU Backend:** Because Rust `avalon-orderflow` owns all Footprint/VRVP/TPO integer math and streams flat binary `32 B` cell slabs (`IPC Contract v1`), upgrading `@avalon/orderflow-gl` from WebGL2 to WebGPU (once `WKWebView`/`WebView2` support is ubiquitous) or swapping the compositing bridge stays isolated inside one package.
 
 ---
 

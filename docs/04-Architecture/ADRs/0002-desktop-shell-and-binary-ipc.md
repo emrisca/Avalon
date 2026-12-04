@@ -25,7 +25,7 @@ code_refs:
 
 ## 1. Context
 
-Allegedly (`Apache-2.0`, `$0` core, local-first) must deliver a lightweight desktop trading and order-flow terminal meeting the charter budgets in [[Constraints]] #5 and [[Principles]] (`SV-13`, `SV-20`): `<= 40 MB` compressed installer, `< 2.0 s` cold start to interactive chart, **`< 300 MB` idle RAM** (1 chart + 1 DOM), `< 50 ms` bulk `100k`-bar load, and `>= 50,000 msgs/s` live streaming throughput without blocking the `60 fps` render loop or leaking IEEE-754 floats across the financial boundary.
+Avalon (`Apache-2.0`, `$0` core, local-first) must deliver a lightweight desktop trading and order-flow terminal meeting the charter budgets in [[Constraints]] #5 and [[Principles]] (`SV-13`, `SV-20`): `<= 40 MB` compressed installer, `< 2.0 s` cold start to interactive chart, **`< 300 MB` idle RAM** (1 chart + 1 DOM), `< 50 ms` bulk `100k`-bar load, and `>= 50,000 msgs/s` live streaming throughput without blocking the `60 fps` render loop or leaking IEEE-754 floats across the financial boundary.
 
 Research [[R02-Shell-UI-Stack]] narrowed the shell candidates to **Tauri v2**, **Electron**, **pure-Rust GUI frameworks** (`egui`/`iced`/`Dioxus`), and **Wails v3**, identifying two key Phase 2 risks:
 1. Whether Tauri v2's IPC could push `100k` Bars in `< 50 ms` and sustain `50k+` ticks/sec without JSON serialization bottlenecks.
@@ -40,7 +40,7 @@ Phase 2 Spike [[S02-Tauri-IPC-Throughput]] empirically tested native Tauri v2 (`
 Criteria weights reflect [[Constraints]] and [[R02-Shell-UI-Stack]]:
 - **Installer & Memory Footprint (25%)** — Staying inside `<= 40 MB` installer and **`< 300 MB` idle RAM** budgets (`Constraints` #5, `SV-13`).
 - **IPC Throughput & Latency (25%)** — `< 50 ms` bulk `100k` Bars and `>= 50k msgs/s` live stream at `60 fps`.
-- **Rust Core Integration & Safety (20%)** — Zero-FFI-friction access to `allegedly-core`, `allegedly-ingest`, `allegedly-storage`, `allegedly-orderflow`, and `allegedly-oms`.
+- **Rust Core Integration & Safety (20%)** — Zero-FFI-friction access to `avalon-core`, `avalon-ingest`, `avalon-storage`, `avalon-orderflow`, and `avalon-oms`.
 - **UI & Chart Ecosystem Velocity (20%)** — Native compatibility with `Lightweight Charts v5.3.0`, WebGL2, React 19, `ui-sdk`, and Dockview `8.9.1`.
 - **Cross-Platform Maintenance (macOS & Windows v1.0, Linux post-v1.0) (10%)** — Packaging, auto-updater, multi-monitor pop-outs.
 
@@ -51,19 +51,19 @@ Criteria weights reflect [[Constraints]] and [[R02-Shell-UI-Stack]]:
 | **C. Pure Rust Immediate/Retained GUI (`egui v0.37` / `iced` / `Dioxus v0.7`)** | **5.0** (Smallest binary & lowest RAM) | **5.0** (In-process zero-IPC memory access) | **5.0** (100% Rust) | **1.8** (No `Lightweight Charts`, no `ui-sdk`, no mature MIT docking/text/a11y parity) | **3.5** (Custom IME/accessibility/screen-reader work on macOS/Win) | **4.21** |
 | **D. Wails v3 (`v3.1.0`, Go)** | **4.0** (OS WebView) | **3.8** (Requires CGO bridge into Rust core) | **1.5** (Go host fighting Rust core crates) | **4.6** (WebView ecosystem) | **3.8** (Less mature Rust tooling) | **3.55** |
 
-*Why Option A beats Option C despite Option C's raw RAM score:* Building a full institutional charting engine, drawing suite, docking workbench, accessible Command Palette, and WCAG AA property inspector from scratch in `egui`/`iced` would violate Allegedly's Adopt-First charter (`[[Adopt-Build-Fork]]`) and add `12–18+` months to v0.1.
+*Why Option A beats Option C despite Option C's raw RAM score:* Building a full institutional charting engine, drawing suite, docking workbench, accessible Command Palette, and WCAG AA property inspector from scratch in `egui`/`iced` would violate Avalon's Adopt-First charter (`[[Adopt-Build-Fork]]`) and add `12–18+` months to v0.1.
 
 ---
 
 ## 3. Decision
 
-1. **Adopt Tauri v2 (`tauri 2.12.7`, `wry 0.57.4`, `tao 0.37.3`, `Apache-2.0 OR MIT`)** as Allegedly's single-process desktop shell (`allegedly-app`), paired with its opt-in signed Minisign Ed25519 GitHub Releases auto-updater (`tauri-plugin-updater`).
+1. **Adopt Tauri v2 (`tauri 2.12.7`, `wry 0.57.4`, `tao 0.37.3`, `Apache-2.0 OR MIT`)** as Avalon's single-process desktop shell (`avalon-app`), paired with its opt-in signed Minisign Ed25519 GitHub Releases auto-updater (`tauri-plugin-updater`).
 2. **Lock Platform Scope for `v0.1`–`v1.0` to macOS (`arm64` + `x86_64`, `WKWebView`) and Windows 10/11 (`x86_64`, `WebView2`).** Explicitly **defer Linux (X11/Wayland `WebKitGTK`) to post-v1.0** (`RK-01` → Deferred Post-v1.0). All Rust crates, WebGL2 shaders, and `TransportAdapter` interfaces remain OS-portable so Linux support can be enabled post-v1.0 without an architectural rewrite.
 3. **Mandate Zero-Float Binary IPC (`IPC Contract v1`) Behind `TransportAdapter`:**
    - **Bulk Historical Reads:** Use `tauri::ipc::Response` carrying little-endian `i64` Structure-of-Arrays (SoA) binary payloads (`24 B` 8-byte-aligned header, `MAGIC_ALG2 = 0x414C4732`), decoded via zero-copy `BigInt64Array` views (`S02`: **`3.0 ms` median / `5.0 ms` p95 / `0.00 ms` JS decode** for `100,000` Bars = `4,800,016 B` — **`9.7×`** faster than Tauri JSON `invoke` at `29.0 ms`).
    - **Live Streaming Data:** Use `tauri::ipc::Channel<InvokeResponseBody>` (`InvokeResponseBody::Raw(Vec<u8>)`) with **mandatory `16 ms` (`60 Hz`) frame batching** (`S02`: **`100,450 msgs/s`**, `3.07 MB/s`, `1/2/3 ms` p50/p95/p99 RTT, `100%` delivery, `0.00 ms` decode). Unbatched (`0 ms`) streaming is prohibited in production due to `6.3×–9.2×` p99 latency spikes (`13 ms` at `50k msgs/s` on Tauri; `8.3 ms` + `+49%` wire overhead on WS).
    - **Shell Portability:** Keep `LoopbackWsTransportAdapter` (`tokio-tungstenite 0.26.2`) maintained as a first-class secondary adapter for headless Playwright CI benchmarks and as the zero-rewrite escape hatch to Electron (`v45.x`, `MIT`) if `WebView2` hits a blocker.
-4. **Use Native Tauri `WebviewWindow` + Rust Workspace State Hub for Multi-Monitor Pop-Outs:** Do not rely on browser `window.open()` for detached trading panels (`S03` flagged Tauri v2 `window.open()` IPC capability inheritance across `WKWebView`/`WebView2` as `UNVERIFIED`). Native `WebviewWindow` instances receive explicit Tauri v2 capability scopes (`capabilities/`) and sync via the Rust hub in `allegedly-ipc` (`0.20 ms` p50 / `0.60 ms` p95 RTT measured in `S03`, protected by `state_rev: u64`), with `BroadcastChannel` (`0.30 ms` p50 / `0.60 ms` p95 RTT) as an optional same-origin transient crosshair accelerator.
+4. **Use Native Tauri `WebviewWindow` + Rust Workspace State Hub for Multi-Monitor Pop-Outs:** Do not rely on browser `window.open()` for detached trading panels (`S03` flagged Tauri v2 `window.open()` IPC capability inheritance across `WKWebView`/`WebView2` as `UNVERIFIED`). Native `WebviewWindow` instances receive explicit Tauri v2 capability scopes (`capabilities/`) and sync via the Rust hub in `avalon-ipc` (`0.20 ms` p50 / `0.60 ms` p95 RTT measured in `S03`, protected by `state_rev: u64`), with `BroadcastChannel` (`0.30 ms` p50 / `0.60 ms` p95 RTT) as an optional same-origin transient crosshair accelerator.
 
 ---
 
@@ -88,7 +88,7 @@ Criteria weights reflect [[Constraints]] and [[R02-Shell-UI-Stack]]:
 
 ## 5. Reversal Cost
 
-- **Medium (2–3 Engineering Weeks) to Pivot to Electron (`v45.x`, `MIT`):** Because all UI code communicates strictly through `TransportAdapter` (and `LoopbackWsTransportAdapter` is already implemented and benchmarked at `19.5 ms` bulk / `100,432 msgs/s` @ `60.0 fps` in `S02`), moving the shell from Tauri v2 to Electron requires replacing only `apps/desktop/src-tauri` with an Electron main process spawning the unchanged Rust core binary as a local authenticated loopback daemon (or `napi-rs` native module). All Rust crates (`allegedly-*`) and React/LWC/WebGL2/Canvas2D packages remain untouched.
+- **Medium (2–3 Engineering Weeks) to Pivot to Electron (`v45.x`, `MIT`):** Because all UI code communicates strictly through `TransportAdapter` (and `LoopbackWsTransportAdapter` is already implemented and benchmarked at `19.5 ms` bulk / `100,432 msgs/s` @ `60.0 fps` in `S02`), moving the shell from Tauri v2 to Electron requires replacing only `apps/desktop/src-tauri` with an Electron main process spawning the unchanged Rust core binary as a local authenticated loopback daemon (or `napi-rs` native module). All Rust crates (`avalon-*`) and React/LWC/WebGL2/Canvas2D packages remain untouched.
 - **High (Months) to Pivot to Pure-Rust GUI (`egui`/`iced`):** Would require discarding the entire WebView UI, `Lightweight Charts`, `ui-sdk`, and `Dockview`.
 
 ---

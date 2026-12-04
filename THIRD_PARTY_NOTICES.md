@@ -1,6 +1,6 @@
 # Third-Party Open-Source Notices
 
-Allegedly (`Apache-2.0`) bundles or depends on the following third-party open-source software. All runtime dependencies are verified permissive (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, `Unicode-3.0`, `BSL-1.0`). Zero `GPL`, `AGPL`, `LGPL`, `BSL-1.1`, or proprietary commercial packages are statically linked into the Allegedly core.
+Avalon (`Apache-2.0`) bundles or depends on the following third-party open-source software. All runtime dependencies are verified permissive (`Apache-2.0`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, `Unicode-3.0`, `BSL-1.0`). Zero `GPL`, `AGPL`, `LGPL`, `BSL-1.1`, or proprietary commercial packages are statically linked into the Avalon core.
 
 ## TradingView Lightweight Charts™ (`Apache-2.0`)
 

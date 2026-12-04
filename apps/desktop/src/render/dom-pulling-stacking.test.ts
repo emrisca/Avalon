@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LiveL2BookLevel, LiveTradeRecord } from "@allegedly/ipc-client";
+import type { LiveL2BookLevel, LiveTradeRecord } from "@avalon/ipc-client";
 import {
   computeBookImbalance,
   DomPullingStackingTracker,

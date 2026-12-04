@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { UiButton, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
+import { UiButton, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@avalon/ui-chrome";
 import {
   ALERT_OPERATOR_LABELS,
   ALERT_TRIGGER_LABELS,

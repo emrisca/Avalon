@@ -1,4 +1,4 @@
-import { UiSelect } from "@allegedly/ui-chrome";
+import { UiSelect } from "@avalon/ui-chrome";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
@@ -21,7 +21,7 @@ import {
   type PaperAccountSnapshot,
   type ResolvedSetting,
   type StudyRunResponse,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 
 export type PaperOmsTabValue = "ticket" | "orders" | "provenance" | "studies" | "settings";
 
@@ -182,7 +182,7 @@ export function PaperOmsPanel({
   const [orderType, setOrderType] = useState<"market" | "limit" | "stop">("market");
   const [sizingMode, setSizingMode] = useState<OrderSizingMode>(() => {
     try {
-      const saved = localStorage.getItem("allegedly.order.sizingMode");
+      const saved = localStorage.getItem("avalon.order.sizingMode");
       if (saved === "perp" || saved === "contracts") return saved;
     } catch {
       // ignore
@@ -273,7 +273,7 @@ export function PaperOmsPanel({
   const switchSizingMode = (mode: OrderSizingMode) => {
     setSizingMode(mode);
     try {
-      localStorage.setItem("allegedly.order.sizingMode", mode);
+      localStorage.setItem("avalon.order.sizingMode", mode);
     } catch {
       // ignore
     }

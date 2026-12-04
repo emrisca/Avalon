@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 const BRAVE_PATH = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
 const PORT = 4175;
 const URL = `http://127.0.0.1:${PORT}/`;
-const BENCH_TAG = `allegedly-s04-${process.pid}`;
+const BENCH_TAG = `avalon-s04-${process.pid}`;
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -79,7 +79,7 @@ async function run() {
       executablePath: BRAVE_PATH,
       headless: true,
       args: [
-        `--allegedly-bench-tag=${BENCH_TAG}`,
+        `--avalon-bench-tag=${BENCH_TAG}`,
         '--enable-precise-memory-info',
         '--force-device-scale-factor=2',
       ],

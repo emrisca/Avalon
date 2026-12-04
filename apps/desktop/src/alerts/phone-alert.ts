@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "@allegedly/ipc-client";
+import { isTauriRuntime } from "@avalon/ipc-client";
 import {
   ALERT_OPERATOR_LABELS,
   formatAlertPrice,
@@ -60,7 +60,7 @@ export const DEFAULT_ALERT_PHONE_CONFIG: AlertPhoneConfig = {
   webhook_header_value: "",
 };
 
-export const PHONE_META_STORAGE_KEY = "allegedly.alert_phone_meta.v1";
+export const PHONE_META_STORAGE_KEY = "avalon.alert_phone_meta.v1";
 
 // In browser dev mode (outside Tauri), secrets live only in memory — never in localStorage.
 let sessionPhoneSecrets = {

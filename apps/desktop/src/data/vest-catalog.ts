@@ -2,7 +2,7 @@ import {
   fetchVestExchangeInfo,
   mapVestSymbolToCanonical,
   type VestSymbolInfo,
-} from "@allegedly/ipc-client";
+} from "@avalon/ipc-client";
 import {
   registerDynamicSymbols,
   SYMBOL_CATALOG,

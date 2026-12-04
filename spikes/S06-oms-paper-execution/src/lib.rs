@@ -1,4 +1,4 @@
-//! Allegedly Phase 2 Spike S06 — Deterministic Fixed-Point OMS, Local Paper Simulator,
+//! Avalon Phase 2 Spike S06 — Deterministic Fixed-Point OMS, Local Paper Simulator,
 //! SQLite WAL Crash Recovery & Wire-Compatible Alpaca Paper Adapter (Paper/Sandbox ONLY).
 //!
 //! Safety rails:

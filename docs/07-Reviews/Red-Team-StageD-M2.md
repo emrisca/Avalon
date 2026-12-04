@@ -3,7 +3,7 @@ title: "Red-Team Audit: Apple M2 Stage D Implementation (v0.1 Slices 1–5)"
 type: review
 status: complete
 verdict: PASS (Scoped to Apple M2 Stage D @ 3dda8d6; Platform & Soak Caveats Retained)
-reviewer: Allegedly Red Team
+reviewer: Avalon Red Team
 audited_commit: 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47
 ci_run_id: 45671009080
 cycle2_commit: 809728e3bccd60146476d42fca32dbd7829195d2
@@ -30,7 +30,7 @@ tags:
 
 ## 1. Cycle 3 Re-Verification Executive Summary (Commits `e3b9687`..`3dda8d6`)
 
-All 16 changed files between `809728e` and `3dda8d6` were audited line-by-line, local Rust/Tauri/TypeScript/policy suites were re-run with `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target` (`0` in-vault `target/` directories), and live GitHub Actions run **`45671009080`** (`https://github.com/emrisca/allegedly/actions/runs/45671009080`) was verified complete with all **`6/6` jobs `success`** on `headSha: 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47`.
+All 16 changed files between `809728e` and `3dda8d6` were audited line-by-line, local Rust/Tauri/TypeScript/policy suites were re-run with `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target` (`0` in-vault `target/` directories), and live GitHub Actions run **`45671009080`** (`https://github.com/emrisca/Avalon/actions/runs/45671009080`) was verified complete with all **`6/6` jobs `success`** on `headSha: 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47`.
 
 ### Code & Diff Audit (`809728e..3dda8d6`) — Zero Regressions, Zero Weakened Gates
 1. **`deny.toml` + internal crate `publish = false` (`RTSD-11`):** Added `allow-wildcard-paths = true` under `[bans]` (`deny.toml:26`) and `publish = false` across all 9 remaining workspace crates (`crates/*/Cargo.toml`) + `apps/desktop/src-tauri/Cargo.toml`. Confirmed `wildcards = "deny"`, `openssl-sys` ban, `unknown-registry = "deny"`, `unknown-git = "deny"`, and the SPDX allowlist are completely unchanged.
@@ -43,7 +43,7 @@ All 16 changed files between `809728e` and `3dda8d6` were audited line-by-line, 
 
 ### Live GitHub Actions Run `45671009080` Verification (`headSha: 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47`, verified `2026-11-27`)
 
-- **Run URL:** `https://github.com/emrisca/allegedly/actions/runs/45671009080`
+- **Run URL:** `https://github.com/emrisca/Avalon/actions/runs/45671009080`
 - **Run Status / Conclusion:** `completed` / **`success`** (`createdAt: 2026-11-25T18:02:26Z`, `updatedAt: 2026-11-25T18:13:43Z`)
 - **Audited SHA Match:** `headSha == 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47` (`audited_commit` exact match)
 
@@ -66,13 +66,13 @@ All 16 changed files between `809728e` and `3dda8d6` were audited line-by-line, 
 
 | ID | Orig. Sev | Cycle 3 Status | Exact Verification Evidence (Commits `809728e`..`3dda8d6` + CI Run `45671009080`) |
 | :--- | :---: | :---: | :--- |
-| **`RTSD-01`** | Blocker | **CLOSED** *(macOS & Windows CI Rust/Tauri jobs verified GREEN under `RTSD-18`)* | `apps/desktop/src-tauri/src/main.rs:1` adds `#![forbid(unsafe_code)]`; `DesktopState` delegates `get_paper_account`, `submit_paper_order`, and `kill_switch_cancel_all` to `AllegedlyRuntime` → `LocalPaperOms` + SQLite WAL (`paper_oms.sqlite` in OS app-data / `ALLEGEDLY_DATA_DIR`) + `RiskGate` + per-symbol mark pricing + strict enum/positive validation (`crates/allegedly-app/src/lib.rs:145-398`). Tests PASS locally on `3dda8d6` and in CI (`139405941203`, `139405941233`). |
-| **`RTSD-02`** | Blocker | **CLOSED** | `apps/desktop/src-tauri/src/main.rs:175-182` returns raw binary `tauri::ipc::Response::new(packed)` (`poll_binary_frames`). `crates/allegedly-app/src/lib.rs:413-539` emits all 7 canonical `ALG2 v1` frame types and bounds `FootprintSlabArena` at `MAX_LIVE_FOOTPRINT_BARS = 5_000`. `packages/ipc-client/src/tauri-adapter.ts:24-160` adds strict `unpackRawFrameBatch`, single multiplexed `StreamPump` per `streamId`, and fail-closed `BookState.Disconnected` status emission on error. |
+| **`RTSD-01`** | Blocker | **CLOSED** *(macOS & Windows CI Rust/Tauri jobs verified GREEN under `RTSD-18`)* | `apps/desktop/src-tauri/src/main.rs:1` adds `#![forbid(unsafe_code)]`; `DesktopState` delegates `get_paper_account`, `submit_paper_order`, and `kill_switch_cancel_all` to `AvalonRuntime` → `LocalPaperOms` + SQLite WAL (`paper_oms.sqlite` in OS app-data / `AVALON_DATA_DIR`) + `RiskGate` + per-symbol mark pricing + strict enum/positive validation (`crates/avalon-app/src/lib.rs:145-398`). Tests PASS locally on `3dda8d6` and in CI (`139405941203`, `139405941233`). |
+| **`RTSD-02`** | Blocker | **CLOSED** | `apps/desktop/src-tauri/src/main.rs:175-182` returns raw binary `tauri::ipc::Response::new(packed)` (`poll_binary_frames`). `crates/avalon-app/src/lib.rs:413-539` emits all 7 canonical `ALG2 v1` frame types and bounds `FootprintSlabArena` at `MAX_LIVE_FOOTPRINT_BARS = 5_000`. `packages/ipc-client/src/tauri-adapter.ts:24-160` adds strict `unpackRawFrameBatch`, single multiplexed `StreamPump` per `streamId`, and fail-closed `BookState.Disconnected` status emission on error. |
 | **`RTSD-03`** | Blocker | **CLOSED** | Root `Cargo.toml:45` and `apps/desktop/src-tauri/Cargo.toml:15` enable `serde_json` `["arbitrary_precision", "raw_value"]`. `scripts/ci/check-no-floats.sh` scans all 9 financial/app/shell crates, catches `as_f64`/`to_f64`/`from_f64`/`_f32`/`_f64`, and verifies `arbitrary_precision` (PASS locally & in CI `139405941283`). |
-| **`RTSD-04`** | Blocker | **CLOSED** | Removed unused `_speed` tautology in `crates/allegedly-replay/src/lib.rs`. Implemented `O(batch)` `IncrementalReplayEngine` with bounded `REPLAY_ARENA_MAX_BARS = 512` eviction, non-destructive `snapshot_digest()`, and disk-streaming `ReplaySource::AtVaultFile`. Genuine stepped cross-speed `SV-09` SHA-256 test PASS on `3dda8d6`. |
-| **`RTSD-05`** | Blocker | **CLOSED** *(harness + artifacts verified; GUI launch not re-run in read-only audit)* | `apps/desktop/src-tauri/Cargo.toml:23` keeps `default = ["custom-protocol"]`. `scripts/ci/measure-macos-bundle.mjs` packages `Allegedly.app` (`15M`) + `Allegedly_0.1.0_aarch64.dmg` (`5.3M` via `hdiutil UDZO`), runs 3 launches under macOS kernel `sandbox-exec` `(deny network-outbound (remote ip))`, waits for real React double-rAF `ALLEGEDLY_UI_READY_MS` via `report_ui_ready`, asserts `aliveAfterSettle`, verifies `paper_oms.sqlite` WAL, audits `lsof -nP -i` across WebKit XPC helpers, and enforces `< 300 MB` idle RAM. *(Minor note: `.app` packaging uses `mkdir`+`hdiutil`+`icon.png` rather than `tauri build` CLI + `.icns`.)* |
-| **`RTSD-06`** | Major | **CLOSED** | `crates/allegedly-core/src/fixed.rs:76-175` returns `Ok(0)` immediately for zero mantissas (`"0e2000000000"` in `O(input.len())`), bounds scaling to `<= 18` multiplies (`O(1)`), and parses `"0.0000000000000000005e20"` → `50_000_000_000`. Test PASS on `3dda8d6`. |
-| **`RTSD-07`** | Major | **CLOSED** | `crates/allegedly-studies/src/{luau_sandbox.rs,lib.rs}` enforces 1:1 `effective_cap` with `lua.set_memory_limit`, RAII `InterruptGuard`, strips `math.random`/`math.randomseed`, exposes zero-copy `FloatSeriesView(Arc<[f64]>)` + `close_bytes`, tracks `peak_reserved_bytes`, and `App.tsx` passes `buy_volumes`/`sell_volumes`. Test PASS on `3dda8d6`. |
+| **`RTSD-04`** | Blocker | **CLOSED** | Removed unused `_speed` tautology in `crates/avalon-replay/src/lib.rs`. Implemented `O(batch)` `IncrementalReplayEngine` with bounded `REPLAY_ARENA_MAX_BARS = 512` eviction, non-destructive `snapshot_digest()`, and disk-streaming `ReplaySource::AtVaultFile`. Genuine stepped cross-speed `SV-09` SHA-256 test PASS on `3dda8d6`. |
+| **`RTSD-05`** | Blocker | **CLOSED** *(harness + artifacts verified; GUI launch not re-run in read-only audit)* | `apps/desktop/src-tauri/Cargo.toml:23` keeps `default = ["custom-protocol"]`. `scripts/ci/measure-macos-bundle.mjs` packages `Avalon.app` (`15M`) + `Avalon_0.1.0_aarch64.dmg` (`5.3M` via `hdiutil UDZO`), runs 3 launches under macOS kernel `sandbox-exec` `(deny network-outbound (remote ip))`, waits for real React double-rAF `AVALON_UI_READY_MS` via `report_ui_ready`, asserts `aliveAfterSettle`, verifies `paper_oms.sqlite` WAL, audits `lsof -nP -i` across WebKit XPC helpers, and enforces `< 300 MB` idle RAM. *(Minor note: `.app` packaging uses `mkdir`+`hdiutil`+`icon.png` rather than `tauri build` CLI + `.icns`.)* |
+| **`RTSD-06`** | Major | **CLOSED** | `crates/avalon-core/src/fixed.rs:76-175` returns `Ok(0)` immediately for zero mantissas (`"0e2000000000"` in `O(input.len())`), bounds scaling to `<= 18` multiplies (`O(1)`), and parses `"0.0000000000000000005e20"` → `50_000_000_000`. Test PASS on `3dda8d6`. |
+| **`RTSD-07`** | Major | **CLOSED** | `crates/avalon-studies/src/{luau_sandbox.rs,lib.rs}` enforces 1:1 `effective_cap` with `lua.set_memory_limit`, RAII `InterruptGuard`, strips `math.random`/`math.randomseed`, exposes zero-copy `FloatSeriesView(Arc<[f64]>)` + `close_bytes`, tracks `peak_reserved_bytes`, and `App.tsx` passes `buy_volumes`/`sell_volumes`. Test PASS on `3dda8d6`. |
 | **`RTSD-08`** | Major | **CLOSED** | `apps/desktop/src/panels/chart-panel.tsx:354-480` implements synchronous Lightweight Charts v5 `OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time>`; `webgl2-orderflow-overlay.ts:375-384` deletes `quadBuf` in `dispose()`; `$95,000` BTC seed alignment; `Number.isFinite(scaled)` guard before `BigInt(Math.round(...))`. |
 | **`RTSD-09`** | Major | **CLOSED** | Private `live_armed`, duplicate `client_order_id` rejection, atomic SQLite WAL `commit_order_and_position` before RAM mutation, unified Kill-Switch (`PaperSim` cancels + flattens positions in WAL & RAM; `BrokerLive` `PendingCancel`). Tests PASS on `3dda8d6`. |
 | **`RTSD-10`** | Major | **CLOSED** | Real Kraken WS v2 (`trade` + `book` `depth=100` CRC32) & Coinbase AdvTrade (`events[].trades[]` + `sequence_num`), pure-integer RFC3339 parser, explicit `ring_drops`/`BookState::Stale`, strict `ExitCode::FAILURE` in `live_soak.rs`. Loopback fault tests PASS on `3dda8d6`. |
@@ -89,7 +89,7 @@ All 16 changed files between `809728e` and `3dda8d6` were audited line-by-line, 
 
 ## 3. Cycle 3 Empirical Verification Ledger (Commit `3dda8d6`)
 
-All local commands were executed directly against `3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47` with `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target`. GitHub Actions run `45671009080` was verified on `2026-11-27` against the exact same `headSha`.
+All local commands were executed directly against `3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47` with `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target`. GitHub Actions run `45671009080` was verified on `2026-11-27` against the exact same `headSha`.
 
 | Check | Command | Observed Result | Status |
 | :--- | :--- | :--- | :---: |
@@ -100,10 +100,10 @@ All local commands were executed directly against `3dda8d6b1e052c98d12d7924e8d68
 | Retired `macos-14` check | `grep -rn "macos-14" .github/workflows/` | `0` matches | **PASS** |
 | In-vault `target/` dirs | `find . -maxdepth 4 -name target -type d \| wc -l` | `0` | **PASS** |
 | Rust fmt + clippy | `cargo fmt --all -- --check` + `clippy` (workspace + `src-tauri` `--all-targets -D warnings`) | Exit `0`, `0` warnings on Apple M2 (`default = ["custom-protocol"]` active) + **CI `macos-latest` (`139405941203`) & `windows-latest` (`139405941233`): `success`** | **PASS (M2 + macOS/Win CI)** |
-| Rust workspace + Tauri tests | `cargo test --workspace --release` + `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --release` | **39/39 passed** (`allegedly-app` 2, `core` 8, `ingest` 4+3, `ipc` 4, `oms` 3, `orderflow` 4+1, `replay` 2, `storage` 2, `studies` 2+2, `src-tauri` 1) + **CI `macos-latest` & `windows-latest`: `success`** | **PASS (M2 + macOS/Win CI)** |
+| Rust workspace + Tauri tests | `cargo test --workspace --release` + `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --release` | **39/39 passed** (`avalon-app` 2, `core` 8, `ingest` 4+3, `ipc` 4, `oms` 3, `orderflow` 4+1, `replay` 2, `storage` 2, `studies` 2+2, `src-tauri` 1) + **CI `macos-latest` & `windows-latest`: `success`** | **PASS (M2 + macOS/Win CI)** |
 | Frontend typecheck + tests + a11y | `pnpm typecheck && pnpm test && pnpm test:a11y` | Exit `0`; **24/24 tests passed** (`ipc-client`: 16, `ui-chrome`: 1, `desktop`: 7 including 3 `a11y.test.tsx`) + **CI `windows-latest` (`139405941413`) & `macos-latest` (`139405940915`): `success`** | **PASS (M2 + macOS/Win CI)** |
 | `cargo-deny` (`SC-02`) | Live GitHub Actions job `139405941303` (`EmbarkStudios/cargo-deny-action@v2`) | **`success` (`22s`)** — `advisories`, `bans`, `licenses`, `sources` all GREEN | **PASS (CI)** |
-| GitHub Actions `CI PR Fast` | `gh run view 45671009080 --repo emrisca/allegedly` (verified `2026-11-27`) | **`status: completed`, `conclusion: success` (`6/6` jobs `success`, `headSha: 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47`)**: `139405941283`, `139405941303`, `139405941413`, `139405941203`, `139405941233`, `139405940915` | **PASS (6/6 GREEN)** |
+| GitHub Actions `CI PR Fast` | `gh run view 45671009080 --repo emrisca/Avalon` (verified `2026-11-27`) | **`status: completed`, `conclusion: success` (`6/6` jobs `success`, `headSha: 3dda8d6b1e052c98d12d7924e8d68d1cd40f8b47`)**: `139405941283`, `139405941303`, `139405941413`, `139405941203`, `139405941233`, `139405940915` | **PASS (6/6 GREEN)** |
 
 ---
 

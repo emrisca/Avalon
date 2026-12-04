@@ -6,7 +6,7 @@ import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/react/s
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 
 /**
- * Shared Allegedly UI primitives modeled on https://www.shadcn.io/ui patterns
+ * Shared Avalon UI primitives modeled on https://www.shadcn.io/ui patterns
  * and backed by @ui-sdk/react headless ARIA / keyboard / focus-trap semantics.
  *
  * Always import UiSwitch, UiButton, UiInput, UiSelect, and UiSettingRow from here
@@ -82,7 +82,7 @@ export function UiOpacitySlider({
     : 100;
   return (
     <Slider
-      className="allegedly-opacity-slider"
+      className="avalon-opacity-slider"
       value={percent}
       onValueChange={(next) => onChange(Math.round(next) / 100)}
       min={0}

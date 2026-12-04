@@ -14,11 +14,11 @@
  *   3. `min_notional`: exact USD/quote notional threshold (`price * qty`).
  * - Area-proportional `sqrt` bubble sizing + crisp translucent Bookmap rings +
  *   optional compact size labels inside larger bubbles.
- * - Optional IndexedDB persistence (`allegedly-trade-bubbles-v1`) per
+ * - Optional IndexedDB persistence (`avalon-trade-bubbles-v1`) per
  *   `source:symbol` so captured whale prints survive timeframe switches & restarts.
  */
 
-import { alignTimeSecToTimeframe } from "@allegedly/ipc-client";
+import { alignTimeSecToTimeframe } from "@avalon/ipc-client";
 
 export type TradeBubbleFilterMode = "auto_percentile" | "min_qty" | "min_notional";
 export type TradeBubbleRingStyle = "filled_ring" | "hollow_ring" | "solid";
@@ -71,7 +71,7 @@ export const DEFAULT_TRADE_BUBBLES_SETTINGS: TradeBubblesSettings = {
   maxVisibleBubbles: 120,
 };
 
-export const TRADE_BUBBLES_SETTINGS_STORAGE_KEY = "allegedly.tradeBubblesSettings.v1";
+export const TRADE_BUBBLES_SETTINGS_STORAGE_KEY = "avalon.tradeBubblesSettings.v1";
 
 export function loadTradeBubblesSettings(): TradeBubblesSettings {
   try {
@@ -446,10 +446,10 @@ export function drawTradeBubbles(
 }
 
 // ---------------------------------------------------------------------------
-// IndexedDB persistence (`allegedly-trade-bubbles-v1`) per source:symbol
+// IndexedDB persistence (`avalon-trade-bubbles-v1`) per source:symbol
 // ---------------------------------------------------------------------------
 
-const BUBBLES_DB_NAME = "allegedly-trade-bubbles-v1";
+const BUBBLES_DB_NAME = "avalon-trade-bubbles-v1";
 const BUBBLES_STORE_NAME = "prints";
 const BUBBLES_DB_VERSION = 1;
 

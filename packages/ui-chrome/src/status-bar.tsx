@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BootConfig } from "@allegedly/ipc-client";
+import type { BootConfig } from "@avalon/ipc-client";
 
 export type ChartDateRange = "1D" | "5D" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "All";
 export type QuickRangePreset = ChartDateRange;

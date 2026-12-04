@@ -109,7 +109,7 @@ export function UpdatePromptDialog({ updates }: UpdatePromptDialogProps) {
             </div>
             <div className="max-h-48 overflow-y-auto whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--app-text,#d1d4dc)]">
               {available.releaseNotes?.trim() ||
-                `Allegedly v${available.version} is ready to install with the latest improvements and fixes.`}
+                `Avalon v${available.version} is ready to install with the latest improvements and fixes.`}
             </div>
           </div>
 

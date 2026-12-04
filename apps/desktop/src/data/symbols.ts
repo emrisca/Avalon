@@ -1,4 +1,4 @@
-import type { MarketProviderId } from "@allegedly/ui-chrome";
+import type { MarketProviderId } from "@avalon/ui-chrome";
 
 export type SymbolAssetClass =
   | "Stocks"

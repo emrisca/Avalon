@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SettingsCogIcon } from "@allegedly/ui-chrome";
+import { SettingsCogIcon } from "@avalon/ui-chrome";
 import { getDrawingToolMeta, type DrawingObject } from "../drawings/drawing-engine";
 import { formatDisplaySymbol } from "../data/symbols";
 import { DrawingToolIcon } from "./drawing-tool-icons";

@@ -1,7 +1,7 @@
 # Master Gap Analysis: External Platform Audit & TradingView-Clean Roadmap
 
 > **Date:** 2026-11-27  
-> **Scope:** Clean-room synthesis of all 4 specialist audits comparing Allegedly against modern charting/scripting terminal capabilities (`Get started`, `Market data`, `Indicators`, `Chart output`, `Settings`, `Strategies`, `Cookbook`, `Language`, `Reference`), filtered through Allegedly's core product rule: **TradingView-simple, calm, consistent UI with zero paywalls, zero clutter, and full institutional power under the hood.**
+> **Scope:** Clean-room synthesis of all 4 specialist audits comparing Avalon against modern charting/scripting terminal capabilities (`Get started`, `Market data`, `Indicators`, `Chart output`, `Settings`, `Strategies`, `Cookbook`, `Language`, `Reference`), filtered through Avalon's core product rule: **TradingView-simple, calm, consistent UI with zero paywalls, zero clutter, and full institutional power under the hood.**
 
 ---
 
@@ -29,10 +29,10 @@
 ## Completed Today (Shipped & Verified)
 
 ### 1. Real Market Data End-to-End (Rust + Tauri + Frontend)
-- **Rust live ingest (`crates/allegedly-ingest/src/live_feed.rs`):** Zero new crates, `#![forbid(unsafe_code)]`, zero `f64` floats, lock-free `rtrb` channel.
+- **Rust live ingest (`crates/avalon-ingest/src/live_feed.rs`):** Zero new crates, `#![forbid(unsafe_code)]`, zero `f64` floats, lock-free `rtrb` channel.
   - **Kraken Spot WS v2** (`wss://ws.kraken.com/v2`): `trade`, `book` (`depth: 25` with top-10 CRC32 checksum verification -> stale + reconnect on mismatch), and `ohlc` for `BTC/USD`, `ETH/USD`, `SOL/USD`.
   - **Coinbase Advanced Trade WS** (`wss://advanced-trade-ws.coinbase.com`): `market_trades` + `heartbeats`, monotonic `sequence_num` gap detection, newest-first snapshot sorting, mandatory maker-to-taker aggressor inversion.
-- **Tauri & IPC wiring (`crates/allegedly-app/src/lib.rs`, `apps/desktop/src-tauri/src/main.rs`, `packages/ipc-client`):**
+- **Tauri & IPC wiring (`crates/avalon-app/src/lib.rs`, `apps/desktop/src-tauri/src/main.rs`, `packages/ipc-client`):**
   - `set_market_data_source` / `get_market_data_status` commands wired to the clean `Sim / Kraken Live / Coinbase Live` toolbar dropdown (`data-testid="market-data-feed-trigger"`).
   - Browser preview fallback in `OfflineSimTransportAdapter` connects directly to Kraken/Coinbase public WS only on explicit user opt-in.
   - **`SV-01` preserved:** Boots 100% offline in `paper_sim` with zero outbound sockets until explicitly switched.
@@ -52,7 +52,7 @@
 
 
 ### 4. Verified Critical Bug Fixed Immediately
-- **Inverted Footprint Imbalance Bitmasks (`Audit 03`):** `apps/desktop/src/render/webgl2-orderflow-overlay.ts` previously inverted `BIT_BUY_IMBAL` / `BIT_SELL_IMBAL` relative to `crates/allegedly-ipc/src/framing.rs`. Fixed to import canonical bitmasks directly from `@allegedly/ipc-client`.
+- **Inverted Footprint Imbalance Bitmasks (`Audit 03`):** `apps/desktop/src/render/webgl2-orderflow-overlay.ts` previously inverted `BIT_BUY_IMBAL` / `BIT_SELL_IMBAL` relative to `crates/avalon-ipc/src/framing.rs`. Fixed to import canonical bitmasks directly from `@avalon/ipc-client`.
 
 ## Remaining Prioritized Roadmap (From Audits 01–04)
 
@@ -65,7 +65,7 @@
    - Expose full OHLCV + buy/sell volume arrays (`open`, `high`, `low`, `close`, `volume`, `buy_vol`, `sell_vol`, `time`), bar-index helpers, built-in `ta.*` library (`sma`, `ema`, `rma`, `rsi`, `atr`, `bb`, `macd`, `vwap`, `crossover`, `crossunder`), and declarative `input.*` declarations so custom Luau scripts auto-generate their own `Inputs` tab in `IndicatorSettingsDialog`.
 4. **Live-to-Orderflow & Historical Backfill Pipeline (`Audit 03` + `Audit 04`):**
    - Fetch initial REST OHLCV history (e.g., Kraken REST `/0/public/OHLC`) on explicit live feed opt-in so switching to `Kraken Live` shows full historical candles immediately rather than starting from the current bar.
-   - Route real live trades into `FootprintSlabArena`, `DyadicVrvpTree`, and `TpoProfile` so orderflow overlays reflect authentic live market prints (fixing the debug-profile overflow in `allegedly-orderflow::slab_arena_10chart_100k_bars_stays_under_60_mib`).
+   - Route real live trades into `FootprintSlabArena`, `DyadicVrvpTree`, and `TpoProfile` so orderflow overlays reflect authentic live market prints (fixing the debug-profile overflow in `avalon-orderflow::slab_arena_10chart_100k_bars_stays_under_60_mib`).
 
 ### P1 — Strategy Backtester, Alerts Engine & Multi-Asset Feeds
 5. **Deterministic Strategy Backtesting Engine (`Audit 03`):**

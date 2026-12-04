@@ -41,14 +41,14 @@ code_refs:
 | **RAM** | 8 GB (`8,589,934,592` bytes) |
 | **Rust Compiler** | `rustc 1.99.1 (58cf8f9c3 2026-10-13)` |
 | **Cargo** | `cargo 1.99.1 (5f94df478 2026-08-27)` |
-| **Crate LOC (`src/` + `tests/`)** | 8,244 lines across 12 Rust files (`allegedly-s06-oms v0.1.0`) |
-| **Release Binary Size** | `9.9 MB` (`/Users/abelmora/.cache/allegedly-target/release/allegedly-s06-oms`, unstripped; includes `axum` test mock + bundled `rusqlite` + `reqwest`/`rustls`) |
-| **Cargo Target Dir** | `/Users/abelmora/.cache/allegedly-target` (zero `target/` artifacts inside vault) |
-| **Temp SQLite WAL Dir** | `/tmp/allegedly-s06-bench/` (cleaned automatically; zero `.sqlite*` files inside vault) |
+| **Crate LOC (`src/` + `tests/`)** | 8,244 lines across 12 Rust files (`avalon-s06-oms v0.1.0`) |
+| **Release Binary Size** | `9.9 MB` (`/Users/abelmora/.cache/avalon-target/release/avalon-s06-oms`, unstripped; includes `axum` test mock + bundled `rusqlite` + `reqwest`/`rustls`) |
+| **Cargo Target Dir** | `/Users/abelmora/.cache/avalon-target` (zero `target/` artifacts inside vault) |
+| **Temp SQLite WAL Dir** | `/tmp/avalon-s06-bench/` (cleaned automatically; zero `.sqlite*` files inside vault) |
 
 ### Exact Reproduction Commands
 ```bash
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
 
 # 1. Verify zero IEEE-754 floats in OMS source code (only doc-comment reference on lib.rs:5)
 grep -rnE '\b(f32|f64)\b' spikes/S06-oms-paper-execution/src/
@@ -104,7 +104,7 @@ Executed via `cargo test --release --manifest-path spikes/S06-oms-paper-executio
 
 ## 4. Measured Latency Benchmarks (`cargo run --release`)
 
-All measurements collected in `--release` mode on Apple M2 (macOS 26.6.2, `rustc 1.99.1`), with SQLite WAL files strictly inside `/tmp/allegedly-s06-bench/`:
+All measurements collected in `--release` mode on Apple M2 (macOS 26.6.2, `rustc 1.99.1`), with SQLite WAL files strictly inside `/tmp/avalon-s06-bench/`:
 
 | Benchmark Workload | Sample Size | p50 | p95 | p99 | Max | R04 / Charter Target | Status |
 |---|---|---|---|---|---|---|---|
@@ -151,8 +151,8 @@ All measurements collected in `--release` mode on Apple M2 (macOS 26.6.2, `rustc
 
 ## 7. Phase 3 ADR Recommendations
 
-1. **ADR-OMS-01 — Adopt `allegedly-oms` Pure-Rust Fixed-Point Core Crate (`i64`/`i128` Only):**
-   - Promote `types.rs`, `state.rs`, `risk.rs`, `journal.rs`, and `oms.rs` directly into `crates/allegedly-oms` with a CI lint/test gate banning `f32`/`f64` inside the crate.
+1. **ADR-OMS-01 — Adopt `avalon-oms` Pure-Rust Fixed-Point Core Crate (`i64`/`i128` Only):**
+   - Promote `types.rs`, `state.rs`, `risk.rs`, `journal.rs`, and `oms.rs` directly into `crates/avalon-oms` with a CI lint/test gate banning `f32`/`f64` inside the crate.
 2. **ADR-OMS-02 — Transactional SQLite WAL Event Store with Configurable `fullfsync`:**
    - Group multi-event order submissions and Kill-Switch fan-out transitions into single SQLite WAL transactions; default `synchronous=FULL` for Paper and enable `fullfsync=ON` (macOS) for Live accounts. Keep periodic WAL checkpointing off the hot order-submit path.
 3. **ADR-OMS-03 — `ExecutionAdapter` Trait v1 & Phased Broker Rollout:**
@@ -162,4 +162,4 @@ All measurements collected in `--release` mode on Apple M2 (macOS 26.6.2, `rustc
 4. **ADR-OMS-04 — Hard Sim-vs-Live Security Boundary & OS Keychain Storage:**
    - Retain compile-time feature gating + boot-time `LIVE_ARMED = false` + disjoint host allowlists + non-`Serialize` redacted credentials. Bind credential retrieval exclusively to OS Keychain (macOS Keychain / Windows Credential Manager / Linux Secret Service) via Tauri backend commands so secrets never cross into WebView JS state or workspace files.
 5. **ADR-OMS-05 — Compile-Time `DO-NOT-BUILD` Compliance Registry:**
-   - Maintain the `R04` compliance denylist (`Apex`, `Take Profit Trader`, `Bulenox`, `Elite Trader Funding`, `Rithmic`, `CQG`) as an audited registry in `allegedly-oms`, alongside mandatory `ClientManagedWarning` UI badges whenever an adapter lacks server-held native brackets/trailing stops (e.g., future execution-only DTC adapters).
+   - Maintain the `R04` compliance denylist (`Apex`, `Take Profit Trader`, `Bulenox`, `Elite Trader Funding`, `Rithmic`, `CQG`) as an audited registry in `avalon-oms`, alongside mandatory `ClientManagedWarning` UI badges whenever an adapter lacks server-held native brackets/trailing stops (e.g., future execution-only DTC adapters).

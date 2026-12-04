@@ -107,14 +107,14 @@ jobs:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           RELEASE_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           RELEASE_NOTES: |
-            ## Allegedly ${{ steps.meta.outputs.tag }}
+            ## Avalon ${{ steps.meta.outputs.tag }}
 
             Cross-platform desktop release for **macOS** (Apple Silicon & Intel) and **Windows** (x64).
             Includes signed Tauri in-app updater metadata (`latest.json`) so existing installations can update automatically from inside the app.
 
             ### First-Launch Note (Unsigned / Ad-Hoc Signed Builds)
             This release is built without paid Apple Developer or Windows Authenticode certificates (macOS bundles are ad-hoc signed so the bundle signature and sealed resources are valid):
-            - **macOS:** After dragging **Allegedly.app** to `/Applications`, open it once. If Gatekeeper blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Allegedly.app`.
+            - **macOS:** After dragging **Avalon.app** to `/Applications`, open it once. If Gatekeeper blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Avalon.app`.
             - **Windows:** If SmartScreen appears, click **More info** → **Run anyway**.
         run: |
           set -euo pipefail
@@ -126,7 +126,7 @@ jobs:
             gh release create "${RELEASE_TAG}" \
               --repo "${GITHUB_REPOSITORY}" \
               --target "${GITHUB_SHA}" \
-              --title "Allegedly ${RELEASE_TAG}" \
+              --title "Avalon ${RELEASE_TAG}" \
               --draft \
               "${EXTRA_ARGS[@]}" \
               --notes "${RELEASE_NOTES}"
@@ -135,7 +135,7 @@ jobs:
       - name: Install frontend dependencies & build dist once (Ubuntu)
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @allegedly/desktop build
+          pnpm --filter @avalon/desktop build
 
       - name: Upload prebuilt frontend dist artifact
         uses: actions/upload-artifact@v4
@@ -195,16 +195,16 @@ jobs:
         with:
           projectPath: apps/desktop
           tagName: ${{ needs.prepare.outputs.tag }}
-          releaseName: "Allegedly ${{ needs.prepare.outputs.tag }}"
+          releaseName: "Avalon ${{ needs.prepare.outputs.tag }}"
           releaseBody: |
-            ## Allegedly ${{ needs.prepare.outputs.tag }}
+            ## Avalon ${{ needs.prepare.outputs.tag }}
 
             Cross-platform desktop release for **macOS** (Apple Silicon & Intel) and **Windows** (x64).
             Includes signed Tauri in-app updater metadata (`latest.json`) so existing installations can update automatically from inside the app.
 
             ### First-Launch Note (Unsigned Builds)
             This release is built without paid Apple Developer or Windows Authenticode certificates:
-            - **macOS:** After dragging **Allegedly.app** to `/Applications`, open it once. If Gatekeeper blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Allegedly.app`.
+            - **macOS:** After dragging **Avalon.app** to `/Applications`, open it once. If Gatekeeper blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Avalon.app`.
             - **Windows:** If SmartScreen appears, click **More info** → **Run anyway**.
           releaseDraft: true
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
@@ -216,13 +216,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_PATH="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/Allegedly.app"
+          APP_PATH="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/Avalon.app"
           test -d "${APP_PATH}"
           codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
           SIGN_INFO="$(codesign -dv --verbose=4 "${APP_PATH}" 2>&1)"
           echo "${SIGN_INFO}"
           if echo "${SIGN_INFO}" | grep -q "Sealed Resources=none"; then
-            echo "::error::Allegedly.app is missing sealed resources (linker-signed only)"
+            echo "::error::Avalon.app is missing sealed resources (linker-signed only)"
             exit 1
           fi
 

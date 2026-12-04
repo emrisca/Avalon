@@ -4,7 +4,7 @@ Build upstream tag v0.8.3 (62021c1d14ef5499505af5547384cab509adf3fc)
 with cmake -S <source> -B <build> -DBUILD_STATIC_LIBS=OFF -DBUILD_DEV_TOOLS=OFF
 and cmake --build <build> --config Release. No installation is required.
 Run python3 scripts/ci/generate-ta-oracle.py <full path to library> and compare
-stdout to crates/allegedly-studies/tests/fixtures/ta-lib-0.8.3.tsv.
+stdout to crates/avalon-studies/tests/fixtures/ta-lib-0.8.3.tsv.
 """
 import ctypes as c
 import sys

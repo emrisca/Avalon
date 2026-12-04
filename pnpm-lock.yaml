@@ -17,10 +17,10 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@allegedly/ipc-client':
+      '@avalon/ipc-client':
         specifier: workspace:*
         version: link:../../packages/ipc-client
-      '@allegedly/ui-chrome':
+      '@avalon/ui-chrome':
         specifier: workspace:*
         version: link:../../packages/ui-chrome
       '@ui-sdk/core':
@@ -87,7 +87,7 @@ importers:
 
   packages/ui-chrome:
     dependencies:
-      '@allegedly/ipc-client':
+      '@avalon/ipc-client':
         specifier: workspace:*
         version: link:../ipc-client
       '@ui-sdk/core':

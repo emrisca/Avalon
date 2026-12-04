@@ -1,9 +1,9 @@
 [package]
-name = "allegedly-s06-oms"
+name = "avalon-s06-oms"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Allegedly Phase 2 Spike S06 — Deterministic Fixed-Point OMS, Local Paper Simulator, SQLite WAL Crash Recovery & Wire-Compatible Alpaca Paper Mock"
+description = "Avalon Phase 2 Spike S06 — Deterministic Fixed-Point OMS, Local Paper Simulator, SQLite WAL Crash Recovery & Wire-Compatible Alpaca Paper Mock"
 
 [features]
 default = []

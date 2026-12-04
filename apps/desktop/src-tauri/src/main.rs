@@ -3,14 +3,14 @@
 
 mod updater;
 
-use allegedly_app::{
-    AllegedlyRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto,
+use avalon_app::{
+    AvalonRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto,
     PaperOrderSubmission,
 };
-use allegedly_core::ResolvedSetting;
-use allegedly_ipc::{WorkspacePatch, WorkspacePatchResult, WorkspaceState};
-use allegedly_replay::{ReplayControlAction, ReplayStatusSnapshot};
-use allegedly_studies::{StudyRunRequest, StudyRunResponse};
+use avalon_core::ResolvedSetting;
+use avalon_ipc::{WorkspacePatch, WorkspacePatchResult, WorkspaceState};
+use avalon_replay::{ReplayControlAction, ReplayStatusSnapshot};
+use avalon_studies::{StudyRunRequest, StudyRunResponse};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::PathBuf;
@@ -56,14 +56,14 @@ struct VestRestRequestPayload {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SendAlertEmailRequest {
-    config: Option<allegedly_ingest::AlertEmailConfig>,
-    payload: allegedly_ingest::AlertEmailPayload,
+    config: Option<avalon_ingest::AlertEmailConfig>,
+    payload: avalon_ingest::AlertEmailPayload,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SendAlertPhoneRequest {
-    config: Option<allegedly_ingest::AlertPhoneConfig>,
-    payload: allegedly_ingest::AlertPhonePayload,
+    config: Option<avalon_ingest::AlertPhoneConfig>,
+    payload: avalon_ingest::AlertPhonePayload,
 }
 
 const WINDOW_STATE_FILE: &str = "window_state.json";
@@ -294,7 +294,7 @@ fn restore_saved_window_geometry(window: &tauri::WebviewWindow, saved: SavedWind
 }
 
 struct DesktopState {
-    runtime: Mutex<AllegedlyRuntime>,
+    runtime: Mutex<AvalonRuntime>,
     data_dir: PathBuf,
     boot_instant: Instant,
     ready_logged: AtomicBool,
@@ -308,7 +308,7 @@ struct DesktopState {
 
 impl DesktopState {
     fn new(data_dir: PathBuf) -> Result<Self, String> {
-        let runtime = AllegedlyRuntime::boot_offline_with_data_dir(&data_dir)?;
+        let runtime = AvalonRuntime::boot_offline_with_data_dir(&data_dir)?;
         let initial_window_state = load_window_state(&data_dir);
         let pending_fullscreen = initial_window_state.is_some_and(|s| s.fullscreen);
         #[cfg(not(target_os = "macos"))]
@@ -534,63 +534,63 @@ async fn vest_rest_request(payload: VestRestRequestPayload) -> Result<serde_json
     let endpoint = payload.endpoint;
     let query = payload.query;
     tauri::async_runtime::spawn_blocking(move || {
-        allegedly_ingest::fetch_vest_rest_json(&endpoint, query.as_deref())
+        avalon_ingest::fetch_vest_rest_json(&endpoint, query.as_deref())
     })
     .await
     .map_err(|e| format!("vest_rest_request join error: {e}"))?
 }
 
 #[tauri::command]
-fn load_alert_email_config(state: State<'_, DesktopState>) -> allegedly_ingest::AlertEmailConfig {
-    allegedly_ingest::load_alert_email_config(&state.data_dir)
+fn load_alert_email_config(state: State<'_, DesktopState>) -> avalon_ingest::AlertEmailConfig {
+    avalon_ingest::load_alert_email_config(&state.data_dir)
 }
 
 #[tauri::command]
 fn save_alert_email_config(
     state: State<'_, DesktopState>,
-    payload: allegedly_ingest::AlertEmailConfig,
+    payload: avalon_ingest::AlertEmailConfig,
 ) -> Result<(), String> {
-    allegedly_ingest::save_alert_email_config(&state.data_dir, &payload)
+    avalon_ingest::save_alert_email_config(&state.data_dir, &payload)
 }
 
 #[tauri::command]
 async fn send_alert_email(
     state: State<'_, DesktopState>,
     payload: SendAlertEmailRequest,
-) -> Result<allegedly_ingest::AlertEmailSendResult, String> {
+) -> Result<avalon_ingest::AlertEmailSendResult, String> {
     let cfg = payload
         .config
-        .unwrap_or_else(|| allegedly_ingest::load_alert_email_config(&state.data_dir));
+        .unwrap_or_else(|| avalon_ingest::load_alert_email_config(&state.data_dir));
     let alert_payload = payload.payload;
     tauri::async_runtime::spawn_blocking(move || {
-        allegedly_ingest::dispatch_alert_email(&cfg, &alert_payload, None)
+        avalon_ingest::dispatch_alert_email(&cfg, &alert_payload, None)
     })
     .await
     .map_err(|e| format!("send_alert_email join error: {e}"))?
 }
 
 #[tauri::command]
-fn load_alert_phone_config(state: State<'_, DesktopState>) -> allegedly_ingest::AlertPhoneConfig {
-    allegedly_ingest::load_alert_phone_config(&state.data_dir)
+fn load_alert_phone_config(state: State<'_, DesktopState>) -> avalon_ingest::AlertPhoneConfig {
+    avalon_ingest::load_alert_phone_config(&state.data_dir)
 }
 
 #[tauri::command]
 fn save_alert_phone_config(
     state: State<'_, DesktopState>,
-    payload: allegedly_ingest::AlertPhoneConfig,
+    payload: avalon_ingest::AlertPhoneConfig,
 ) -> Result<(), String> {
-    allegedly_ingest::save_alert_phone_config(&state.data_dir, &payload)
+    avalon_ingest::save_alert_phone_config(&state.data_dir, &payload)
 }
 
 #[tauri::command]
 async fn send_alert_phone(
     state: State<'_, DesktopState>,
     payload: SendAlertPhoneRequest,
-) -> Result<allegedly_ingest::AlertPhoneSendResult, String> {
+) -> Result<avalon_ingest::AlertPhoneSendResult, String> {
     let cfg = payload
         .config
-        .unwrap_or_else(|| allegedly_ingest::load_alert_phone_config(&state.data_dir));
-    allegedly_ingest::dispatch_alert_phone_async(&cfg, &payload.payload, None).await
+        .unwrap_or_else(|| avalon_ingest::load_alert_phone_config(&state.data_dir));
+    avalon_ingest::dispatch_alert_phone_async(&cfg, &payload.payload, None).await
 }
 
 /// Raw binary `application/octet-stream` IPC frame batch (`tauri::ipc::Response`; ADR-0002 / RTSD-02).
@@ -600,7 +600,7 @@ fn poll_binary_frames(state: State<'_, DesktopState>, stream_id: u32) -> tauri::
     let _ = stream_id;
     let mut rt = state.runtime.lock().expect("runtime lock");
     let frames = rt.poll_live_or_sim_frames(now_ns());
-    let packed = AllegedlyRuntime::pack_frames_raw(&frames);
+    let packed = AvalonRuntime::pack_frames_raw(&frames);
     tauri::ipc::Response::new(packed)
 }
 
@@ -675,9 +675,9 @@ fn report_ui_ready(state: State<'_, DesktopState>, payload: Option<UiReadyPayloa
     let _ = payload;
     let elapsed_ms = state.boot_instant.elapsed().as_millis() as u64;
     if !state.ready_logged.swap(true, Ordering::SeqCst)
-        && std::env::var("ALLEGEDLY_BENCH_READY").ok().as_deref() == Some("1")
+        && std::env::var("AVALON_BENCH_READY").ok().as_deref() == Some("1")
     {
-        println!("ALLEGEDLY_UI_READY_MS={elapsed_ms}");
+        println!("AVALON_UI_READY_MS={elapsed_ms}");
         let _ = std::io::stdout().flush();
     }
     elapsed_ms
@@ -688,12 +688,12 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updater::UpdaterState::default())
         .setup(|app| {
-            let data_dir = if let Ok(override_dir) = std::env::var("ALLEGEDLY_DATA_DIR") {
+            let data_dir = if let Ok(override_dir) = std::env::var("AVALON_DATA_DIR") {
                 PathBuf::from(override_dir)
             } else {
                 app.path()
                     .app_data_dir()
-                    .unwrap_or_else(|_| std::env::temp_dir().join("allegedly-data"))
+                    .unwrap_or_else(|_| std::env::temp_dir().join("avalon-data"))
             };
             let desktop_state = DesktopState::new(data_dir).map_err(std::io::Error::other)?;
             // SV-01 / ADR-0009 boot assertions
@@ -803,7 +803,7 @@ fn main() {
             updater::install_app_update,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Allegedly desktop shell")
+        .expect("error while building Avalon desktop shell")
         .run(|app_handle, event| match event {
             RunEvent::ExitRequested { .. } | RunEvent::Exit => {
                 let state = app_handle.state::<DesktopState>();
@@ -823,7 +823,7 @@ mod tests {
 
     #[test]
     fn tauri_desktop_state_enforces_sv01_and_wal_persistence() {
-        let dir = std::env::temp_dir().join(format!("allegedly-tauri-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("avalon-tauri-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let state = DesktopState::new(dir.clone()).unwrap();
         {
@@ -836,7 +836,7 @@ mod tests {
             assert_eq!(status.symbol, "BTC/USD");
             assert!(rt.set_market_data_source("kraken_ws_v2", "ES1!").is_err());
             let frames = rt.poll_live_or_sim_frames(16_000_000);
-            let packed = AllegedlyRuntime::pack_frames_raw(&frames);
+            let packed = AvalonRuntime::pack_frames_raw(&frames);
             assert!(!packed.is_empty());
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn window_state_round_trips_and_rejects_invalid_sizes() {
         let dir =
-            std::env::temp_dir().join(format!("allegedly-winstate-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("avalon-winstate-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
         let saved = SavedWindowState {

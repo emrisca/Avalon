@@ -1,6 +1,6 @@
 import { StrictMode, startTransition, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { applyAppAppearanceToDocument, loadStoredAppAppearance } from "@allegedly/ui-chrome";
+import { applyAppAppearanceToDocument, loadStoredAppAppearance } from "@avalon/ui-chrome";
 import "./styles.css";
 import { App } from "./App";
 import { FlipdotLaunchIntro } from "./components/flipdot-launch-intro";

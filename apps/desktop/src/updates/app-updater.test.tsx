@@ -7,8 +7,8 @@ import {
   ChartSettingsDialog,
   DEFAULT_CHART_SETTINGS,
   UpdatePromptDialog,
-} from "@allegedly/ui-chrome";
-import type { BootConfig } from "@allegedly/ipc-client";
+} from "@avalon/ui-chrome";
+import type { BootConfig } from "@avalon/ipc-client";
 import { useAppUpdater, type UpdateInvoker } from "./app-updater";
 
 const MOCK_BOOT_CONFIG: BootConfig = {
@@ -75,7 +75,7 @@ describe("in-app updater & Settings -> Updates", () => {
           currentVersion: "0.1.0",
           platform: "macos",
           arch: "aarch64",
-          releasesUrl: "https://github.com/emrisca/allegedly/releases",
+          releasesUrl: "https://github.com/emrisca/Avalon/releases",
           updaterSupported: true,
         } as never;
       }
@@ -86,7 +86,7 @@ describe("in-app updater & Settings -> Updates", () => {
           latestVersion: "0.2.0",
           releaseNotes: "- Faster WebGL2 canvas\n- Improved alerts",
           publishedAt: "2026-12-03T08:00:00Z",
-          releasesUrl: "https://github.com/emrisca/allegedly/releases",
+          releasesUrl: "https://github.com/emrisca/Avalon/releases",
           message: null,
         } as never;
       }
@@ -96,7 +96,7 @@ describe("in-app updater & Settings -> Updates", () => {
           downloadedBytes: 5_242_880,
           totalBytes: 10_485_760,
           percent: 50,
-          message: "Downloading Allegedly v0.2.0…",
+          message: "Downloading Avalon v0.2.0…",
         } as never;
       }
       if (cmd === "install_app_update") {
@@ -124,7 +124,7 @@ describe("in-app updater & Settings -> Updates", () => {
       expect(installMock).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(screen.getByText(/Restarting into Allegedly v0.2.0/)).toBeTruthy();
+      expect(screen.getByText(/Restarting into Avalon v0.2.0/)).toBeTruthy();
     });
   });
 
@@ -135,7 +135,7 @@ describe("in-app updater & Settings -> Updates", () => {
           currentVersion: "0.1.0",
           platform: "windows",
           arch: "x86_64",
-          releasesUrl: "https://github.com/emrisca/allegedly/releases",
+          releasesUrl: "https://github.com/emrisca/Avalon/releases",
           updaterSupported: true,
         } as never;
       }
@@ -146,7 +146,7 @@ describe("in-app updater & Settings -> Updates", () => {
           latestVersion: "0.2.0",
           releaseNotes: "Release notes for 0.2.0",
           publishedAt: null,
-          releasesUrl: "https://github.com/emrisca/allegedly/releases",
+          releasesUrl: "https://github.com/emrisca/Avalon/releases",
           message: null,
         } as never;
       }
@@ -177,7 +177,7 @@ describe("in-app updater & Settings -> Updates", () => {
           currentVersion: "0.1.0",
           platform: "macos",
           arch: "aarch64",
-          releasesUrl: "https://github.com/emrisca/allegedly/releases",
+          releasesUrl: "https://github.com/emrisca/Avalon/releases",
           updaterSupported: true,
         } as never;
       }
@@ -189,8 +189,8 @@ describe("in-app updater & Settings -> Updates", () => {
           latestVersion: null,
           releaseNotes: null,
           publishedAt: null,
-          releasesUrl: "https://github.com/emrisca/allegedly/releases",
-          message: "You are running the latest version of Allegedly.",
+          releasesUrl: "https://github.com/emrisca/Avalon/releases",
+          message: "You are running the latest version of Avalon.",
         } as never;
       }
       throw new Error(`Unexpected cmd: ${cmd}`);
@@ -207,7 +207,7 @@ describe("in-app updater & Settings -> Updates", () => {
     await waitFor(() => {
       expect(checks).toBe(1);
       expect(
-        screen.getByText("You are running the latest version of Allegedly."),
+        screen.getByText("You are running the latest version of Avalon."),
       ).toBeTruthy();
     });
 

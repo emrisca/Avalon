@@ -43,7 +43,7 @@ code_refs:
 | Field | Measured Value |
 |---|---|
 | Host OS / Hardware | macOS `26.6.2` (Build `25G83`), Apple M2 (8 cores), `8 GB` RAM |
-| Rust Toolchain | `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1`; `CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target` (zero `target/` in vault) |
+| Rust Toolchain | `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1`; `CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target` (zero `target/` in vault) |
 | Native WebView Harness | `tauri 2.12.7` + `wry 0.57.4` + `tao 0.37.3` (macOS native `WKWebView`, `ActivationPolicy::Accessory`, `visible: false`) |
 | Loopback WS Harness | `tokio 1.54.1` + `tokio-tungstenite 0.26.2` (`ws://127.0.0.1:4172`, `TCP_NODELAY`) → Brave Browser `157.1.99.57` (Chromium headless, `playwright-core 1.65.1`) |
 | Wire Format (`src/framing.rs`) | Fixed-point little-endian binary (`[[Constraints]]` #7, zero floats): `16 B` header (`magic=0x414C4732`, `count`, `send_ns`) + `32 B/msg` delta (`seq:u64`, `ts:u64`, `price_tick:i64`, `qty:i32`, `flags:u32`); `48 B/bar` SoA bulk OHLCV (`6 × i64`, `4,800,016 B` for `100k` Bars). |
@@ -53,9 +53,9 @@ code_refs:
 ## Reproducible Run Commands
 
 ```bash
-cd /Users/abelmora/Documents/Obsidian/Allegedly/spikes/S02-tauri-ipc-throughput
+cd /Users/abelmora/Documents/Obsidian/Avalon/spikes/S02-tauri-ipc-throughput
 pnpm install
-export CARGO_TARGET_DIR=/Users/abelmora/.cache/allegedly-target
+export CARGO_TARGET_DIR=/Users/abelmora/.cache/avalon-target
 cargo build --release
 pnpm bench
 ```

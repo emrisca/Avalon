@@ -566,7 +566,7 @@ export function App() {
   return (
     <div className="w-screen h-screen flex flex-col bg-slate-950 text-slate-100">
       <div className="px-3 py-1.5 text-xs border-b border-slate-800 flex items-center justify-between">
-        <span>Allegedly Spike S04 — 100-Level DOM Ladder + Time & Sales ({strategy})</span>
+        <span>Avalon Spike S04 — 100-Level DOM Ladder + Time & Sales ({strategy})</span>
         <span className="text-slate-400">Tailwind v4 + Fixed-Point i64 Tick Book</span>
       </div>
       <div className="flex-1 min-h-0">

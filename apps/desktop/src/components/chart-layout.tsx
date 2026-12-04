@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { LIVE_MARKET_DATA_SYMBOLS, OfflineSimTransportAdapter, type TransportAdapter } from "@allegedly/ipc-client";
-import { UiButton, type ChartSettings, type MarketDataFeedId } from "@allegedly/ui-chrome";
+import { LIVE_MARKET_DATA_SYMBOLS, OfflineSimTransportAdapter, type TransportAdapter } from "@avalon/ipc-client";
+import { UiButton, type ChartSettings, type MarketDataFeedId } from "@avalon/ui-chrome";
 import { ChartPanel, type ChartPanelProps } from "../panels/chart-panel";
 import { getSymbolMeta } from "../data/symbols";
 
@@ -15,7 +15,7 @@ export type ChartLayout = keyof typeof layouts;
 
 export function readLayout(): ChartLayout {
   try {
-    const value = localStorage.getItem("allegedly.chartLayout.v1");
+    const value = localStorage.getItem("avalon.chartLayout.v1");
     if (value && Object.prototype.hasOwnProperty.call(layouts, value)) return value as ChartLayout;
   } catch { /* Storage may be unavailable. */ }
   return "single";
@@ -68,7 +68,7 @@ export function LayoutPicker({ value, onChange }: { value: ChartLayout; onChange
 
 export function initialSelection(pane: number, symbol: string, timeframe: string) {
   try {
-    const saved = JSON.parse(localStorage.getItem(`allegedly.comparison.${pane}`) ?? "null");
+    const saved = JSON.parse(localStorage.getItem(`avalon.comparison.${pane}`) ?? "null");
     if (typeof saved?.symbol === "string" && saved.symbol && typeof saved.timeframe === "string") {
       return { symbol: String(saved.symbol), timeframe: String(saved.timeframe) };
     }
@@ -94,7 +94,7 @@ export function ComparisonChart({ pane, primarySymbol, selection, primarySource,
   }, [paneTransport, sharesFeed, source, symbol]);
   useEffect(() => () => paneTransport.dispose(), [paneTransport]);
   useEffect(() => {
-    try { localStorage.setItem(`allegedly.comparison.${pane}`, JSON.stringify(selection)); }
+    try { localStorage.setItem(`avalon.comparison.${pane}`, JSON.stringify(selection)); }
     catch { /* The pane still works without storage. */ }
   }, [pane, selection]);
   return <div className="flex h-full min-h-0 flex-col">

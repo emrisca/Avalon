@@ -1,5 +1,5 @@
 import Base
-import ./allegedly_core.bend as Core
+import ./avalon_core.bend as Core
 import ./LAWS.bend as Laws
 
 def nat_add_assoc(a: Nat, b: Nat, c: Nat) -> {Nat.add(Nat.add(a, b), c) == Nat.add(a, Nat.add(b, c)) : Nat}:

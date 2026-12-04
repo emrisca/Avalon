@@ -7,7 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { ColorPickerButton, UiButton, UiInput, UiSelect, useDraggableDialog } from "@allegedly/ui-chrome";
+import { ColorPickerButton, UiButton, UiInput, UiSelect, useDraggableDialog } from "@avalon/ui-chrome";
 import {
   cloneVwapKeyLevelsConfig,
   DEFAULT_VWAP_KEY_LEVELS_CONFIG,

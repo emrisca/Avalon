@@ -21,9 +21,9 @@ code_refs:
 
 ## 1. Context
 
-Allegedly is an order-flow-first trading terminal (`Footprint Bar`, `DOM Ladder`, `Volume Profile`, `TPO Profile`, `Imbalance`, Absorption) constrained by a strict **`$0` core** charter and **Honest Data Provenance** (`[[01-Charter/Constraints]]`, `[[01-Charter/Principles]]` P5). Market-data reality imposes four non-negotiable constraints uncovered in `[[02-Research/R03-Market-Data]]` and validated empirically in `[[03-Spikes/S05-Live-Ingest-TickVault]]`:
+Avalon is an order-flow-first trading terminal (`Footprint Bar`, `DOM Ladder`, `Volume Profile`, `TPO Profile`, `Imbalance`, Absorption) constrained by a strict **`$0` core** charter and **Honest Data Provenance** (`[[01-Charter/Constraints]]`, `[[01-Charter/Principles]]` P5). Market-data reality imposes four non-negotiable constraints uncovered in `[[02-Research/R03-Market-Data]]` and validated empirically in `[[03-Spikes/S05-Live-Ingest-TickVault]]`:
 
-1. **Zero free real-time CME / US-equities L2/L3 feeds exist:** CME Group's 2026 fee schedule (`R03-S34`) charges vendors `$29,280/yr` per exchange (`$117,120/yr` across 4 DCMs) for real-time distribution, `$21,840/yr` for delayed, and `$35,220/yr` for historical redistribution; individual Non-Pro subscribers still pay `$1.55/mo` L1 (`$4.65` bundle) or `$12.10/mo` L2 (`$36.50` bundle) through a licensed `Provider` or `Broker`. Allegedly therefore **never redistributes exchange data**—it ships `$0` zero-key public crypto feeds out of the box and supports Bring-Your-Own-Key (BYOK) / local-file ingestion for CME futures, equities, and FX.
+1. **Zero free real-time CME / US-equities L2/L3 feeds exist:** CME Group's 2026 fee schedule (`R03-S34`) charges vendors `$29,280/yr` per exchange (`$117,120/yr` across 4 DCMs) for real-time distribution, `$21,840/yr` for delayed, and `$35,220/yr` for historical redistribution; individual Non-Pro subscribers still pay `$1.55/mo` L1 (`$4.65` bundle) or `$12.10/mo` L2 (`$36.50` bundle) through a licensed `Provider` or `Broker`. Avalon therefore **never redistributes exchange data**—it ships `$0` zero-key public crypto feeds out of the box and supports Bring-Your-Own-Key (BYOK) / local-file ingestion for CME futures, equities, and FX.
 2. **Offshore geo-blocks and scrapers are fatal defaults:** `Binance Global` (`HTTP 451` US block + Terms §b), `Bybit` (`HTTP 403` Excluded Jurisdiction), and `Hyperliquid` (US Terms prohibition + June 2026 `l2Book` throttling) cannot be US-safe defaults. Scraping tools (`yfinance` after Yahoo Nov 2026 C&Ds; `Stooq` after Mar–Apr 2026 CAPTCHA wall; reverse-engineered Sierra Chart `.scid` after docs removal on `2026-10-13`) violate charter ToS hygiene.
 3. **Provider quirks corrupt order-flow analytics if normalized carelessly:**
    - **Floating-point drift:** `f64` price keys corrupt `Book Level` maps and `Footprint Bar` price buckets.
@@ -75,12 +75,12 @@ Scored `1.0`–`5.0` from `[[02-Research/R03-Market-Data]]` §6.2:
 
 ## 3. Decision
 
-### 3.1 Unified `MarketDataProvider` Trait & Canonical Fixed-Point Domain (`allegedly-ingest`)
+### 3.1 Unified `MarketDataProvider` Trait & Canonical Fixed-Point Domain (`avalon-ingest`)
 
-1. **Zero-Float Core Domain (`1e-9` `i64`):** Every price (`price_e9: i64`) and quantity (`qty_e9: i64`) across `allegedly-ingest` `Provider` adapters, `OrderBook`, local tick vault (`allegedly-storage`), `Footprint Bar` aggregators (`allegedly-orderflow`), and `DOM Ladder` snapshots uses signed 64-bit fixed-point nano-units (`scale = 1_000_000_000`), giving exact 1:1 bit compatibility with Databento `dbn v0.75.0` (`FIXED_PRICE_SCALE = 1_000_000_000`).
+1. **Zero-Float Core Domain (`1e-9` `i64`):** Every price (`price_e9: i64`) and quantity (`qty_e9: i64`) across `avalon-ingest` `Provider` adapters, `OrderBook`, local tick vault (`avalon-storage`), `Footprint Bar` aggregators (`avalon-orderflow`), and `DOM Ladder` snapshots uses signed 64-bit fixed-point nano-units (`scale = 1_000_000_000`), giving exact 1:1 bit compatibility with Databento `dbn v0.75.0` (`FIXED_PRICE_SCALE = 1_000_000_000`).
    - JSON `Provider`s parse decimal numbers directly from `serde_json::value::RawValue` into `i64` without ever passing through `f64` (proven in `spikes/S05-live-ingest-tickvault/src/fixed_point.rs` and `kraken.rs`).
    - Legacy binary feeds carrying floats (such as Dukascopy `.bi5` `f32` sizes) convert to `i64` strictly at the ingress boundary (`offline.rs`).
-2. **Normalized Event Envelope & `MarketDataProvider` Trait:** All live and offline adapters in `allegedly-ingest` implement a single Rust `MarketDataProvider` trait emitting strongly typed `MarketEvent` records stamped with canonical `InstrumentId`, `Venue`, `Provider`, `ts_exchange_ns`, `ts_recv_ns`, `sequence_num`, and immutable `ProvenanceMetadata`:
+2. **Normalized Event Envelope & `MarketDataProvider` Trait:** All live and offline adapters in `avalon-ingest` implement a single Rust `MarketDataProvider` trait emitting strongly typed `MarketEvent` records stamped with canonical `InstrumentId`, `Venue`, `Provider`, `ts_exchange_ns`, `ts_recv_ns`, `sequence_num`, and immutable `ProvenanceMetadata`:
    - `TradeTick` (`price_e9`, `qty_e9`, `aggressor: AggressorSide`, `aggressor_source: AggressorSource`, `provenance: ProvenanceTier`)
    - `BookSnapshot` / `BookDelta` (L2 `BTreeMap<i64, i64>` bids/asks or L3 MBO order events)
    - `BookHealthTransition` (`Syncing` → `Live` → `Stale(StaleReason)`)
@@ -109,14 +109,14 @@ Connecting ──► Syncing (snapshot) ──► Live
 - **Fail-Closed Rule:** Any sequence gap, Kraken CRC32 mismatch, abrupt TCP/WS drop, or bounded-channel backpressure drop **immediately** transitions the `Instrument`'s book to `BookState::Stale(StaleReason)`, rejects deltas while stale (preventing poisoned `Book Level` prices from reaching the `DOM Ladder` or `Footprint Bar`), emits a `T3` degraded-feed warning (`[[04-Architecture/Error-Observability]]`), and reconnects with equal-jitter exponential backoff + full snapshot resync.
 - **Verified Recovery (`S05`):** Loopback fault-injection recovered an injected sequence gap in **`7.41 ms`** (rejecting poisoned `59399.00` bid), recovered an abrupt TCP drop across a 3-attempt equal-jitter backoff (`[17, 40, 61] ms`) in **`129.68 ms`**, and transitioned immediately to `BookState::Stale(BackpressureDrop)` under `100,000`-message burst saturation (`98,976` dropped on the `1,024`-frame test ring, **`0` silent corruptions**).
 
-### 3.3 Two-Tier Local Tick-Vault Storage Pipeline (`allegedly-storage`)
+### 3.3 Two-Tier Local Tick-Vault Storage Pipeline (`avalon-storage`)
 
 - **Hot Append Tier (`.atvault`, `S05`):** Live trade ticks append into crash-safe Zstd-3 framed `.atvault` files (`ALGDTV01` magic + immutable `ProvenanceHeader` + per-chunk CRC32; depth snapshots use `.atdepth`). Validated at **`18.32 B/tick`** (`3.93×`) on 60s live soak (`657` ticks) and **`12.37 B/tick`** (`5.82×`), **`2.48M ticks/s` write / `10.46M ticks/s` read** on 100k burst with `0` lost ticks and `0` mismatches.
 - **Cold Archive Tier (Hive Parquet + SQLite Catalog, `S08`):** Completed `.atvault` session segments compact asynchronously into Hive-partitioned Parquet (`Zstd`, `4.26 B/tick`, `22.51M ticks/s` write, `102.55M ticks/s` streaming replay, `5.22 ms` cold 1-hour seeks) indexed by SQLite metadata (`[[04-Architecture/ADRs/0006-tiered-storage-and-replay]]`).
 
 ### 3.4 Six-Rung Explicit Fallback Ladder (Zero Silent Substitution)
 
-Allegedly enforces the 6-rung ladder from `[[02-Research/R03-Market-Data]]` §4. Switching rungs **always requires explicit user action** and updates the chart `Provenance` badge immediately—Allegedly **never** silently downgrades a live feed to a delayed, partial, or synthetic feed:
+Avalon enforces the 6-rung ladder from `[[02-Research/R03-Market-Data]]` §4. Switching rungs **always requires explicit user action** and updates the chart `Provenance` badge immediately—Avalon **never** silently downgrades a live feed to a delayed, partial, or synthetic feed:
 
 | Rung | Source Class | Examples | Default `Provenance` Tier |
 |---|---|---|---|
@@ -147,7 +147,7 @@ Every `Chart`, `Footprint Bar`, `DOM Ladder`, `Volume Profile`, and exported art
 
 ### Positive
 - **Empirically validated throughput and memory headroom (`KC-05` cleared `886×`):** `S05` sustained **`17.73M events/s`** (`0.042 µs` p99) synthetic ingest + L2 book updates and **`15.33 MB`** post-soak / **`36.34 MB`** peak RSS across simultaneous Kraken + Coinbase live feeds (budget `< 60 MB`).
-- **Zero-key `$0` day-one experience:** Any user on macOS or Windows can open Allegedly and view real-time `EXACT: TICK-AGGR` `Footprint Bar`s and `DOM Ladder`s on `BTC/USD` and `ETH/USD` with zero API keys, zero credit cards, and zero US geo-blocks.
+- **Zero-key `$0` day-one experience:** Any user on macOS or Windows can open Avalon and view real-time `EXACT: TICK-AGGR` `Footprint Bar`s and `DOM Ladder`s on `BTC/USD` and `ETH/USD` with zero API keys, zero credit cards, and zero US geo-blocks.
 - **Zero silent order-flow lies:** Coinbase's maker-side inversion is permanently encoded and regression-tested; sequence gaps, CRC32 mismatches, and backpressure fail closed; estimated/synthetic feeds cannot masquerade as exchange-exact order flow.
 - **Seamless institutional upgrade path:** Switching from free crypto to Databento CME futures (`ES`/`NQ`) requires zero numeric conversion (`1e-9` `i64` 1:1) and unlocks `EXACT: L3-MBO` automatically.
 
@@ -167,7 +167,7 @@ Every `Chart`, `Footprint Bar`, `DOM Ladder`, `Volume Profile`, and exported art
 
 - **Changing the `1e-9` `i64` fixed-point representation:** **Very High** once `.atvault` files, Parquet schemas (`S08`), `Footprint Bar` aggregators, and `Study` ABI (`Wasmtime`/`Luau`) are serialized on disk.
 - **Relaxing `ProvenanceTier` or `BookState::Stale` contracts:** **Medium** technically, **Charter-Breaking** conceptually (violates `Principles` P5 Honest Data Provenance).
-- **Adding or swapping a `Provider` adapter (e.g., adding Coinbase Exchange `full` L3 or `v0.2` IBKR `rust-ibapi`):** **Low** — isolated behind the `MarketDataProvider` trait and normalized `MarketEvent` envelope in `allegedly-ingest`.
+- **Adding or swapping a `Provider` adapter (e.g., adding Coinbase Exchange `full` L3 or `v0.2` IBKR `rust-ibapi`):** **Low** — isolated behind the `MarketDataProvider` trait and normalized `MarketEvent` envelope in `avalon-ingest`.
 
 ---
 

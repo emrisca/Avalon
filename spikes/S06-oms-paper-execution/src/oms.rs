@@ -62,7 +62,7 @@ pub struct ReconciliationReport {
     pub clean: bool,
 }
 
-/// Allegedly Deterministic OMS Engine (Phase 2 Spike S06).
+/// Avalon Deterministic OMS Engine (Phase 2 Spike S06).
 /// Enforces 100% fixed-point math, WAL write-ahead intent logging, idempotency,
 /// bracket partial-fill scaling, pre-trade risk gates, kill-switch, and crash reconciliation.
 pub struct OmsEngine {

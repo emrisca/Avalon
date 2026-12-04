@@ -73,7 +73,7 @@ describe("Clean-room Drawing Engine (E06 / SV-17)", () => {
     expect(engine.list("BTC/USD")).toHaveLength(6);
 
     const toml = engine.toAtAnalysisToml();
-    expect(toml).toContain('schema_version = "allegedly.analysis.v1"');
+    expect(toml).toContain('schema_version = "avalon.analysis.v1"');
     expect(toml).toContain('price_tick = "190000"');
 
     const restored = new DrawingEngine();

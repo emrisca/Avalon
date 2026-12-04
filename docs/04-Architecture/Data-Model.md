@@ -1,5 +1,5 @@
 ---
-title: "Allegedly Canonical Data Model & Local-First Persistence Specification"
+title: "Avalon Canonical Data Model & Local-First Persistence Specification"
 type: architecture
 status: verified
 phase: Phase 3
@@ -23,30 +23,30 @@ code_refs:
 
 # Canonical Data Model & Local-First Persistence Specification
 
-> **Scope:** Defines every canonical domain entity, fixed-point numeric invariant, entity-relationship schema, physical on-disk storage format, and local-first directory/settings hierarchy for **Allegedly** (`Apache-2.0`, macOS & Windows first; Linux deferred post-v1.0).
-> **Terminology Governance:** Strictly obeys [`01-Charter/Glossary.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/01-Charter/Glossary.md), [`01-Charter/Constraints.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/01-Charter/Constraints.md), and [`01-Charter/Principles.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/01-Charter/Principles.md) (`P1`–`P8`, `SV-01`–`SV-20`).
-> **Canonical Workspace Crates:** `allegedly-core`, `allegedly-ingest`, `allegedly-storage`, `allegedly-orderflow`, `allegedly-studies`, `allegedly-replay`, `allegedly-oms`, `allegedly-ipc`, `allegedly-app`.
+> **Scope:** Defines every canonical domain entity, fixed-point numeric invariant, entity-relationship schema, physical on-disk storage format, and local-first directory/settings hierarchy for **Avalon** (`Apache-2.0`, macOS & Windows first; Linux deferred post-v1.0).
+> **Terminology Governance:** Strictly obeys [`01-Charter/Glossary.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/01-Charter/Glossary.md), [`01-Charter/Constraints.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/01-Charter/Constraints.md), and [`01-Charter/Principles.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/01-Charter/Principles.md) (`P1`–`P8`, `SV-01`–`SV-20`).
+> **Canonical Workspace Crates:** `avalon-core`, `avalon-ingest`, `avalon-storage`, `avalon-orderflow`, `avalon-studies`, `avalon-replay`, `avalon-oms`, `avalon-ipc`, `avalon-app`.
 
 ---
 
 ## 1. Fixed-Point Numeric & Time Invariants (`Constraints` #7, `P6`, `SV-08`)
 
-IEEE-754 binary floating-point types (`f32`, `f64`) are **strictly forbidden** across all domain structs, order-flow accumulators, replay state, OMS calculations, and on-disk financial schemas. Enforcement is automated via a `v0.1` Implementation CI (post-Phase-5) static AST/Clippy gate (`SV-08`) across `allegedly-core`, `allegedly-ingest`, `allegedly-orderflow`, `allegedly-storage`, `allegedly-replay`, and `allegedly-oms`.
+IEEE-754 binary floating-point types (`f32`, `f64`) are **strictly forbidden** across all domain structs, order-flow accumulators, replay state, OMS calculations, and on-disk financial schemas. Enforcement is automated via a `v0.1` Implementation CI (post-Phase-5) static AST/Clippy gate (`SV-08`) across `avalon-core`, `avalon-ingest`, `avalon-orderflow`, `avalon-storage`, `avalon-replay`, and `avalon-oms`.
 
 | Domain Quantity | Canonical Type | Scale / Unit | Range & Overflow Proof | Primary Crates |
 |---|---|---|---|---|
-| **Ingest / Cold-Vault Price** | `PriceE9(i64)` | `10⁻⁹` (`FIXED_PRICE_SCALE = 1_000_000_000`) | `±9.22 × 10⁹` units (`±$9.22B`/unit); 1:1 with Databento DBN `v0.75.0` (zero rescaling on CME `.dbn` ingest, exact 8-decimal crypto satoshis + 1 guard digit, exact CME `0.25` ticks & 5-decimal FX pips) | `allegedly-ingest`, `allegedly-storage` (`S05`, `S08`) |
-| **Ingest / Cold-Vault Qty** | `QtyE9(i64)` | `10⁻⁹` (fractional crypto/equities) or exact integer lots when `qty_scale == 1` | `±9.22 × 10⁹` units; zero silent truncation (`PrecisionLoss` / `Overflow` rejected at ingress) | `allegedly-ingest`, `allegedly-storage` (`S05`, `S08`) |
-| **Order-Flow / OMS Tick Coordinate** | `PriceTicks(i64)` | Integer multiples of `Instrument.tick_size` (`tick_size_num / tick_size_den`) | Exact integer map/array index for `Footprint Bar`, `Volume Profile`, `TPO Profile`, `DOM Ladder`, and OMS limit/stop ticks; non-tick-aligned inputs (e.g., `"5942.10"` on `ES` `0.25`) rejected | `allegedly-orderflow`, `allegedly-oms` (`S06`, `S08`) |
-| **Order-Flow / OMS Lot Qty** | `LotQty(i64)` | Integer multiples of `Instrument.lot_size` (`qty_scale`) | Exact `cum_filled_qty + leaves_qty == order_qty` invariant (`S06-T3`) | `allegedly-orderflow`, `allegedly-oms` |
-| **Monetary / P&L Value** | `MoneyMicros(i128)` | `10⁻⁶` quote-currency units (`$0.000001`) | Exact scale-in, partial-close, and reversal-through-zero P&L without rounding drift (`S06-T1`) | `allegedly-oms`, `allegedly-replay` |
-| **Accumulators (VWAP, Variance, Cumulative Delta, Imbalance Ratio)** | `i128` | Centered `i128` sums (`Σ (tick - anchor) * qty`), integer basis points `Bps(i32)` / `Bps64(i64)` (`300% = 30000 bps`) | Verified `0` drift across `100,000,000` ticks (`total_vol = 756,383,777`, `total_delta = 40,557` in `S08`) | `allegedly-orderflow`, `allegedly-studies` |
+| **Ingest / Cold-Vault Price** | `PriceE9(i64)` | `10⁻⁹` (`FIXED_PRICE_SCALE = 1_000_000_000`) | `±9.22 × 10⁹` units (`±$9.22B`/unit); 1:1 with Databento DBN `v0.75.0` (zero rescaling on CME `.dbn` ingest, exact 8-decimal crypto satoshis + 1 guard digit, exact CME `0.25` ticks & 5-decimal FX pips) | `avalon-ingest`, `avalon-storage` (`S05`, `S08`) |
+| **Ingest / Cold-Vault Qty** | `QtyE9(i64)` | `10⁻⁹` (fractional crypto/equities) or exact integer lots when `qty_scale == 1` | `±9.22 × 10⁹` units; zero silent truncation (`PrecisionLoss` / `Overflow` rejected at ingress) | `avalon-ingest`, `avalon-storage` (`S05`, `S08`) |
+| **Order-Flow / OMS Tick Coordinate** | `PriceTicks(i64)` | Integer multiples of `Instrument.tick_size` (`tick_size_num / tick_size_den`) | Exact integer map/array index for `Footprint Bar`, `Volume Profile`, `TPO Profile`, `DOM Ladder`, and OMS limit/stop ticks; non-tick-aligned inputs (e.g., `"5942.10"` on `ES` `0.25`) rejected | `avalon-orderflow`, `avalon-oms` (`S06`, `S08`) |
+| **Order-Flow / OMS Lot Qty** | `LotQty(i64)` | Integer multiples of `Instrument.lot_size` (`qty_scale`) | Exact `cum_filled_qty + leaves_qty == order_qty` invariant (`S06-T3`) | `avalon-orderflow`, `avalon-oms` |
+| **Monetary / P&L Value** | `MoneyMicros(i128)` | `10⁻⁶` quote-currency units (`$0.000001`) | Exact scale-in, partial-close, and reversal-through-zero P&L without rounding drift (`S06-T1`) | `avalon-oms`, `avalon-replay` |
+| **Accumulators (VWAP, Variance, Cumulative Delta, Imbalance Ratio)** | `i128` | Centered `i128` sums (`Σ (tick - anchor) * qty`), integer basis points `Bps(i32)` / `Bps64(i64)` (`300% = 30000 bps`) | Verified `0` drift across `100,000,000` ticks (`total_vol = 756,383,777`, `total_delta = 40,557` in `S08`) | `avalon-orderflow`, `avalon-studies` |
 | **Timestamps** | `TimestampNs(i64)` | Nanoseconds since Unix epoch (`UTC`) | Exact `1970..2262` UTC range; both `ts_exchange_ns` (exchange matching-engine clock) and `ts_recv_ns` (local monotonic/wall receipt) preserved | All crates |
-| **TPO Bracket Membership** | `TpoMask(u128)` (+ variable-word `Vec<u64>` bitset for multi-day composites) | Bitmask (`bit i = 1` iff price tick visited during bracket `i`; `u128` covers up to `128` brackets = 15m 24h sessions natively in 2 registers without overflow) | `popcnt` = `O(1)` (`S08` 64-bit prototype measured `2.10 ns/tick`); bitwise split/merge `left | (right << k) == orig` exact | `allegedly-orderflow` (`S08`) |
+| **TPO Bracket Membership** | `TpoMask(u128)` (+ variable-word `Vec<u64>` bitset for multi-day composites) | Bitmask (`bit i = 1` iff price tick visited during bracket `i`; `u128` covers up to `128` brackets = 15m 24h sessions natively in 2 registers without overflow) | `popcnt` = `O(1)` (`S08` 64-bit prototype measured `2.10 ns/tick`); bitwise split/merge `left | (right << k) == orig` exact | `avalon-orderflow` (`S08`) |
 
 **Only Permitted `f32`/`f64` Boundaries:**
 1. **GPU / Canvas Viewport Projection:** Converting integer `PriceTicks(i64)` / `TimestampNs(i64)` into relative screen-space `f32` pixel coordinates inside the WebGL2 / Lightweight Charts render layer (`SV-08`).
-2. **Legacy Wire Ingress & Sandboxed Study Math Boundaries:** Converting third-party wire formats that transmit IEEE floats (e.g., Dukascopy `.bi5` big-endian `f32` indicative volume in `S05`) immediately at the adapter boundary into `PriceE9`/`QtyE9`, or running intermediate DSP `Study` calculations (e.g., Wilder RSI/EMA, Luau scripts whose numeric type is `f64`) strictly inside `allegedly-studies` under the deterministic float boundary rules locked in [`04-Architecture/Plugin-ABI.md`](file:///Users/abelmora/Documents/Obsidian/Allegedly/04-Architecture/Plugin-ABI.md) §5 (`cranelift_nan_canonicalization(true)`, FMA contraction disabled, IEEE-754 round-ties-to-even `f64 -> s64` with explicit `NaN -> None` / `±Inf` clamping, and deterministic `libm`)—never stored in core price, quantity, or OMS domain types.
+2. **Legacy Wire Ingress & Sandboxed Study Math Boundaries:** Converting third-party wire formats that transmit IEEE floats (e.g., Dukascopy `.bi5` big-endian `f32` indicative volume in `S05`) immediately at the adapter boundary into `PriceE9`/`QtyE9`, or running intermediate DSP `Study` calculations (e.g., Wilder RSI/EMA, Luau scripts whose numeric type is `f64`) strictly inside `avalon-studies` under the deterministic float boundary rules locked in [`04-Architecture/Plugin-ABI.md`](file:///Users/abelmora/Documents/Obsidian/Avalon/04-Architecture/Plugin-ABI.md) §5 (`cranelift_nan_canonicalization(true)`, FMA contraction disabled, IEEE-754 round-ties-to-even `f64 -> s64` with explicit `NaN -> None` / `±Inf` clamping, and deterministic `libm`)—never stored in core price, quantity, or OMS domain types.
 3. **Deterministic Container Ban:** `std::collections::HashMap` is banned in replay, order-book, and profile serialization paths; use `BTreeMap`, sorted contiguous slices, or fixed-stride tick arrays to guarantee cross-OS bit-identical SHA-256 outputs (`R07`, `SV-09`).
 
 ---
@@ -95,7 +95,7 @@ erDiagram
 2. **`Provider`** (`provider_id: String`, `kind: ProviderKind`, `auth_mode: AuthMode`, `capabilities: ProviderCapabilities`)
    - Market-data source or aggregator delivering historical or live quotes, trade ticks, or order-book updates (e.g., `kraken_ws_v2`, `coinbase_adv_trade_ws`, `databento_dbn`, `alpaca_iex`, `dukascopy_bi5`, `synthetic_sim`).
 3. **`Instrument`** (`instrument_id: u32`, `venue_id: u16`, `symbol: String`, `product_group: String`, `asset_class: AssetClass`, `tick_size_num: i64`, `tick_size_den: i64`, `tick_size_e9: i64`, `lot_size_e9: i64`, `qty_scale: i64`, `point_value_micros: i128`, `quote_currency: String`, `session_calendar_id: String`, `expiration_ts_ns: Option<i64>`)
-   - Uniquely identifies a tradable contract or asset across futures, equities, FX, and crypto. `product_group` (e.g., `"ES"` shared by `ESM26` and `MESM26`) drives CME Rule 534 correlated anti-hedging checks in `allegedly-oms` (`S06`).
+   - Uniquely identifies a tradable contract or asset across futures, equities, FX, and crypto. `product_group` (e.g., `"ES"` shared by `ESM26` and `MESM26`) drives CME Rule 534 correlated anti-hedging checks in `avalon-oms` (`S06`).
 4. **`Session`** (`session_id: String`, `venue_id: u16`, `name: String`, `kind: SessionKind { Rth, Eth, Continuous24x7 }`, `timezone: String`, `open_local_sec: u32`, `close_local_sec: u32`, `holidays_iso: Vec<String>`, `tpo_bracket_secs: u32`)
    - Governs session VWAP resets, daily Volume Profile / TPO Profile boundaries, Initial Balance windows, and RTH/ETH filtering.
 5. **`Provenance`** (`ProvenanceHeader` — mandatory on every live stream, `.atvault` segment, Parquet partition metadata, and chart legend; `Constraints` #8, `P5`, `SV-10`, `SV-11`):
@@ -161,8 +161,8 @@ erDiagram
    - `ExecutionReport` (`FillEvent`): `exec_id: String` (deduplication key), `client_order_id: UuidV7`, `fill_price: PriceTicks`, `fill_qty: LotQty`, `fee_micros: MoneyMicros`, `ts_exchange_ns: i64`, `ts_recv_ns: i64`.
    - `Bracket Order`: `entry_client_id: UuidV7`, `take_profit_client_id: Option<UuidV7>`, `stop_loss_client_id: Option<UuidV7>`, `take_profit_price: PriceTicks`, `stop_loss_price: PriceTicks`, `protected_qty: LotQty` (invariant: `protected_qty == entry.cum_filled_qty`), `oco_closed_by: Option<UuidV7>`, `mode: ProtectiveLegMode`.
    - `Position`: `account_id: String`, `instrument_id: u32`, `net_qty: LotQty`, `avg_entry_price_ticks_x1e6: i128`, `realized_pnl_micros: MoneyMicros`, `unrealized_pnl_micros: MoneyMicros`.
-   - **Mandatory Risk-Reduction Bypass Rule (`allegedly-oms` Safety Invariant):**
-     - Whenever market data is degraded (`BookState != Live`, i.e., `Stale | Rebuilding | Disconnected | Halted`) OR the OMS is in `RECONCILING` mode, `allegedly-oms` **MUST block** all risk-increasing entries (opening a new position or increasing an existing net position), while **ALWAYS permitting**:
+   - **Mandatory Risk-Reduction Bypass Rule (`avalon-oms` Safety Invariant):**
+     - Whenever market data is degraded (`BookState != Live`, i.e., `Stale | Rebuilding | Disconnected | Halted`) OR the OMS is in `RECONCILING` mode, `avalon-oms` **MUST block** all risk-increasing entries (opening a new position or increasing an existing net position), while **ALWAYS permitting**:
        1. `cancel_order` and `cancel_all`
        2. `trigger_kill_switch` (`flatten_all`)
        3. Explicit `reduce_only: true` closing orders whose `order_qty <= abs(position.net_qty)` on the opposing side (surfaced in the UI with a loud non-dismissible red banner: *"FEED STALE / RECONCILING — RISK-REDUCING EXITS ONLY"*).
@@ -193,7 +193,7 @@ vault/
 | `flags` | `UInt8` (session/auction/synthetic bits) | `false` | `RLE_DICTIONARY` | `ZSTD(level = 3)` | Chunk `min`/`max` |
 
 - **Parquet Writer Profile:** `WriterVersion::PARQUET_2_0`, `max_row_group_row_count = 200_000`, `EnabledStatistics::Chunk`.
-- **Embedded File-Level Key-Value Metadata:** `allegedly.schema_version = "1.0"`, `allegedly.provenance_json` (serialized `ProvenanceHeader`), `allegedly.tick_size_e9`, `allegedly.content_sha256`.
+- **Embedded File-Level Key-Value Metadata:** `avalon.schema_version = "1.0"`, `avalon.provenance_json` (serialized `ProvenanceHeader`), `avalon.tick_size_e9`, `avalon.content_sha256`.
 - **Optional L2 MBP & L3 MBO Schemas** *(opt-in per instrument with configurable retention quota to prevent SSD exhaustion, `R07`)*:
   - `l2_mbp`: `ts_event: Int64`, `seq: UInt64`, `side: UInt8`, `action: UInt8`, `price_fp: Int64`, `qty_fp: Int64`, `order_count: UInt32`, `flags: UInt8` (`DELTA_BINARY_PACKED` on `ts_event`/`seq`/`price_fp`, Zstd-3). *(Actual compression ratio on 10M real L2 rows: `UNVERIFIED` — see §7.)*
   - `l3_mbo`: `ts_event: Int64`, `order_id: UInt64`, `side: UInt8`, `action: UInt8`, `price_fp: Int64`, `qty_fp: Int64`, `flags: UInt8`.
@@ -286,13 +286,13 @@ CREATE INDEX IF NOT EXISTS idx_oms_events_acct_seq ON oms_events(account_id, seq
 
 ### 5.1 Canonical On-Disk Directory Layout
 
-Default root (overridable via `ALLEGEDLY_HOME` env var or portable `--data-dir` CLI flag):
-- **macOS:** `~/Library/Application Support/Allegedly/` (configs also symlinkable/exportable to `~/.allegedly/`)
-- **Windows:** `%LOCALAPPDATA%\Allegedly\`
-- *(Linux post-v1.0: `$XDG_DATA_HOME/allegedly/` + `$XDG_CONFIG_HOME/allegedly/`)*
+Default root (overridable via `AVALON_HOME` env var or portable `--data-dir` CLI flag):
+- **macOS:** `~/Library/Application Support/Avalon/` (configs also symlinkable/exportable to `~/.avalon/`)
+- **Windows:** `%LOCALAPPDATA%\Avalon\`
+- *(Linux post-v1.0: `$XDG_DATA_HOME/avalon/` + `$XDG_CONFIG_HOME/avalon/`)*
 
 ```text
-<ALLEGEDLY_HOME>/
+<AVALON_HOME>/
 ├── config/                         # 100% Git-diffable, sorted-key TOML/JSON + schemas
 │   ├── defaults.toml               # Level 1: Global user overrides over shipped defaults
 │   ├── keymap.toml                 # 100% remappable bindings (SV-18)

@@ -130,7 +130,7 @@ export function vestSymbolMatches(expectedWireSymbol: string, candidate: string)
 }
 
 /**
- * Map Allegedly chart timeframe to Vest Markets `/v2/klines` interval string.
+ * Map Avalon chart timeframe to Vest Markets `/v2/klines` interval string.
  */
 export function mapTimeframeToVestInterval(tf: string): string {
   switch (tf) {

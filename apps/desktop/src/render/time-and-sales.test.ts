@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LiveTradeRecord } from "@allegedly/ipc-client";
+import type { LiveTradeRecord } from "@avalon/ipc-client";
 import {
   DEFAULT_TIME_AND_SALES_SETTINGS,
   formatTapeSize,

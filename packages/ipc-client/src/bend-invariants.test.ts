@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Compiled Bend 2.0 ES module (generated via `pnpm bend:build`)
-import BendCore from "../../../bend/dist/allegedly_core.mjs";
+import BendCore from "../../../bend/dist/avalon_core.mjs";
 
 type BendCandle = {
   $: "Bar";
@@ -21,7 +21,7 @@ function toBendList<T>(items: readonly T[]): BendList<T> {
   return list;
 }
 
-describe("Bend 2.0 formally verified financial core (bend/allegedly_core.bend)", () => {
+describe("Bend 2.0 formally verified financial core (bend/avalon_core.bend)", () => {
   it("merges sequential candles while conserving open, close, high, low, and exact integer volume", () => {
     const a: BendCandle = { $: "Bar", open: 100, high: 108, low: 98, close: 105, volume: 40 };
     const b: BendCandle = { $: "Bar", open: 105, high: 112, low: 102, close: 110, volume: 60 };

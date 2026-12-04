@@ -1,4 +1,4 @@
-import { BIT_BUY_IMBAL, BIT_POC, type LiveTradeRecord } from "@allegedly/ipc-client";
+import { BIT_BUY_IMBAL, BIT_POC, type LiveTradeRecord } from "@avalon/ipc-client";
 import { expect, it } from "vitest";
 import { TradeFootprints } from "./trade-footprints";
 

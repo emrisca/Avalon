@@ -1,5 +1,5 @@
 import { TimeframeVisibilityControls } from "./indicator-settings-dialog";
-import { formatFixedE9 } from "@allegedly/ipc-client";
+import { formatFixedE9 } from "@avalon/ipc-client";
 import {
   DEFAULT_POSITION_SETTINGS,
   POSITION_STAT_OPTIONS,
@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { ColorPickerButton, SettingsCogIcon, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@allegedly/ui-chrome";
+import { ColorPickerButton, SettingsCogIcon, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@avalon/ui-chrome";
 import {
   DEFAULT_DRAWING_VISIBILITY,
   getDrawingToolMeta,

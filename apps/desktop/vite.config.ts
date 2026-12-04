@@ -11,7 +11,7 @@ const desktopPkg = JSON.parse(
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   define: {
-    __ALLEGEDLY_APP_VERSION__: JSON.stringify(desktopPkg.version ?? "0.1.0"),
+    __AVALON_APP_VERSION__: JSON.stringify(desktopPkg.version ?? "0.1.0"),
   },
   server: {
     port: 1420,

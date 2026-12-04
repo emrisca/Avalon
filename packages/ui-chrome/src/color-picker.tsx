@@ -28,7 +28,7 @@ export const TV_COLOR_PALETTE_ROWS: readonly (readonly string[])[] = [
   ["#801922", "#e65100", "#f57f17", "#1b5e20", "#00332a", "#006064", "#0c3299", "#311b92", "#4a148c", "#880e4f"],
 ];
 
-const RECENT_COLORS_STORAGE_KEY = "allegedly.recent-colors.v1";
+const RECENT_COLORS_STORAGE_KEY = "avalon.recent-colors.v1";
 const MAX_RECENT_COLORS = 19;
 const DEFAULT_RECENT_COLORS = [
   "#2962ff",

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { UiButton, UiSelect } from "@allegedly/ui-chrome";
+import { UiButton, UiSelect } from "@avalon/ui-chrome";
 import { formatDisplaySymbol } from "../data/symbols";
 import {
   DEFAULT_STRATEGY_PARAMS,
@@ -14,7 +14,7 @@ import {
   STRATEGY_SCRIPT_TEMPLATES,
 } from "../replay/strategy-script";
 
-const SCRIPT_STORAGE_KEY = "allegedly.backtest.script.v1";
+const SCRIPT_STORAGE_KEY = "avalon.backtest.script.v1";
 
 function loadSavedScript(): string {
   try {

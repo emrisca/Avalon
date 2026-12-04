@@ -1,4 +1,4 @@
-//! Canonical Allegedly market-data structs & Provenance model.
+//! Canonical Avalon market-data structs & Provenance model.
 //!
 //! Strictly obeys Constraints #7 (0 `f32`/`f64` fields anywhere in price,
 //! quantity, tick, book, or bar types) and #8 (Honest Data Provenance).

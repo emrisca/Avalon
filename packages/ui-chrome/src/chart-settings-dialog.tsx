@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { BootConfig } from "@allegedly/ipc-client";
+import type { BootConfig } from "@avalon/ipc-client";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -21,7 +21,7 @@ import {
   type AppAppearanceSettings,
 } from "./app-appearance";
 import {
-  ALLEGEDLY_RELEASES_URL,
+  AVALON_RELEASES_URL,
   formatLastChecked,
   formatReleaseDate,
   formatUpdateBytes,
@@ -1898,7 +1898,7 @@ export function ChartSettingsDialog({
               {(() => {
                 const version = appUpdates?.currentVersion ?? "0.1.0";
                 const platformLabel = appUpdates?.platformLabel ?? "Desktop";
-                const releasesUrl = appUpdates?.releasesUrl ?? ALLEGEDLY_RELEASES_URL;
+                const releasesUrl = appUpdates?.releasesUrl ?? AVALON_RELEASES_URL;
                 const status = appUpdates?.status ?? "idle";
                 const available = appUpdates?.available ?? null;
                 const progress = appUpdates?.progress ?? null;
@@ -1919,7 +1919,7 @@ export function ChartSettingsDialog({
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-[14px] font-semibold text-[var(--app-text-strong,#f4f4f5)]">
-                              Allegedly
+                              Avalon
                             </span>
                             <span className="rounded bg-[var(--app-hover-bg,#1f222a)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--app-text-strong,#f4f4f5)]">
                               v{version}
@@ -1962,7 +1962,7 @@ export function ChartSettingsDialog({
                             <path d="M3.2 8.4 6.4 11.5 12.8 4.8" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
                           <span>
-                            {appUpdates?.message || "You are running the latest version of Allegedly."}
+                            {appUpdates?.message || "You are running the latest version of Avalon."}
                           </span>
                         </div>
                       )}
@@ -2016,7 +2016,7 @@ export function ChartSettingsDialog({
 
                           <div className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-md border border-[var(--app-border,#23262f)] bg-[var(--app-input-bg,#0d0f14)] px-3 py-2 text-[12px] leading-relaxed text-[var(--app-text,#d1d4dc)]">
                             {available.releaseNotes?.trim() ||
-                              `Allegedly v${available.version} is ready to download and install.`}
+                              `Avalon v${available.version} is ready to download and install.`}
                           </div>
 
                           {isInstalling && (
@@ -2071,7 +2071,7 @@ export function ChartSettingsDialog({
                       {/* Browser preview note */}
                       {appUpdates && !appUpdates.isDesktopApp && status === "idle" && (
                         <div className="mt-3.5 rounded-md border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-3 py-2 text-[11.5px] text-[var(--app-muted,#9ca3af)]">
-                          Automatic in-app downloads and restarts run inside the Allegedly desktop app for macOS and Windows.
+                          Automatic in-app downloads and restarts run inside the Avalon desktop app for macOS and Windows.
                         </div>
                       )}
                     </div>

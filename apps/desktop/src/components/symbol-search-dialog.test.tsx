@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MARKET_DATA_PROVIDERS } from "@allegedly/ui-chrome";
+import { MARKET_DATA_PROVIDERS } from "@avalon/ui-chrome";
 import { SymbolSearchDialog } from "./symbol-search-dialog";
 import { clearDynamicSymbols, getSymbolMeta } from "../data/symbols";
 import {

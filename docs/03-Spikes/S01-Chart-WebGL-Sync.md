@@ -44,7 +44,7 @@ code_refs:
 ## Reproducible Run Commands
 
 ```bash
-cd /Users/abelmora/Documents/Obsidian/Allegedly/spikes/S01-chart-webgl-sync
+cd /Users/abelmora/Documents/Obsidian/Avalon/spikes/S01-chart-webgl-sync
 pnpm install
 pnpm build
 pnpm bench

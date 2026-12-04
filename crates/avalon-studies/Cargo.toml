@@ -1,0 +1,16 @@
+[package]
+name = "avalon-studies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Avalon built-in native Study library and sandboxed Luau (mlua) Study runtime with <= 64 MiB global pool cap."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+mlua.workspace = true
+serde.workspace = true
+thiserror.workspace = true
