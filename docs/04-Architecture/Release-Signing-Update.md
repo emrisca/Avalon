@@ -122,7 +122,7 @@ Every tagged release workflow automatically generates and attaches the following
    - `ci-pre-release-soak.yml` (30-min live Kraken+Coinbase soak) passed within 7 days of release tag.
    - `CHANGELOG.md` updated with user-visible changes, breaking `Layout`/schema notes, and verified hashes.
 2. **Release Candidate Tag (`vX.Y.Z-rc.1`):**
-   - Push signed git tag `vX.Y.Z-rc.1` → triggers `release.yml` in draft pre-release mode (does **not** overwrite stable `latest.json`).
+   - Push signed git tag `vX.Y.Z-rc.1` → triggers `avalon-release.yml` in draft pre-release mode (does **not** overwrite stable `latest.json`).
    - Maintainer manually approves the protected `release` GitHub Environment so Minisign signing executes.
    - Verify installer sizes `< 40 MB`, cold start `< 2.0 s`, idle RAM `< 300 MB`, `SV-01` zero-packet offline boot (`updates.checkOnStartup = false`), `THIRD_PARTY_NOTICES.md` presence, and manual updater verification on clean macOS & Windows test machines.
 3. **Production Publish (`vX.Y.Z`):**

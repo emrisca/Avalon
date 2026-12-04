@@ -26,7 +26,7 @@ Avalon is a fast, local-first, Apache-2.0 desktop trading terminal for macOS and
 | **Phase 4** | Roadmap, Milestones (`v0.1`-`v1.0`), Epics/Stories, `v0.1` Sprint Plan & DoD | **COMPLETE (`PASS`, `12/12` closed)** |
 | **Phase 5** | Final Holistic Red-Team Audit & `Plan-of-Record.md` | **COMPLETE (`PASS`, `6/6` closed)** |
 | **Stage D (`v0.1` Core)** | 9 Rust Crates, Tauri v2, React 19, `@ui-sdk/react`, WebGL2, Luau, Stepped Replay, M2 `.app` (`15.07 MB`) & `.dmg` (`5.26 MB`) | **PASS at `3dda8d6` (`18/18` closed, `6/6` CI green)** |
-| **Post-Stage-D (`main`, `v0.1.12`)** | Live Vest/Coinbase/Kraken WS+REST feeds, stitched history, Order Book Heatmap, Large Trade Bubbles, 6-col DOM Pulling & Stacking, Footprint Pro, Time & Sales Tape, async non-blocking IPC, Bend 2.0 order-flow proofs, QuantPad adoption roadmap (`ADR-0011`) | **Active on `main` (`v0.1.12`) — `WP-1`–`WP-7` planned; Windows runtime & soak gates open** |
+| **Post-Stage-D (`main`, `v0.1.13`)** | Live Vest/Coinbase/Kraken WS+REST feeds, stitched history, Order Book Heatmap, Large Trade Bubbles, 6-col DOM Pulling & Stacking, Footprint Pro, Time & Sales Tape, async non-blocking IPC, Bend 2.0 order-flow proofs, QuantPad adoption roadmap (`ADR-0011`) | **Active on `main` (`v0.1.13`) — `WP-1`–`WP-7` planned; Windows runtime & soak gates open** |
 
 See [[README]] for app screenshots and the itemized progress summary, and see [[OpenMarket-Gap-Analysis]] plus [[Unverified-Claims]] for open `UV-02`-`UV-10` and `P0`-`P2` backlog items.
 

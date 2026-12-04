@@ -1,4 +1,4 @@
-name: Release (macOS + Windows)
+name: Avalon Release (macOS + Windows)
 
 on:
   push:

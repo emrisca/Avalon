@@ -550,7 +550,7 @@ updated: 2026-11-25
 
 #### `ST-41` — `$0` Code Signing, Package-Manager Channels & Opt-In Cryptographic Updater (`tauri-plugin-updater`)
 - **Milestone / Sprint:** `v0.2`
-- **Crate(s) / Surface:** `avalon-app`, `.github/workflows/release.yml`
+- **Crate(s) / Surface:** `avalon-app`, `.github/workflows/avalon-release.yml`
 - **Dependencies:** `ST-40`
 - **Traceability:** [[0001-license-brand-and-platform-scope|ADR-0001]], [[0002-desktop-shell-and-binary-ipc|ADR-0002]] · `SV-01`, `SV-02`, `SV-20`, [[Release-Signing-Update]] §2–§3
 - **User Story:** As a security-minded trader, I want signed releases via Homebrew, Winget, and Scoop plus an opt-in Ed25519 updater that refuses downgrades and never restarts while I have open orders.
@@ -561,7 +561,7 @@ updated: 2026-11-25
 
 #### `ST-42` — Reproducible GA Builds, CycloneDX/SPDX SBOMs, Full A11y Audit & Trademark Clearance Gate
 - **Milestone / Sprint:** `v1.0` (GA Qualification)
-- **Crate(s) / Surface:** `avalon-app`, `.github/workflows/release.yml`, `packages/ui-chrome`
+- **Crate(s) / Surface:** `avalon-app`, `.github/workflows/avalon-release.yml`, `packages/ui-chrome`
 - **Dependencies:** `ST-25`, `ST-38`, `ST-41`
 - **Traceability:** [[0001-license-brand-and-platform-scope|ADR-0001]] · `SV-01`, `SV-19`, `SV-20`, `RK-04`, [[Release-Signing-Update]] §5
 - **User Story:** As a trader adopting Avalon `v1.0` for daily production use, I want reproducible builds with SBOMs, verified WCAG AA + colorblind accessibility across every visual surface, and cleared trademark hygiene before public GA launch.
