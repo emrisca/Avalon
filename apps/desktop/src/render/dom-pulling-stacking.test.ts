@@ -95,8 +95,8 @@ describe("DomPullingStackingTracker & SuperDOM helpers", () => {
 
     expect(formatDomQty(1_500_000_000n)).toBe("1.50");
     expect(formatDomQty(125_000_000_000n)).toBe("125");
-    expect(formatSignedPullStack(5_500_000_000n)).toBe("+5.50");
-    expect(formatSignedPullStack(-12_000_000_000n)).toBe("-12.0");
+    expect(formatSignedPullStack(5_500_000_000n)).toBe("+5.5");
+    expect(formatSignedPullStack(-12_000_000_000n)).toBe("-12");
     expect(formatSignedPullStack(0n)).toBe("");
     expect(formatSignedPullStack(500_000n)).toBe("");
   });

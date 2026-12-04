@@ -324,12 +324,14 @@ export function selectVisibleBubbles(
   const minR = Math.max(3, settings.minRadiusPx);
   const maxR = Math.max(minR + 2, settings.maxRadiusPx);
 
-  // 6. Project to screen coordinates, sorting largest last so whales render on top.
+  // 6. Project to screen coordinates using exact sub-bar `tsSec` (falling back to aligned bucket)
+  // so multiple sweeps inside one candle spread cleanly across time like Bookmap; sort largest last.
   passing.sort((a, b) => metricOf(a) - metricOf(b));
   const out: ComputedBubble[] = [];
   for (const p of passing) {
-    const aligned = alignTimeSecToTimeframe(p.tsSec, bridge.timeframe);
-    const x = bridge.timeToX(aligned);
+    const x =
+      bridge.timeToX(p.tsSec) ??
+      bridge.timeToX(alignTimeSecToTimeframe(p.tsSec, bridge.timeframe));
     const y = bridge.priceToY(p.price);
     if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y)) continue;
     const rawNorm = maxMetric > minMetric ? (metricOf(p) - minMetric) / span : 0.5;

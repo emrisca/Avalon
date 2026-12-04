@@ -323,7 +323,11 @@ export function formatSignedPullStack(deltaE9: bigint): string {
   const absVal = neg ? -deltaE9 : deltaE9;
   // Ignore tiny sub-0.001 dust changes so the column stays readable
   if (absVal < 1_000_000n) return "";
-  const formatted = formatDomQty(absVal);
+  let formatted = formatDomQty(absVal);
   if (!formatted) return "";
+  // Trim redundant trailing fractional zeros (e.g. "0.500" -> "0.5") so narrow P/S columns never clip
+  if (formatted.includes(".") && !/[KM]$/.test(formatted)) {
+    formatted = formatted.replace(/\.?0+$/, "");
+  }
   return `${neg ? "-" : "+"}${formatted}`;
 }

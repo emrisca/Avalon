@@ -1627,6 +1627,7 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
               data.tickSizeFloat,
               bridge,
               this.source.getFootprintProSettings(),
+              canvas.backgroundColor,
             );
           }
           if (
@@ -2381,6 +2382,8 @@ export function ChartPanel({
     footprint: (visibility.footprint || barType === "volume_footprint") && !hiddenOrderflowLayers.has("footprint"),
     vrvp: visibility.vrvp && !hiddenOrderflowLayers.has("vrvp"),
     tpo: (visibility.tpo || barType === "tpo") && !hiddenOrderflowLayers.has("tpo"),
+    heatmap: Boolean(visibility.heatmap) && !hiddenOrderflowLayers.has("heatmap"),
+    tradeBubbles: Boolean(visibility.tradeBubbles) && !hiddenOrderflowLayers.has("tradeBubbles"),
     marketStructure:
       Boolean(visibility.marketStructure) && !hiddenOrderflowLayers.has("marketStructure"),
     vwapKeyLevels:

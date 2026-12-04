@@ -310,6 +310,17 @@ export function formatCompactDelta(v: number, signed = true): string {
  * zoomed-in cell numbers + POC box, and the bottom per-bar Delta/CVD table)
  * onto the chart Canvas2D context in CSS pixel coordinates.
  */
+function isLightHexColor(hex?: string): boolean {
+  if (!hex) return false;
+  const cleaned = hex.replace("#", "").trim();
+  if (cleaned.length < 6) return false;
+  const r = parseInt(cleaned.slice(0, 2), 16);
+  const g = parseInt(cleaned.slice(2, 4), 16);
+  const b = parseInt(cleaned.slice(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return false;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55;
+}
+
 export function drawFootprintProOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -318,6 +329,7 @@ export function drawFootprintProOverlay(
   tickSizeFloat: number,
   bridge: CoordinateBridge,
   settings: FootprintProSettings,
+  canvasBackground?: string,
 ): void {
   const visible = bridge.visibleTimeRange;
   if (!visible || typeof visible.from !== "number" || typeof visible.to !== "number") return;
@@ -327,7 +339,9 @@ export function drawFootprintProOverlay(
   if (allBars.length === 0) return;
 
   const analysis = analyzeFootprintBars(allBars, settings);
-  const light = typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
+  const light = canvasBackground
+    ? isLightHexColor(canvasBackground)
+    : typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
 
   ctx.save();
 
@@ -468,8 +482,8 @@ export function drawFootprintProOverlay(
     }
 
     // Draw per-bar cells aligned with each candle X
-    const minSpacingForText = 26;
-    const cellW = Math.max(6, Math.min(54, bridge.barSpacing - 1));
+    const minSpacingForText = 36;
+    const cellW = Math.max(6, Math.min(54, bridge.barSpacing - 2));
     ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
