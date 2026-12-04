@@ -719,6 +719,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     vrvp: false,
     tpo: false,
     heatmap: false,
+    tradeBubbles: false,
     marketStructure: false,
     vwapKeyLevels: false,
     tradingSessions: false,
@@ -2652,6 +2653,15 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         color: "#fb923c",
       });
     }
+    if (overlayVisibility.tradeBubbles) {
+      items.push({
+        id: "tradeBubbles",
+        label: "Large Trade Bubbles",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("tradeBubbles"),
+        color: "#26a69a",
+      });
+    }
     if (overlayVisibility.marketStructure) {
       items.push({
         id: "marketStructure",
@@ -2812,6 +2822,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           Number(overlayVisibility.footprint) +
           Number(overlayVisibility.tpo) +
           Number(Boolean(overlayVisibility.heatmap)) +
+          Number(Boolean(overlayVisibility.tradeBubbles)) +
           Number(Boolean(overlayVisibility.marketStructure)) +
           Number(Boolean(overlayVisibility.vwapKeyLevels)) +
           Number(Boolean(overlayVisibility.tradingSessions))
@@ -3541,6 +3552,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           footprint: overlayVisibility.footprint,
           tpo: overlayVisibility.tpo,
           heatmap: Boolean(overlayVisibility.heatmap),
+          tradeBubbles: Boolean(overlayVisibility.tradeBubbles),
           marketStructure: Boolean(overlayVisibility.marketStructure),
           vwapKeyLevels: Boolean(overlayVisibility.vwapKeyLevels),
           tradingSessions: Boolean(overlayVisibility.tradingSessions),

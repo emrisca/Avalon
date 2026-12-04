@@ -18,6 +18,7 @@ export interface IndicatorLayerState {
   footprint: boolean;
   tpo: boolean;
   heatmap?: boolean;
+  tradeBubbles?: boolean;
   marketStructure?: boolean;
   vwapKeyLevels?: boolean;
   tradingSessions?: boolean;
@@ -64,6 +65,7 @@ const SAVED_LUAU_SCRIPTS_KEY = "allegedly.luauScripts.v1";
 export const DEFAULT_INDICATOR_FAVORITES: readonly string[] = [
   "wilder_rsi-14",
   "layer-heatmap",
+  "layer-trade-bubbles",
   "layer-vrvp",
   "layer-vwap-key-levels",
   "layer-trading-sessions",
@@ -208,6 +210,15 @@ const BUILTIN_CATALOG: readonly CatalogEntry[] = [
     typeLabel: "Heatmap",
     color: "#fb923c",
     action: { kind: "layer", layer: "heatmap" },
+  },
+  {
+    id: "layer-trade-bubbles",
+    name: "Large trade bubbles (Tape prints)",
+    keywords: "bubbles whale tape prints sweeps aggressive market orders bookmap exocharts orderflow",
+    source: "Orderflow",
+    typeLabel: "Tape",
+    color: "#26a69a",
+    action: { kind: "layer", layer: "tradeBubbles" },
   },
   {
     id: "layer-market-structure",

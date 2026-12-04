@@ -194,6 +194,7 @@ import { drawSessionTpo, hitTestTpoProfile, SessionTpo, unmergeTpoDays } from ".
 import { loadTpoMerges, loadTpoSettings, saveTpoPreference, type TpoSettings } from "../render/tpo-settings";
 import { TpoSettingsDialog } from "../components/tpo-settings-dialog";
 import { HeatmapSettingsDialog } from "../components/heatmap-settings-dialog";
+import { TradeBubblesSettingsDialog } from "../components/trade-bubbles-settings-dialog";
 import {
   drawOrderbookHeatmap,
   loadHeatmapSettings,
@@ -204,6 +205,17 @@ import {
   type HeatmapLevel,
   type HeatmapSettings,
 } from "../render/orderbook-heatmap";
+import {
+  clearCachedTradeBubbles,
+  drawTradeBubbles,
+  loadTradeBubblesSettings,
+  readCachedTradeBubbles,
+  saveTradeBubblesSettings,
+  TradeBubblesStore,
+  writeCachedTradeBubbles,
+  type RawTradeBubbleInput,
+  type TradeBubblesSettings,
+} from "../render/trade-bubbles";
 import { TradeFootprints } from "../render/trade-footprints";
 import { applyBarHysteresis } from "../render/hysteresis";
 import {
@@ -729,7 +741,7 @@ export function ActiveIndicatorsLegend({
 
           {activeOrderflowRows.map((layer) => {
             const hidden = hiddenOrderflowLayers.has(layer.key);
-            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap"));
+            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles"));
             return (
               <div
                 key={layer.key}
@@ -1214,6 +1226,8 @@ interface PrimitiveDrawContext {
   };
   getHeatmap: () => OrderbookHeatmapStore;
   getHeatmapSettings: () => HeatmapSettings;
+  getTradeBubbles: () => TradeBubblesStore;
+  getTradeBubblesSettings: () => TradeBubblesSettings;
   getHiddenOrderflowLayers: () => ReadonlySet<keyof OverlayVisibility>;
 }
 
@@ -1592,6 +1606,27 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
               const profiles = this.source.getTpo().visible(range.from, range.to, merges, settings.valueArea, settings.blockMinutes);
               drawSessionTpo(context, profiles, bridge, data.tickSizeFloat, w, h, settings);
             }
+          }
+          if (
+            data.visibility.tradeBubbles &&
+            !this.source.getHiddenOrderflowLayers().has("tradeBubbles")
+          ) {
+            const visRange =
+              typeof range?.from === "number" && typeof range.to === "number"
+                ? { from: range.from, to: range.to }
+                : null;
+            drawTradeBubbles(
+              context,
+              this.source.getTradeBubbles().getPrints(),
+              this.source.getTradeBubblesSettings(),
+              {
+                timeframe: this.source.getTimeframe(),
+                barSpacing: bridge.barSpacing,
+                visibleTimeRange: visRange,
+                timeToX: bridge.timeToX,
+                priceToY: bridge.priceToY,
+              },
+            );
           }
           this.overlay.compositeIntoContext(
             context,
@@ -2452,6 +2487,15 @@ export function ChartPanel({
   const heatmapStoreRef = useRef<OrderbookHeatmapStore>(new OrderbookHeatmapStore());
   const heatmapKeyRef = useRef<string>("");
   const heatmapSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [tradeBubblesSettingsOpen, setTradeBubblesSettingsOpen] = useState(false);
+  const [tradeBubblesSettings, setTradeBubblesSettings] = useState<TradeBubblesSettings>(() =>
+    loadTradeBubblesSettings(),
+  );
+  const tradeBubblesSettingsRef = useRef<TradeBubblesSettings>(tradeBubblesSettings);
+  tradeBubblesSettingsRef.current = tradeBubblesSettings;
+  const tradeBubblesStoreRef = useRef<TradeBubblesStore>(new TradeBubblesStore());
+  const tradeBubblesKeyRef = useRef<string>("");
+  const tradeBubblesSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const key = `${dataSource}:${symbol}`;
@@ -2467,10 +2511,26 @@ export function ChartPanel({
         });
       }
     }
+    if (tradeBubblesKeyRef.current !== key) {
+      tradeBubblesKeyRef.current = key;
+      tradeBubblesStoreRef.current.clear();
+      if (dataSource !== "paper_sim") {
+        void readCachedTradeBubbles(dataSource, symbol).then((prints) => {
+          if (tradeBubblesKeyRef.current === key && prints.length > 0) {
+            tradeBubblesStoreRef.current.hydrate(prints);
+            requestOverlayRedrawRef.current?.();
+          }
+        });
+      }
+    }
     return () => {
       if (heatmapSaveTimerRef.current !== null) {
         clearTimeout(heatmapSaveTimerRef.current);
         heatmapSaveTimerRef.current = null;
+      }
+      if (tradeBubblesSaveTimerRef.current !== null) {
+        clearTimeout(tradeBubblesSaveTimerRef.current);
+        tradeBubblesSaveTimerRef.current = null;
       }
     };
   }, [dataSource, symbol]);
@@ -2632,6 +2692,7 @@ export function ChartPanel({
     if (key === "vwapKeyLevels") setVwapKeyLevelsSettingsOpen(true);
     if (key === "tradingSessions") setTradingSessionsSettingsOpen(true);
     if (key === "heatmap") setHeatmapSettingsOpen(true);
+    if (key === "tradeBubbles") setTradeBubblesSettingsOpen(true);
   };
 
   if (historyActionsRef) {
@@ -3806,6 +3867,8 @@ export function ChartPanel({
       }),
       getHeatmap: () => heatmapStoreRef.current,
       getHeatmapSettings: () => heatmapSettingsRef.current,
+      getTradeBubbles: () => tradeBubblesStoreRef.current,
+      getTradeBubblesSettings: () => tradeBubblesSettingsRef.current,
       getHiddenOrderflowLayers: () => hiddenOrderflowRef.current,
     });
     candleSeries.attachPrimitive(primitive);
@@ -5048,16 +5111,27 @@ export function ChartPanel({
         } else if (hdr.frameType === FrameType.LIVE_TRADE_BATCH) {
           const { trades } = decodeLiveTradeBatch(buf);
           footprints.add(trades);
-          const nowSec = Math.floor(Date.now() / 1000);
+          const nowMs = Date.now();
+          const nowSec = Math.floor(nowMs / 1000);
           let updatedCandle = false;
+          const bubbleInputs: RawTradeBubbleInput[] = [];
           for (const trade of trades) {
             const rawPrice = Number(trade.priceE9) / 1e9;
             if (!Number.isFinite(rawPrice) || rawPrice <= 0) continue;
             const qty = Number(trade.qtyE9) / 1e9;
             const side = trade.flags & 0x03;
-            const rawTsSec = trade.tsNs > 0n ? Number(trade.tsNs / 1_000_000_000n) : nowSec;
-            const tsSec = Number.isFinite(rawTsSec) && rawTsSec > 0 ? rawTsSec : nowSec;
+            const rawTsMs = trade.tsNs > 0n ? Number(trade.tsNs / 1_000_000n) : nowMs;
+            const tsMs = Number.isFinite(rawTsMs) && rawTsMs > 0 ? rawTsMs : nowMs;
+            const tsSec = Math.floor(tsMs / 1000);
             tpo.add(tsSec, rawPrice, rawPrice);
+            if (Number.isFinite(qty) && qty > 0) {
+              bubbleInputs.push({
+                tsMs,
+                price: rawPrice,
+                qty,
+                side: side === 2 ? "sell" : "buy",
+              });
+            }
 
             // In live mode, immediately update the active forming candle with exact 1e-9 precision
             // and evaluate alerts on every single incoming tick with zero delay.
@@ -5131,8 +5205,35 @@ export function ChartPanel({
               onLivePriceSampleRef.current?.(symbol, rawPrice, previousClose);
             }
           }
-          if (updatedCandle || visibilityRef.current.footprint || visibilityRef.current.tpo) {
-            if (visibilityRef.current.footprint || visibilityRef.current.tpo) {
+          if (bubbleInputs.length > 0) {
+            if (
+              tradeBubblesStoreRef.current.recordTrades(
+                bubbleInputs,
+                tradeBubblesSettingsRef.current.aggregateWindowMs,
+              )
+            ) {
+              if (dataSource !== "paper_sim") {
+                if (tradeBubblesSaveTimerRef.current !== null) {
+                  clearTimeout(tradeBubblesSaveTimerRef.current);
+                }
+                const saveSource = dataSource;
+                const saveSymbol = symbol;
+                tradeBubblesSaveTimerRef.current = setTimeout(() => {
+                  tradeBubblesSaveTimerRef.current = null;
+                  void writeCachedTradeBubbles(
+                    saveSource,
+                    saveSymbol,
+                    tradeBubblesStoreRef.current.getPrints(),
+                  );
+                }, 2500);
+              }
+            }
+          }
+          const bubblesActive =
+            Boolean(visibilityRef.current.tradeBubbles) &&
+            !hiddenOrderflowRef.current.has("tradeBubbles");
+          if (updatedCandle || visibilityRef.current.footprint || visibilityRef.current.tpo || bubblesActive) {
+            if (visibilityRef.current.footprint || visibilityRef.current.tpo || bubblesActive) {
               pendingPrimitiveDirty = true;
             }
             flushLiveCandleNow();
@@ -6809,6 +6910,16 @@ export function ChartPanel({
                       },
                     ]
                   : []),
+                ...(visibility.tradeBubbles
+                  ? [
+                      {
+                        key: "tradeBubbles" as const,
+                        label: "Large Trade Bubbles",
+                        badge: "TAPE",
+                        color: "#26a69a",
+                      },
+                    ]
+                  : []),
                 ...(visibility.tpo
                   ? [
                       {
@@ -7072,6 +7183,25 @@ export function ChartPanel({
           }}
           onClearHistory={() => {
             heatmapStoreRef.current.clear();
+            requestOverlayRedrawRef.current?.();
+          }}
+        />
+
+        <TradeBubblesSettingsDialog
+          open={tradeBubblesSettingsOpen}
+          onOpenChange={setTradeBubblesSettingsOpen}
+          value={tradeBubblesSettings}
+          onChange={(next) => {
+            setTradeBubblesSettings(next);
+            saveTradeBubblesSettings(next);
+            tradeBubblesSettingsRef.current = next;
+            requestOverlayRedrawRef.current?.();
+          }}
+          onClearHistory={() => {
+            tradeBubblesStoreRef.current.clear();
+            if (dataSource !== "paper_sim") {
+              void clearCachedTradeBubbles(dataSource, symbol);
+            }
             requestOverlayRedrawRef.current?.();
           }}
         />
