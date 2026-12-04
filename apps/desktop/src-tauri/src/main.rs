@@ -634,6 +634,28 @@ fn set_traffic_lights_visible(
     apply_macos_traffic_lights_visibility(&window, visible);
 }
 
+#[tauri::command]
+fn window_minimize(window: tauri::WebviewWindow) {
+    let _ = window.minimize();
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::WebviewWindow) -> bool {
+    let is_max = window.is_maximized().unwrap_or(false);
+    if is_max {
+        let _ = window.unmaximize();
+        false
+    } else {
+        let _ = window.maximize();
+        true
+    }
+}
+
+#[tauri::command]
+fn window_close(window: tauri::WebviewWindow) {
+    let _ = window.close();
+}
+
 /// Deterministic frontend paint-readiness sentinel for `UV-05` cold-start telemetry (RTSD-05).
 #[tauri::command]
 fn report_ui_ready(state: State<'_, DesktopState>, payload: Option<UiReadyPayload>) -> u64 {
@@ -671,6 +693,13 @@ fn main() {
             app.manage(desktop_state);
 
             if let Some(main_window) = app.get_webview_window("main") {
+                // On Windows, disable the thick native OS title bar so the tab strip
+                // merges seamlessly with custom minimize/maximize/close controls (matching macOS Overlay).
+                #[cfg(target_os = "windows")]
+                {
+                    let _ = main_window.set_decorations(false);
+                }
+
                 // Restore last closed window size & position while the window is still hidden
                 // so the launch intro paints immediately at the saved dimensions.
                 let initial_saved = *app
@@ -751,6 +780,9 @@ fn main() {
             poll_binary_frames,
             reveal_launch_window,
             set_traffic_lights_visible,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
             report_ui_ready,
             updater::get_app_update_info,
             updater::check_for_app_update,

@@ -457,16 +457,47 @@ export function ChromeToolbar({
   });
   const paletteHint = useShortcutHint("mod+k");
 
+  const isTauriDesktop =
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const isMacDesktop =
-    typeof window !== "undefined" &&
-    "__TAURI_INTERNALS__" in window &&
+    isTauriDesktop &&
     typeof navigator !== "undefined" &&
     /Mac/i.test(navigator.platform || navigator.userAgent);
+  const isWindowsDesktop =
+    isTauriDesktop &&
+    typeof navigator !== "undefined" &&
+    /Win/i.test(navigator.platform || navigator.userAgent);
+  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
+
+  const invokeWindowCmd = async <T = void,>(cmd: string): Promise<T | undefined> => {
+    const internals = (
+      window as { __TAURI_INTERNALS__?: { invoke?: <R>(c: string, args?: Record<string, unknown>) => Promise<R> } }
+    ).__TAURI_INTERNALS__;
+    if (!internals?.invoke) return undefined;
+    try {
+      return await internals.invoke<T>(cmd);
+    } catch {
+      return undefined;
+    }
+  };
+
+  const handleWindowMinimize = () => {
+    void invokeWindowCmd("window_minimize");
+  };
+  const handleWindowToggleMaximize = () => {
+    void invokeWindowCmd<boolean>("window_toggle_maximize").then((next) => {
+      if (typeof next === "boolean") setIsWindowMaximized(next);
+    });
+  };
+  const handleWindowClose = () => {
+    void invokeWindowCmd("window_close");
+  };
+
   const resolvedTabs: readonly ChartTabItem[] =
     chartTabs && chartTabs.length > 0
       ? chartTabs
       : [{ id: "tab-default", symbol, timeframe }];
-  const showTabStrip = isMacDesktop || resolvedTabs.length > 1;
+  const showTabStrip = isTauriDesktop || resolvedTabs.length > 1;
   const resolvedActiveTabId = activeTabId ?? resolvedTabs[0]?.id ?? "tab-default";
 
   const handleToggleFullscreen = () => {
@@ -499,7 +530,7 @@ export function ChromeToolbar({
   const isLiveFeed = dataSource !== "paper_sim";
 
   return (
-    <header className="flex shrink-0 flex-col bg-[#131722] text-xs text-[#d1d4dc] select-none">
+    <header className="flex shrink-0 flex-col bg-[var(--app-chrome-bg,#131722)] text-xs text-[#d1d4dc] select-none">
       {(tfMenuOpen || barTypeMenuOpen || feedMenuOpen || moreMenuOpen) && (
         <div
           aria-hidden="true"
@@ -508,12 +539,14 @@ export function ChromeToolbar({
         />
       )}
 
-      {/* Seamless macOS Overlay titlebar & tab strip (merges traffic lights inline with app) */}
+      {/* Seamless cross-platform titlebar & tab strip (merges macOS traffic lights & Windows controls inline) */}
       {showTabStrip && (
         <div
           data-tauri-drag-region
           style={{ paddingLeft: isMacDesktop ? 82 : 8 }}
-          className="flex h-[38px] items-center gap-1 border-b border-[#2a2e39]/90 bg-[#131722] pr-2"
+          className={`flex h-[38px] items-center gap-1 border-b border-[var(--app-border,#2a2e39)]/90 bg-[var(--app-chrome-bg,#131722)] ${
+            isWindowsDesktop ? "pr-0" : "pr-2"
+          }`}
         >
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
             {resolvedTabs.map((tab) => {
@@ -588,7 +621,56 @@ export function ChromeToolbar({
             )}
           </div>
           {/* Empty draggable titlebar region */}
-          <div data-tauri-drag-region className="h-full min-w-[48px] flex-1" />
+          <div
+            data-tauri-drag-region
+            onDoubleClick={isTauriDesktop ? handleWindowToggleMaximize : undefined}
+            className="h-full min-w-[48px] flex-1"
+          />
+          {/* Native-style integrated Windows Minimize / Maximize / Close controls */}
+          {isWindowsDesktop && (
+            <div className="flex h-full shrink-0 items-center">
+              <button
+                type="button"
+                aria-label="Minimize window"
+                title="Minimize"
+                onClick={handleWindowMinimize}
+                className="flex h-full w-11 items-center justify-center text-[#9598a1] transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                <svg aria-hidden="true" viewBox="0 0 10 10" className="h-2.5 w-2.5" stroke="currentColor" strokeWidth="1.2">
+                  <path d="M1 5h8" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                aria-label={isWindowMaximized ? "Restore window" : "Maximize window"}
+                title={isWindowMaximized ? "Restore" : "Maximize"}
+                onClick={handleWindowToggleMaximize}
+                className="flex h-full w-11 items-center justify-center text-[#9598a1] transition-colors hover:bg-white/[0.08] hover:text-white"
+              >
+                {isWindowMaximized ? (
+                  <svg aria-hidden="true" viewBox="0 0 10 10" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.1">
+                    <rect x="1.5" y="3" width="5.5" height="5.5" />
+                    <path d="M3 3V1.5h5.5V7H7" />
+                  </svg>
+                ) : (
+                  <svg aria-hidden="true" viewBox="0 0 10 10" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.1">
+                    <rect x="1.5" y="1.5" width="7" height="7" />
+                  </svg>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Close window"
+                title="Close"
+                onClick={handleWindowClose}
+                className="flex h-full w-11 items-center justify-center text-[#9598a1] transition-colors hover:bg-[#e81123] hover:text-white"
+              >
+                <svg aria-hidden="true" viewBox="0 0 10 10" className="h-2.5 w-2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
+                  <path d="M2 2l6 6M8 2L2 8" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
