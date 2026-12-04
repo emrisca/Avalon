@@ -287,6 +287,82 @@ function $stitch_keep_fallback(_bar_time_0, _boundary_time_0) {
   return $nat_lt(_bar_time_0, _boundary_time_0);
 }
 
+function $bool_not(_b_0) {
+  if (_b_0) {
+    return false;
+  } else {
+    return true;
+  }
+}
+
+function $nat_ge(_a_0, _b_0) {
+  return $bool_not($$nat_lt(_a_0, _b_0));
+}
+
+function $nat_gt_zero(_a_0) {
+  if (_a_0 == 0) {
+    return false;
+  } else {
+    return true;
+  }
+}
+
+function $bool_and(_a_0, _b_0) {
+  if (_a_0) {
+    return _b_0;
+  } else {
+    return false;
+  }
+}
+
+function $imbalance_qualifies(_dominant_0, _opposite_0, _ratio_0) {
+  if (_dominant_0 == 0) {
+    return false;
+  } else {
+    return $nat_ge(_dominant_0, nat_chk(_opposite_0 * _ratio_0));
+  }
+}
+
+function $stacked_imbalance_qualifies(_run_len_0, _min_stack_0) {
+  return $nat_ge(_run_len_0, _min_stack_0);
+}
+
+function $unfinished_auction_at_extreme(_bid_vol_0, _ask_vol_0) {
+  return $bool_and($$nat_gt_zero(_bid_vol_0), $$nat_gt_zero(_ask_vol_0));
+}
+
+function $nat_sub_le($0, $1, $2) {
+  for (;;) {
+    {
+      const _a_0 = $0;
+      const _b_0 = $1;
+      const _limit_0 = $2;
+      if (_a_0 == 0) {
+        if (_b_0 == 0) {
+          return true;
+        } else {
+          return false;
+        }
+      } else {
+        const _pa_0 = (_a_0 - 1);
+        if (_b_0 == 0) {
+          return $nat_ge(_limit_0, _a_0);
+        } else {
+          const _pb_0 = (_b_0 - 1);
+          $0 = _pa_0;
+          $1 = _pb_0;
+          $2 = _limit_0;
+          continue;
+        }
+      }
+    }
+  }
+}
+
+function $sweep_within_window(_prev_ms_0, _next_ms_0, _window_ms_0) {
+  return $nat_sub_le(_next_ms_0, _prev_ms_0, _window_ms_0);
+}
+
 function $main() {
   const _b1_0 = {$: "Bar", "open": 100, "high": 108, "low": 98, "close": 105, "volume": 40};
   const _b2_0 = {$: "Bar", "open": 105, "high": 112, "low": 102, "close": 110, "volume": 60};
@@ -298,6 +374,8 @@ const $$nat_min = $nat_min;
 const $$candle_volume = $candle_volume;
 const $$total_volume = $total_volume;
 const $$candle_concat = $candle_concat;
+const $$nat_lt = $nat_lt;
+const $$nat_gt_zero = $nat_gt_zero;
 const $$merge_candle = $merge_candle;export default {
   "nat_max": run_lib((a0,a1) => run_loop($nat_max(nat_in(a0),nat_in(a1))), 2),
   "nat_min": run_lib((a0,a1) => run_loop($nat_min(nat_in(a0),nat_in(a1))), 2),
@@ -309,5 +387,14 @@ const $$merge_candle = $merge_candle;export default {
   "total_volume": run_lib((a0) => run_loop($total_volume(a0)), 1),
   "candle_concat": run_lib((a0,a1) => run_loop($candle_concat(a0,a1)), 2),
   "stitch_keep_fallback": run_lib((a0,a1) => run_loop($stitch_keep_fallback(nat_in(a0),nat_in(a1))), 2),
+  "bool_not": run_lib((a0) => run_loop($bool_not(a0)), 1),
+  "nat_ge": run_lib((a0,a1) => run_loop($nat_ge(nat_in(a0),nat_in(a1))), 2),
+  "nat_gt_zero": run_lib((a0) => run_loop($nat_gt_zero(nat_in(a0))), 1),
+  "bool_and": run_lib((a0,a1) => run_loop($bool_and(a0,a1)), 2),
+  "imbalance_qualifies": run_lib((a0,a1,a2) => run_loop($imbalance_qualifies(nat_in(a0),nat_in(a1),nat_in(a2))), 3),
+  "stacked_imbalance_qualifies": run_lib((a0,a1) => run_loop($stacked_imbalance_qualifies(nat_in(a0),nat_in(a1))), 2),
+  "unfinished_auction_at_extreme": run_lib((a0,a1) => run_loop($unfinished_auction_at_extreme(nat_in(a0),nat_in(a1))), 2),
+  "nat_sub_le": run_lib((a0,a1,a2) => run_loop($nat_sub_le(nat_in(a0),nat_in(a1),nat_in(a2))), 3),
+  "sweep_within_window": run_lib((a0,a1,a2) => run_loop($sweep_within_window(nat_in(a0),nat_in(a1),nat_in(a2))), 3),
   "main": run_lib(() => run_loop($main()), 0),
 };

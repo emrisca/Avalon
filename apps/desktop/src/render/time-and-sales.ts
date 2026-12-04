@@ -102,6 +102,8 @@ export class TimeAndSalesStore {
   private entries: TapeEntry[] = [];
   private nextId = 1;
   private readonly maxEntries: number;
+  private revision = 0;
+  private cachedWhaleCutoff: { rev: number; pct: number; value: number } | null = null;
 
   constructor(maxEntries = MAX_TAPE_ENTRIES) {
     this.maxEntries = Math.max(32, maxEntries);
@@ -110,6 +112,8 @@ export class TimeAndSalesStore {
   public clear(): void {
     this.entries = [];
     this.nextId = 1;
+    this.revision++;
+    this.cachedWhaleCutoff = null;
   }
 
   public getEntries(): readonly TapeEntry[] {
@@ -177,15 +181,28 @@ export class TimeAndSalesStore {
     if (this.entries.length > this.maxEntries) {
       this.entries.length = this.maxEntries;
     }
+    if (touched.length > 0) {
+      this.revision++;
+      this.cachedWhaleCutoff = null;
+    }
     return touched;
   }
 
   public getWhaleCutoffQty(percentile = 90): number {
     if (this.entries.length < 6) return Infinity;
+    if (
+      this.cachedWhaleCutoff &&
+      this.cachedWhaleCutoff.rev === this.revision &&
+      this.cachedWhaleCutoff.pct === percentile
+    ) {
+      return this.cachedWhaleCutoff.value;
+    }
     const qtys = this.entries.map((e) => e.qty).sort((a, b) => a - b);
     const pct = Math.max(0.7, Math.min(0.99, percentile / 100));
     const idx = Math.min(qtys.length - 1, Math.floor(pct * (qtys.length - 1)));
-    return qtys[idx] ?? Infinity;
+    const value = qtys[idx] ?? Infinity;
+    this.cachedWhaleCutoff = { rev: this.revision, pct: percentile, value };
+    return value;
   }
 
   public getFilteredRows(settings: TimeAndSalesSettings, maxRows = 120): FilteredTapeRow[] {

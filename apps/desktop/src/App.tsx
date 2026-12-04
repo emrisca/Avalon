@@ -1380,7 +1380,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
             const prevClose = Number.isFinite(t.priceChange) ? px - t.priceChange : undefined;
             handleLivePriceSample(canonical, px, prevClose);
             if (canonical === symbol) {
-              setExternalLiveTick({ symbol: canonical, price: px, tsMs: nowMs });
+              setExternalLiveTick((prev) =>
+                prev && prev.symbol === canonical && prev.price === px
+                  ? prev
+                  : { symbol: canonical, price: px, tsMs: nowMs },
+              );
             }
           }
         })
@@ -2768,6 +2772,24 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     />
   );
 
+  const showPaperOnChart =
+    dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource);
+  const emptyOrdersRef = useRef<typeof account.orders>([]);
+  const chartActiveOrders = showPaperOnChart ? account.orders : emptyOrdersRef.current;
+  const currentSymbolLastPrice = livePrices[symbol]?.last;
+  const chartLiveBracketTargets = useMemo(
+    () =>
+      showPaperOnChart
+        ? deriveLiveChartBracketTargets(
+            account,
+            symbol,
+            liveOrderBrackets,
+            currentSymbolLastPrice,
+          )
+        : [],
+    [showPaperOnChart, account, symbol, liveOrderBrackets, currentSymbolLastPrice],
+  );
+
   return (
     <div
       className={`flex h-screen w-screen flex-col overflow-hidden bg-[var(--app-chrome-bg,#131722)] text-[#d1d4dc] ${isResizingRightDrawer ? "select-none cursor-col-resize" : ""}`}
@@ -2988,17 +3010,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   setRightTab("object_tree");
                   setObjectTreeSubTab("tree");
                 }}
-                activeOrders={dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource) ? account.orders : []}
-                liveBracketTargets={
-                  dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource)
-                    ? deriveLiveChartBracketTargets(
-                        account,
-                        symbol,
-                        liveOrderBrackets,
-                        livePrices[symbol]?.last,
-                      )
-                    : []
-                }
+                activeOrders={chartActiveOrders}
+                liveBracketTargets={chartLiveBracketTargets}
                 externalLiveTick={externalLiveTick}
                 onUpdateOrderBracket={handleUpdateOrderBracket}
                 draftLimitOrder={draftLimitOrder}
@@ -3461,17 +3474,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     setRightTab("object_tree");
                     setObjectTreeSubTab("tree");
                   }}
-                  activeOrders={dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource) ? account.orders : []}
-                  liveBracketTargets={
-                    dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource)
-                      ? deriveLiveChartBracketTargets(
-                          account,
-                          symbol,
-                          liveOrderBrackets,
-                          livePrices[symbol]?.last,
-                        )
-                      : []
-                  }
+                  activeOrders={chartActiveOrders}
+                  liveBracketTargets={chartLiveBracketTargets}
                   externalLiveTick={externalLiveTick}
                   onUpdateOrderBracket={handleUpdateOrderBracket}
                   draftLimitOrder={draftLimitOrder}

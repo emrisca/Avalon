@@ -321,6 +321,39 @@ function isLightHexColor(hex?: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55;
 }
 
+interface CachedFootprintAnalysis {
+  revision: number;
+  imbalanceRatio: number;
+  stackedMinCount: number;
+  analysis: FootprintProAnalysis;
+}
+
+const analysisCache = new WeakMap<TradeFootprints, CachedFootprintAnalysis>();
+
+function getCachedFootprintAnalysis(
+  footprints: TradeFootprints,
+  settings: FootprintProSettings,
+): FootprintProAnalysis {
+  const rev = footprints.getRevision();
+  const cached = analysisCache.get(footprints);
+  if (
+    cached &&
+    cached.revision === rev &&
+    cached.imbalanceRatio === settings.imbalanceRatio &&
+    cached.stackedMinCount === settings.stackedMinCount
+  ) {
+    return cached.analysis;
+  }
+  const analysis = analyzeFootprintBars(footprints.getBarsSorted(), settings);
+  analysisCache.set(footprints, {
+    revision: rev,
+    imbalanceRatio: settings.imbalanceRatio,
+    stackedMinCount: settings.stackedMinCount,
+    analysis,
+  });
+  return analysis;
+}
+
 export function drawFootprintProOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -338,7 +371,7 @@ export function drawFootprintProOverlay(
   const allBars = footprints.getBarsSorted();
   if (allBars.length === 0) return;
 
-  const analysis = analyzeFootprintBars(allBars, settings);
+  const analysis = getCachedFootprintAnalysis(footprints, settings);
   const light = canvasBackground
     ? isLightHexColor(canvasBackground)
     : typeof document !== "undefined" && document.documentElement.dataset.theme === "light";

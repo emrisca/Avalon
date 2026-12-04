@@ -54,4 +54,21 @@ describe("Bend 2.0 formally verified financial core (bend/allegedly_core.bend)",
     expect(BendCore.stitch_keep_fallback(100, 100)).toBe(false);
     expect(BendCore.stitch_keep_fallback(101, 100)).toBe(false);
   });
+
+  it("verifies Footprint Pro diagonal imbalance, stacked zone, unfinished auction, and sweep merge rules", () => {
+    expect(BendCore.imbalance_qualifies(15, 5, 3)).toBe(true);
+    expect(BendCore.imbalance_qualifies(14, 5, 3)).toBe(false);
+    expect(BendCore.imbalance_qualifies(0, 0, 3)).toBe(false);
+
+    expect(BendCore.stacked_imbalance_qualifies(3, 3)).toBe(true);
+    expect(BendCore.stacked_imbalance_qualifies(2, 3)).toBe(false);
+
+    expect(BendCore.unfinished_auction_at_extreme(4, 2)).toBe(true);
+    expect(BendCore.unfinished_auction_at_extreme(4, 0)).toBe(false);
+    expect(BendCore.unfinished_auction_at_extreme(0, 2)).toBe(false);
+
+    expect(BendCore.sweep_within_window(1000, 1150, 150)).toBe(true);
+    expect(BendCore.sweep_within_window(1000, 1151, 150)).toBe(false);
+    expect(BendCore.sweep_within_window(1000, 999, 150)).toBe(false);
+  });
 });

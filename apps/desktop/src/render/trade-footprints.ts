@@ -26,8 +26,14 @@ export interface FootprintBarData {
 
 export class TradeFootprints {
   private readonly bars = new Map<number, FootprintBarData>();
+  private revision = 0;
+  private sortedCache: FootprintBarData[] | null = null;
 
   constructor(private readonly tickSizeE9: bigint, private readonly timeframe: string) {}
+
+  getRevision(): number {
+    return this.revision;
+  }
 
   add(trades: readonly LiveTradeRecord[]): void {
     if (this.tickSizeE9 <= 0n) return;
@@ -84,9 +90,13 @@ export class TradeFootprints {
         bar.poc = cell;
       }
       bar.poc.imbalanceFlags |= BIT_POC;
+      this.revision++;
+      this.sortedCache = null;
     }
     while (this.bars.size > MAX_BARS) {
       this.bars.delete(Math.min(...this.bars.keys()));
+      this.revision++;
+      this.sortedCache = null;
     }
   }
 
@@ -96,9 +106,12 @@ export class TradeFootprints {
     }
   }
 
-  /** Return all stored footprint bars sorted ascending by timestamp. */
+  /** Return all stored footprint bars sorted ascending by timestamp (cached per revision). */
   getBarsSorted(): FootprintBarData[] {
     if (this.bars.size === 0) return [];
-    return [...this.bars.values()].sort((a, b) => a.time - b.time);
+    if (this.sortedCache === null) {
+      this.sortedCache = [...this.bars.values()].sort((a, b) => a.time - b.time);
+    }
+    return this.sortedCache;
   }
 }

@@ -511,8 +511,9 @@ fn export_workspace_toml(
 
 /// Switch active market data source (`paper_sim`, `kraken_ws_v2`, `coinbase_ws`) & symbol.
 /// Live WebSocket feeds connect ONLY after explicit invocation here (SV-01 offline boot invariant).
+/// Async so stopping a prior WS worker never blocks the main UI thread.
 #[tauri::command]
-fn set_market_data_source(
+async fn set_market_data_source(
     state: State<'_, DesktopState>,
     payload: MarketDataSourcePayload,
 ) -> Result<MarketDataStatusDto, String> {
@@ -527,9 +528,16 @@ fn get_market_data_status(state: State<'_, DesktopState>) -> MarketDataStatusDto
 }
 
 /// Proxy Vest Markets public REST endpoints through Rust (`xrestservermm: restserver0`, no CORS).
+/// Runs off the main UI thread via `spawn_blocking` so periodic ticker/depth/klines fetches never hitch the UI.
 #[tauri::command]
-fn vest_rest_request(payload: VestRestRequestPayload) -> Result<serde_json::Value, String> {
-    allegedly_ingest::fetch_vest_rest_json(&payload.endpoint, payload.query.as_deref())
+async fn vest_rest_request(payload: VestRestRequestPayload) -> Result<serde_json::Value, String> {
+    let endpoint = payload.endpoint;
+    let query = payload.query;
+    tauri::async_runtime::spawn_blocking(move || {
+        allegedly_ingest::fetch_vest_rest_json(&endpoint, query.as_deref())
+    })
+    .await
+    .map_err(|e| format!("vest_rest_request join error: {e}"))?
 }
 
 #[tauri::command]
@@ -546,14 +554,19 @@ fn save_alert_email_config(
 }
 
 #[tauri::command]
-fn send_alert_email(
+async fn send_alert_email(
     state: State<'_, DesktopState>,
     payload: SendAlertEmailRequest,
 ) -> Result<allegedly_ingest::AlertEmailSendResult, String> {
     let cfg = payload
         .config
         .unwrap_or_else(|| allegedly_ingest::load_alert_email_config(&state.data_dir));
-    allegedly_ingest::dispatch_alert_email(&cfg, &payload.payload, None)
+    let alert_payload = payload.payload;
+    tauri::async_runtime::spawn_blocking(move || {
+        allegedly_ingest::dispatch_alert_email(&cfg, &alert_payload, None)
+    })
+    .await
+    .map_err(|e| format!("send_alert_email join error: {e}"))?
 }
 
 #[tauri::command]
