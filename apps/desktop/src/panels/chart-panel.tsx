@@ -3516,29 +3516,145 @@ export function ChartPanel({
     });
     candleSeries.attachPrimitive(primitive);
 
+    let wasReplaying = false;
     const applyReplayCutoff = () => {
       if (fullCandles.length === 0) return;
       const isReplaying = replayOpenRef.current;
       const cutoff = replayCutoffIndexRef.current;
       if (isReplaying && typeof cutoff === "number" && Number.isFinite(cutoff)) {
+        wasReplaying = true;
         const endIdx = Math.max(0, Math.min(fullCandles.length - 1, Math.floor(cutoff)));
         activeCandles = fullCandles.slice(0, endIdx + 1);
         activeVolumes = fullVolumes.slice(0, endIdx + 1);
         activeBuyVolumes = fullBuyVolumes.slice(0, endIdx + 1);
         activeSellVolumes = fullSellVolumes.slice(0, endIdx + 1);
-      } else {
-        activeCandles = [...fullCandles];
-        activeVolumes = [...fullVolumes];
-        activeBuyVolumes = [...fullBuyVolumes];
-        activeSellVolumes = [...fullSellVolumes];
+        const lastBar = activeCandles[activeCandles.length - 1];
+        const lastVol = activeVolumes[activeVolumes.length - 1]?.value;
+        if (lastBar) {
+          activeBarTimeSec = Number(lastBar.time);
+          if (ohlcRef.current) ohlcRef.current.textContent = formatOhlc(lastBar, lastVol);
+          updateVolLegend(lastBar, lastVol);
+        }
+        applyMainSeriesData(activeCandles, activeVolumes);
+        refreshVolume();
+        publishSeriesSnapshot();
+        primitive.requestUpdate();
+        onSeriesUpdatedRef.current?.();
+        return;
+      }
+
+      // Exiting replay (or non-replay refresh): restore full dataset and cleanly reset live accumulators
+      const exitedReplay = wasReplaying;
+      wasReplaying = false;
+      activeCandles = [...fullCandles];
+      activeVolumes = [...fullVolumes];
+      activeBuyVolumes = [...fullBuyVolumes];
+      activeSellVolumes = [...fullSellVolumes];
+      if (exitedReplay) {
+        pendingBar = null;
+        pendingVol = null;
+        liveBucketSec = -1;
+        liveBucketBar = null;
+        liveBucketBaseVol = 0;
+        liveBucketBaseBuyVol = 0;
+        liveBucketTotalVol = 0;
+        liveBucketTotalBuyVol = 0;
+        lastLiveTickBucketSec = -1;
+        liveBucketSubVols.clear();
       }
       const lastBar = activeCandles[activeCandles.length - 1];
-      if (lastBar) activeBarTimeSec = Number(lastBar.time);
+      const lastVol = activeVolumes[activeVolumes.length - 1]?.value;
+      if (lastBar) {
+        activeBarTimeSec = Number(lastBar.time);
+        if (ohlcRef.current) ohlcRef.current.textContent = formatOhlc(lastBar, lastVol);
+        updateVolLegend(lastBar, lastVol);
+        if (exitedReplay) {
+          onLivePriceSampleRef.current?.(symbol, lastBar.close, previousClose);
+        }
+      }
       applyMainSeriesData(activeCandles, activeVolumes);
       refreshVolume();
       publishSeriesSnapshot();
+      if (exitedReplay) {
+        chart.timeScale().scrollToRealTime();
+      }
       primitive.requestUpdate();
       onSeriesUpdatedRef.current?.();
+
+      // Catch up any bars that closed on Vest/Coinbase/Kraken while replay was active
+      if (exitedReplay && dataSource !== "paper_sim") {
+        void fetchHistoricalOhlc({
+          source: dataSource,
+          symbol,
+          timeframe,
+          limit: 12,
+          signal: backfillAbort.signal,
+        })
+          .then((recentBars) => {
+            if (
+              !recentBars ||
+              recentBars.length === 0 ||
+              backfillAbort.signal.aborted ||
+              replayOpenRef.current ||
+              historyGenRef.current !== historyGen
+            ) {
+              return;
+            }
+            const byTime = new Map<number, { c: CandlestickData<UTCTimestamp>; v: HistogramData<UTCTimestamp>; b: number; s: number }>();
+            for (let i = 0; i < fullCandles.length; i++) {
+              const c = fullCandles[i];
+              byTime.set(Number(c.time), {
+                c,
+                v: fullVolumes[i] ?? { time: c.time, value: 0, color: "rgba(130, 142, 165, 0.24)" },
+                b: fullBuyVolumes[i] ?? 0,
+                s: fullSellVolumes[i] ?? 0,
+              });
+            }
+            for (const bar of recentBars) {
+              const t = bar.time as UTCTimestamp;
+              const buyV = bar.volume * (bar.close >= bar.open ? 0.62 : 0.38);
+              byTime.set(bar.time, {
+                c: { time: t, open: bar.open, high: bar.high, low: bar.low, close: bar.close },
+                v: {
+                  time: t,
+                  value: bar.volume,
+                  color: bar.close >= bar.open ? "rgba(130, 142, 165, 0.24)" : "rgba(95, 103, 122, 0.2)",
+                },
+                b: buyV,
+                s: Math.max(0, bar.volume - buyV),
+              });
+            }
+            const sorted = [...byTime.entries()].sort((a, b) => a[0] - b[0]);
+            fullCandles = sorted.map(([, item]) => item.c);
+            fullVolumes = sorted.map(([, item]) => item.v);
+            fullBuyVolumes = sorted.map(([, item]) => item.b);
+            fullSellVolumes = sorted.map(([, item]) => item.s);
+            activeCandles = [...fullCandles];
+            activeVolumes = [...fullVolumes];
+            activeBuyVolumes = [...fullBuyVolumes];
+            activeSellVolumes = [...fullSellVolumes];
+            liveBucketSec = -1;
+            liveBucketBar = null;
+            lastLiveTickBucketSec = -1;
+            const latest = activeCandles[activeCandles.length - 1];
+            const latestVol = activeVolumes[activeVolumes.length - 1]?.value;
+            if (latest) {
+              activeBarTimeSec = Number(latest.time);
+              if (ohlcRef.current) ohlcRef.current.textContent = formatOhlc(latest, latestVol);
+              updateVolLegend(latest, latestVol);
+              onLivePriceSampleRef.current?.(symbol, latest.close, previousClose);
+            }
+            applyMainSeriesData(activeCandles, activeVolumes);
+            refreshVolume();
+            publishSeriesSnapshot();
+            notifyReplayDataset();
+            primitive.requestUpdate();
+            onSeriesUpdatedRef.current?.();
+          })
+          .catch(() => {
+            // Live WS stream continues even if REST catch-up fails.
+          });
+      }
     };
     applyReplayCutoffRef.current = applyReplayCutoff;
     notifyReplayDataset();
@@ -4268,7 +4384,7 @@ export function ChartPanel({
     });
 
     const unsub = transport.subscribeBinary(1, (buf) => {
-      if (!marketStreamReadyRef.current) return;
+      if (!marketStreamReadyRef.current || replayOpenRef.current) return;
       try {
         const hdr = decodeFrameHeader(buf);
         if (hdr.frameType === FrameType.LIVE_BAR_UPDATE_BATCH) {

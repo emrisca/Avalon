@@ -42,6 +42,16 @@ export interface PaperOmsPanelProps {
     explicitPrice?: number,
     qty?: number,
   ) => void;
+  replayMode?: boolean;
+  replayAvailableMargin?: number;
+  onSubmitReplayOrder?: (params: {
+    side: "buy" | "sell";
+    orderType: "market" | "limit" | "stop";
+    price?: number;
+    qty: number;
+    stopLoss?: number;
+    takeProfit?: number;
+  }) => void;
   onKillSwitch: () => void;
   onSwitchToDom?: () => void;
   onCollapse?: () => void;
@@ -142,6 +152,9 @@ export function PaperOmsPanel({
   settings = [],
   exportedToml = null,
   onSubmitOrder,
+  replayMode = false,
+  replayAvailableMargin,
+  onSubmitReplayOrder,
   onKillSwitch,
   onSwitchToDom,
   onCollapse,
@@ -209,7 +222,10 @@ export function PaperOmsPanel({
           ? askPrice
           : bidPrice;
 
-  const availableMargin = 50000;
+  const availableMargin =
+    replayMode && typeof replayAvailableMargin === "number" && Number.isFinite(replayAvailableMargin)
+      ? Math.max(0, replayAvailableMargin)
+      : 50000;
   const perpSizing = useMemo(
     () =>
       computePerpSizing({
@@ -265,6 +281,17 @@ export function PaperOmsPanel({
   };
 
   const handlePlaceTicketOrder = () => {
+    if (replayMode && onSubmitReplayOrder) {
+      onSubmitReplayOrder({
+        side,
+        orderType,
+        price: orderType === "market" ? undefined : effectivePrice,
+        qty: effectiveOrderQty,
+        stopLoss: slEnabled ? slPrice : undefined,
+        takeProfit: tpEnabled ? tpPrice : undefined,
+      });
+      return;
+    }
     const mappedType: "market" | "limit" = orderType === "market" ? "market" : "limit";
     onSubmitOrder(
       side,
@@ -290,8 +317,14 @@ export function PaperOmsPanel({
           <span className="truncate text-[13px] font-semibold tracking-tight text-[#f0f3fa]">
             {symbol}
           </span>
-          <span className="rounded bg-[#2a2e39] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#9598a1]">
-            {account.mode === "PAPER / SIM" ? "SIM" : account.mode}
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
+              replayMode
+                ? "bg-[#2962ff]/20 text-[#6fa1ff]"
+                : "bg-[#2a2e39] text-[#9598a1]"
+            }`}
+          >
+            {replayMode ? "REPLAY" : account.mode === "PAPER / SIM" ? "SIM" : account.mode}
           </span>
         </div>
 
@@ -983,9 +1016,17 @@ export function PaperOmsPanel({
               )}
             </Button>
 
-            {/* Quiet Paper Safety Footer */}
+            {/* Quiet Paper / Replay Safety Footer */}
             <p className="text-center text-[10px] text-[#5d606b]">
-              Paper simulator · <span data-testid="live-armed-badge">LIVE_ARMED = false</span>
+              {replayMode ? (
+                <>
+                  Bar Replay backtest · <span data-testid="live-armed-badge">synced with replay</span>
+                </>
+              ) : (
+                <>
+                  Paper simulator · <span data-testid="live-armed-badge">LIVE_ARMED = false</span>
+                </>
+              )}
             </p>
           </div>
         </TabsPanel>

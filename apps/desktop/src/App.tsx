@@ -83,6 +83,7 @@ import {
   evaluateReplayBar,
   executeMarketOrder,
   findBarIndexAtOrBefore,
+  placePendingOrder,
   runStrategyBacktest,
   summarizeBacktest,
   updatePositionBracket,
@@ -1419,6 +1420,51 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     [replayBars, replayCursor, replayQty],
   );
 
+  const handleReplayPanelOrder = useCallback(
+    (params: {
+      side: "buy" | "sell";
+      orderType: "market" | "limit" | "stop";
+      price?: number;
+      qty: number;
+      stopLoss?: number;
+      takeProfit?: number;
+    }) => {
+      const bar = replayBars[replayCursor];
+      if (!bar) return;
+      const replaySide = params.side === "buy" ? "long" : "short";
+      if (params.orderType === "market") {
+        setBacktestState((prev) =>
+          executeMarketOrder(prev, {
+            side: replaySide,
+            qty: params.qty,
+            bar,
+            barIndex: replayCursor,
+            stopLoss: params.stopLoss,
+            takeProfit: params.takeProfit,
+          }),
+        );
+      } else {
+        const orderPrice = params.price && Number.isFinite(params.price) && params.price > 0 ? params.price : bar.close;
+        setBacktestState((prev) =>
+          placePendingOrder(prev, {
+            side: replaySide,
+            kind: params.orderType === "stop" ? "stop" : "limit",
+            qty: params.qty,
+            price: orderPrice,
+            stopLoss: params.stopLoss,
+            takeProfit: params.takeProfit,
+            createdTime: bar.time,
+          }),
+        );
+      }
+    },
+    [replayBars, replayCursor],
+  );
+
+  const handleReplayCancelAllOrders = useCallback(() => {
+    setBacktestState((prev) => ({ ...prev, pendingOrders: [] }));
+  }, []);
+
   const handleReplayFlatten = useCallback(() => {
     const bar = replayBars[replayCursor];
     if (!bar) return;
@@ -1505,6 +1551,44 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     () => summarizeBacktest(backtestState, activeReplayBar?.close ?? 0),
     [backtestState, activeReplayBar?.close],
   );
+
+  const replayAccountSnapshot: PaperAccountSnapshot = useMemo(() => {
+    const pos = backtestState.position;
+    const netQty = pos ? (pos.side === "long" ? pos.qty : -pos.qty) : 0;
+    const netPosE9 = BigInt(Math.round(netQty * 1e9)).toString();
+    const pendingOrders = backtestState.pendingOrders.map((ord) => ({
+      order_id: ord.id,
+      symbol,
+      side: (ord.side === "long" ? "buy" : "sell") as "buy" | "sell",
+      order_type: "limit" as const,
+      qty_e9: BigInt(Math.round(ord.qty * 1e9)).toString(),
+      filled_e9: "0",
+      limit_price_e9: BigInt(Math.round(ord.price * 1e9)).toString(),
+      fill_price_e9: null,
+      created_ms: ord.createdTime * 1000,
+      status: "working" as const,
+    }));
+    const filledOrders = [...backtestState.trades]
+      .reverse()
+      .slice(0, 15)
+      .map((t) => ({
+        order_id: t.id,
+        symbol,
+        side: (t.side === "long" ? "buy" : "sell") as "buy" | "sell",
+        order_type: "market" as const,
+        qty_e9: BigInt(Math.round(t.qty * 1e9)).toString(),
+        filled_e9: BigInt(Math.round(t.qty * 1e9)).toString(),
+        limit_price_e9: BigInt(Math.round(t.entryPrice * 1e9)).toString(),
+        fill_price_e9: BigInt(Math.round(t.exitPrice * 1e9)).toString(),
+        created_ms: t.exitTime * 1000,
+        status: "filled" as const,
+      }));
+    return {
+      ...account,
+      net_position_e9: { [symbol]: netPosE9 },
+      orders: [...pendingOrders, ...filledOrders],
+    };
+  }, [account, backtestState.pendingOrders, backtestState.position, backtestState.trades, symbol]);
 
   const handleRunBuiltinStudy = useCallback(
     (kind: BuiltinStudyKind, period: number) => {
@@ -2467,7 +2551,18 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                 onDeleteChartTemplate={handleDeleteChartTemplate}
                 onApplyChartDefaults={handleApplyChartDefaults}
                 onOpenSettings={() => setSettingsOpen(true)}
-                onSubmitOrderAtPrice={handleSubmitOrder}
+                onSubmitOrderAtPrice={(side, orderType, explicitPrice) => {
+                  if (replayOpen) {
+                    handleReplayPanelOrder({
+                      side,
+                      orderType,
+                      price: explicitPrice,
+                      qty: replayQty,
+                    });
+                  } else {
+                    handleSubmitOrder(side, orderType, explicitPrice);
+                  }
+                }}
                 onOpenOrderTicket={() => {
                   setLayoutMode("focus");
                   setRightTab("trade");
@@ -2795,17 +2890,24 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                           : "ticket"
                     }
                     symbol={symbol}
-                    livePrice={livePrices[symbol]?.last ?? symbolMeta.basePrice}
+                    livePrice={
+                      replayOpen && activeReplayBar
+                        ? activeReplayBar.close
+                        : (livePrices[symbol]?.last ?? symbolMeta.basePrice)
+                    }
                     tickSize={Number(tickSizeE9) / 1e9}
-                    account={account}
+                    account={replayOpen ? replayAccountSnapshot : account}
                     bookState={bookState}
                     provenanceTier={provenanceTier}
                     activeStudies={activeStudies}
                     studyError={studyError}
                     settings={settings}
                     exportedToml={exportedToml}
+                    replayMode={replayOpen}
+                    replayAvailableMargin={replayOpen ? Math.max(0, backtestSummary.equity) : undefined}
+                    onSubmitReplayOrder={handleReplayPanelOrder}
                     onSubmitOrder={handleSubmitOrder}
-                    onKillSwitch={handleKillSwitch}
+                    onKillSwitch={replayOpen ? handleReplayCancelAllOrders : handleKillSwitch}
                     onSwitchToDom={() => setRightTab("dom")}
                     onCollapse={() => setRightTab(null)}
                     onRunBuiltinStudy={handleRunBuiltinStudy}
@@ -2876,7 +2978,18 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   onDeleteChartTemplate={handleDeleteChartTemplate}
                   onApplyChartDefaults={handleApplyChartDefaults}
                   onOpenSettings={() => setSettingsOpen(true)}
-                  onSubmitOrderAtPrice={handleSubmitOrder}
+                  onSubmitOrderAtPrice={(side, orderType, explicitPrice) => {
+                  if (replayOpen) {
+                    handleReplayPanelOrder({
+                      side,
+                      orderType,
+                      price: explicitPrice,
+                      qty: replayQty,
+                    });
+                  } else {
+                    handleSubmitOrder(side, orderType, explicitPrice);
+                  }
+                }}
                   onOpenOrderTicket={() => {
                     setLayoutMode("focus");
                     setRightTab("trade");
@@ -2927,15 +3040,24 @@ export function App({ transport: providedTransport, launchComplete = true }: App
               render: () => (
                 <PaperOmsPanel
                   symbol={symbol}
-                  account={account}
+                  livePrice={
+                    replayOpen && activeReplayBar
+                      ? activeReplayBar.close
+                      : (livePrices[symbol]?.last ?? symbolMeta.basePrice)
+                  }
+                  tickSize={Number(tickSizeE9) / 1e9}
+                  account={replayOpen ? replayAccountSnapshot : account}
                   bookState={bookState}
                   provenanceTier={provenanceTier}
                   activeStudies={activeStudies}
                   studyError={studyError}
                   settings={settings}
                   exportedToml={exportedToml}
+                  replayMode={replayOpen}
+                  replayAvailableMargin={replayOpen ? Math.max(0, backtestSummary.equity) : undefined}
+                  onSubmitReplayOrder={handleReplayPanelOrder}
                   onSubmitOrder={handleSubmitOrder}
-                  onKillSwitch={handleKillSwitch}
+                  onKillSwitch={replayOpen ? handleReplayCancelAllOrders : handleKillSwitch}
                   onRunBuiltinStudy={handleRunBuiltinStudy}
                   onRunLuauStudy={handleRunLuauStudy}
                   onClearStudies={handleClearStudies}
