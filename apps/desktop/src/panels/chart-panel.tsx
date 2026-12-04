@@ -537,6 +537,7 @@ export interface ActiveIndicatorsLegendProps {
   onToggleOrderflowHidden: (key: keyof OverlayVisibility) => void;
   onOpenOrderflowSettings?: (key: keyof OverlayVisibility) => void;
   onRemoveOrderflow: (key: keyof OverlayVisibility) => void;
+  textColor?: string;
 }
 
 export function ActiveIndicatorsLegend({
@@ -564,6 +565,7 @@ export function ActiveIndicatorsLegend({
   onToggleOrderflowHidden,
   onOpenOrderflowSettings,
   onRemoveOrderflow,
+  textColor,
 }: ActiveIndicatorsLegendProps) {
   const totalLegendItems =
     (showVolumeRow ? 1 : 0) + studyOverlays.length + activeOrderflowRows.length;
@@ -572,13 +574,14 @@ export function ActiveIndicatorsLegend({
   return (
     <div
       data-testid="active-indicators-legend"
+      style={textColor ? { color: textColor } : undefined}
       className="pointer-events-none mt-1 flex flex-col items-start gap-0.5 text-[12px]"
     >
       {expanded && (
         <div className="flex flex-col items-start gap-0.5">
           {showVolumeRow && (
             <div onDoubleClick={onOpenVolumeSettings} className="pointer-events-auto group/ind flex items-center gap-2 rounded px-1 py-0.5 leading-tight transition-colors hover:bg-[#1a1d26]/85">
-              <span className={volumeHidden ? "text-[#6d7384]" : "text-[#d4d8e2]"}>{volumeLabel}</span>
+              <span className={volumeHidden ? "opacity-50" : undefined}>{volumeLabel}</span>
               {!volumeHidden && volumeValues && (
                 <span
                   ref={(el) => {
@@ -632,7 +635,7 @@ export function ActiveIndicatorsLegend({
                 onDoubleClick={() => onOpenStudySettings?.(st.id)}
                 className="pointer-events-auto group/ind flex items-center gap-2 rounded px-1 py-0.5 leading-tight transition-colors hover:bg-[#1a1d26]/85"
               >
-                <span className={hidden ? "text-[#6d7384]" : "text-[#d4d8e2]"}>
+                <span className={hidden ? "opacity-50" : undefined}>
                   {titleText}
                 </span>
                 {!hidden && indicatorValues && st.showStatusValue !== false && lastVal !== undefined && (
@@ -698,7 +701,7 @@ export function ActiveIndicatorsLegend({
                 }}
                 className="pointer-events-auto group/ind flex items-center gap-2 rounded px-1 py-0.5 leading-tight transition-colors hover:bg-[#1a1d26]/85"
               >
-                <span className={hidden ? "text-[#6d7384]" : "text-[#d4d8e2]"}>
+                <span className={hidden ? "opacity-50" : undefined}>
                   {layer.label}
                 </span>
                 {!hidden && (
@@ -6056,7 +6059,10 @@ export function ChartPanel({
 
         {/* Transparent Top-Left Institutional Status Line */}
         <div
-          style={statusBgStyle}
+          style={{
+            ...statusBgStyle,
+            color: hexToRgba(effectiveSettings.canvas.scalesTextColor, effectiveSettings.canvas.scalesTextOpacity),
+          }}
           className="pointer-events-none absolute left-3 top-2.5 z-20 flex flex-col gap-1 rounded px-1.5 py-1 select-none"
         >
           <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -6072,25 +6078,25 @@ export function ChartPanel({
             {effectiveSettings.statusLine.title && (
               <>
                 {effectiveSettings.statusLine.titleMode !== "description" && (
-                  <span className="font-semibold tracking-tight text-[#e6e8ee]">
+                  <span className="font-semibold tracking-tight">
                     {symMeta.symbol}
                   </span>
                 )}
                 {effectiveSettings.statusLine.titleMode === "symbol_and_name" && (
                   <>
-                    <span className="text-[#8b92a3]">·</span>
-                    <span className="text-[#b8becd]">{symMeta.name}</span>
+                    <span className="opacity-65">·</span>
+                    <span className="opacity-85">{symMeta.name}</span>
                   </>
                 )}
                 {effectiveSettings.statusLine.titleMode === "description" && (
-                  <span className="font-semibold tracking-tight text-[#e6e8ee]">
+                  <span className="font-semibold tracking-tight">
                     {symMeta.name}
                   </span>
                 )}
-                <span className="text-[#8b92a3]">·</span>
-                <span className="font-mono text-[#b8becd]">{timeframe}</span>
-                <span className="text-[#8b92a3]">·</span>
-                <span className="text-[#8b92a3]">{symMeta.exchange}</span>
+                <span className="opacity-65">·</span>
+                <span className="font-mono opacity-85">{timeframe}</span>
+                <span className="opacity-65">·</span>
+                <span className="opacity-75">{symMeta.exchange}</span>
               </>
             )}
             {effectiveSettings.statusLine.openMarketStatus && (
@@ -6114,9 +6120,9 @@ export function ChartPanel({
           {(effectiveSettings.statusLine.chartValues ||
             effectiveSettings.statusLine.barChangeValues ||
             effectiveSettings.statusLine.volume) && (
-            <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums text-[#8b92a3]">
-              <span ref={ohlcRef} className="text-[#b8becd]" />
-              <span className="text-[10px] text-[#636a7b]">{rendererLabel}</span>
+            <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+              <span ref={ohlcRef} className="opacity-90" />
+              <span className="text-[10px] opacity-60">{rendererLabel}</span>
             </div>
           )}
 
@@ -6147,6 +6153,7 @@ export function ChartPanel({
 
           {effectiveSettings.statusLine.indicatorTitles && (
             <ActiveIndicatorsLegend
+              textColor={hexToRgba(effectiveSettings.canvas.scalesTextColor, effectiveSettings.canvas.scalesTextOpacity)}
               studyOverlays={studyOverlays}
               hiddenStudyIds={hiddenStudyIds}
               showVolumeRow={showVolume}
