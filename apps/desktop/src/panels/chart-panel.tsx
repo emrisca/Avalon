@@ -3664,6 +3664,7 @@ export function ChartPanel({
     } | null = null;
     let rafId = 0;
     let lastLiveTickBucketSec = -1;
+    let lastRealTradeMs = 0;
     let liveBucketTotalVol = 0;
     let liveBucketTotalBuyVol = 0;
     let lastStudyRecomputeMs = 0;
@@ -3853,6 +3854,7 @@ export function ChartPanel({
         liveBucketTotalVol = 0;
         liveBucketTotalBuyVol = 0;
         lastLiveTickBucketSec = -1;
+        lastRealTradeMs = 0;
         liveBucketSubVols.clear();
       }
       const lastBar = activeCandles[activeCandles.length - 1];
@@ -4610,6 +4612,7 @@ export function ChartPanel({
         liveBucketTotalVol = 0;
         liveBucketTotalBuyVol = 0;
         lastLiveTickBucketSec = -1;
+        lastRealTradeMs = 0;
         liveBucketSubVols.clear();
         const lastBar = activeCandles[activeCandles.length - 1];
         activeBarTimeSec = Number(lastBar.time);
@@ -5101,6 +5104,7 @@ export function ChartPanel({
                 if (!lastCandle || t >= lastCandle.time) {
                   liveBucketSec = nextForming.time;
                   lastLiveTickBucketSec = nextForming.time;
+                  lastRealTradeMs = Date.now();
                   liveBucketBar = {
                     time: t,
                     open: nextForming.open,
@@ -5173,13 +5177,13 @@ export function ChartPanel({
             }
           }
 
-          // If a live depth update arrives before any trade/ticker for the current bucket,
-          // use the exact top-of-book mid price to keep the forming candle & last price live.
+          // Keep the forming candle & last price live from top-of-book mid price whenever
+          // no real trade has printed in the last 400ms (critical on Vest Markets where
+          // `@depth` streams continuously ~3x/sec while `@trades` can be sparse).
           if (dataSource !== "paper_sim") {
             if (bestBid > 0 && Number.isFinite(bestAsk) && bestAsk > 0) {
               const mid = (bestBid + bestAsk) / 2;
-              const bucketSec = alignTimeSecToTimeframe(nowSec, timeframe);
-              if (lastLiveTickBucketSec !== bucketSec) {
+              if (Date.now() - lastRealTradeMs >= 400) {
                 const lastCandle = activeCandles[activeCandles.length - 1];
                 const seedBar =
                   liveBucketBar ??

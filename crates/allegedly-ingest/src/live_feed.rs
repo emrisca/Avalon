@@ -76,9 +76,11 @@ impl FeedSource {
     pub fn resolve_live_symbol(self, symbol: &str) -> Option<(&'static str, &'static str)> {
         let norm = symbol.trim().to_ascii_uppercase();
         let canonical = match norm.as_str() {
-            "BTC/USD" | "BTC-USD" | "BTC-PERP" | "XBT/USD" | "XBT-USD" => "BTC/USD",
-            "ETH/USD" | "ETH-USD" | "ETH-PERP" => "ETH/USD",
-            "SOL/USD" | "SOL-USD" | "SOL-PERP" => "SOL/USD",
+            "BTC/USD" | "BTC-USD" | "BTC-PERP" | "BTCUSDT" | "BTC/USDT" | "XBT/USD" | "XBT-USD" => {
+                "BTC/USD"
+            }
+            "ETH/USD" | "ETH-USD" | "ETH-PERP" | "ETHUSDT" | "ETH/USDT" => "ETH/USD",
+            "SOL/USD" | "SOL-USD" | "SOL-PERP" | "SOLUSDT" | "SOL/USDT" => "SOL/USD",
             _ => return None,
         };
         match self {
@@ -2325,5 +2327,41 @@ mod tests {
         assert_eq!(st.crc_mismatches, 0, "expected 0 CRC32 mismatches");
         assert_eq!(st.parse_errors, 0, "expected 0 parse errors");
         assert_eq!(st.dropped_events, 0, "expected 0 dropped events");
+    }
+
+    #[test]
+    #[ignore = "live network smoke test against public Vest Markets WS"]
+    fn vest_live_5s_smoke() {
+        let cfg = LiveFeedConfig::new(FeedSource::VestMarkets, "BTC/USD", InstrumentId(1));
+        let mut handle = LiveFeedHandle::start(cfg).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut trades = 0u64;
+        let mut l2s = 0u64;
+        let mut ohlcs = 0u64;
+        let mut statuses = Vec::new();
+        let mut sample_bid = 0i64;
+        let mut sample_ask = 0i64;
+        while Instant::now() < deadline {
+            while let Some(ev) = handle.try_recv() {
+                match ev {
+                    LiveMarketEvent::Trade(_) => trades += 1,
+                    LiveMarketEvent::L2Snapshot(s) => {
+                        l2s += 1;
+                        sample_bid = s.bids.first().map(|x| x.0).unwrap_or(0);
+                        sample_ask = s.asks.first().map(|x| x.0).unwrap_or(0);
+                    }
+                    LiveMarketEvent::OhlcBar(_) => ohlcs += 1,
+                    LiveMarketEvent::Status(st, msg) => statuses.push((st, msg)),
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let st = handle.status_snapshot();
+        handle.stop();
+        println!(
+            "VEST_LIVE_5S_SMOKE connected={} trades={trades} l2={l2s} ohlc={ohlcs} bid={sample_bid} ask={sample_ask} parse_errs={} drops={} state={:?} err={:?} statuses={:?}",
+            st.connected, st.parse_errors, st.dropped_events, st.book_state, st.last_error, statuses
+        );
+        assert!(l2s > 0 || trades > 0, "expected live Vest Markets events");
     }
 }
