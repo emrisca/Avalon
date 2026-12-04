@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { UiButton, UiSelect } from "@allegedly/ui-chrome";
+import { formatDisplaySymbol } from "../data/symbols";
 import {
   DEFAULT_STRATEGY_PARAMS,
   type BacktestConfig,
@@ -142,7 +143,7 @@ export function BacktestPanel({
             Strategy &amp; Replay Tester
           </span>
           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[var(--app-muted,#9aa1b2)]">
-            {symbol} · {timeframe} · {sourceLabel} ({barCount} bars)
+            {formatDisplaySymbol(symbol)} · {timeframe} · {sourceLabel} ({barCount} bars)
           </span>
           <div className="ml-2 flex items-center gap-1" role="tablist" aria-label="Backtest sections">
             {(

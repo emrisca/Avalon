@@ -17,6 +17,7 @@ import {
 } from "@allegedly/ui-chrome";
 import {
   SYMBOL_CATALOG,
+  formatDisplaySymbol,
   type SymbolAssetClass,
   type SymbolMeta,
   type SymbolProviderOption,
@@ -191,6 +192,7 @@ export function SymbolSearchDialog({
       if (category !== "All" && item.assetClass !== category) return false;
       if (!q) return true;
       if (item.symbol.toLowerCase().includes(q)) return true;
+      if (formatDisplaySymbol(item.symbol).toLowerCase().includes(q)) return true;
       if (item.name.toLowerCase().includes(q)) return true;
       if (item.exchange.toLowerCase().includes(q)) return true;
       if (item.assetClass.toLowerCase().includes(q)) return true;
@@ -550,10 +552,11 @@ export function SymbolSearchDialog({
                 const primaryConfigured = isProviderConfigured(activeOpt.providerId, providerConfigs);
                 const extraCount = Math.max(0, item.providers.length - 1);
                 const isExpanded = expandedSymbol === item.symbol;
+                const displaySym = formatDisplaySymbol(item.symbol);
                 const showFeedSymbol =
                   providerFilter !== "all" &&
                   activeOpt.feedSymbol &&
-                  activeOpt.feedSymbol.toUpperCase() !== item.symbol.toUpperCase();
+                  activeOpt.feedSymbol.toUpperCase() !== displaySym.toUpperCase();
 
                 return (
                   <div
@@ -581,7 +584,7 @@ export function SymbolSearchDialog({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="truncate text-[13px] font-semibold text-[var(--app-text-strong,#f0f3fa)]">
-                              <HighlightMatch text={item.symbol} query={query} />
+                              <HighlightMatch text={formatDisplaySymbol(item.symbol)} query={query} />
                             </span>
                             {showFeedSymbol && (
                               <span className="rounded border border-[var(--app-border,#2c303a)] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[var(--app-muted,#9aa1b2)]">

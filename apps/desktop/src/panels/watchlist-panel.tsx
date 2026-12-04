@@ -5,7 +5,7 @@ import {
   type MarketProviderConfigMap,
   type MarketProviderId,
 } from "@allegedly/ui-chrome";
-import { getSymbolMeta } from "../data/symbols";
+import { formatDisplaySymbol, getSymbolMeta } from "../data/symbols";
 
 export interface WatchlistPriceSample {
   last: number;
@@ -267,7 +267,7 @@ export function WatchlistPanel({
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1">
                       <span className={`truncate text-[11.5px] font-semibold leading-tight ${active ? "text-white" : "text-[#e1e4eb]"}`}>
-                        {item.symbol}
+                        {formatDisplaySymbol(item.symbol)}
                       </span>
                       {needsSub && (
                         <span
@@ -323,7 +323,7 @@ export function WatchlistPanel({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[13px] font-semibold text-white">
-                {activeMeta.symbol}
+                {formatDisplaySymbol(activeMeta.symbol)}
               </span>
               <span
                 className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#e6e8ee]"

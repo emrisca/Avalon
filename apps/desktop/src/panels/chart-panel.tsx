@@ -171,7 +171,7 @@ import {
   type IndicatorLineStyle,
   type TimeframeVisibility,
 } from "../components/indicator-settings-dialog";
-import { getSymbolMeta } from "../data/symbols";
+import { formatDisplaySymbol, getSymbolMeta } from "../data/symbols";
 import {
   ChartContextMenu,
   type ChartContextMenuState,
@@ -6084,7 +6084,7 @@ export function ChartPanel({
             className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center select-none"
           >
             <div className="font-mono text-5xl font-bold tracking-widest text-white/[0.045]">
-              {symMeta.symbol} · {timeframe}
+              {formatDisplaySymbol(symMeta.symbol)} · {timeframe}
             </div>
             {replayOpen && (
               <div className="mt-1 font-mono text-xs uppercase tracking-[0.35em] text-amber-300/20">
@@ -6116,7 +6116,7 @@ export function ChartPanel({
               <>
                 {effectiveSettings.statusLine.titleMode !== "description" && (
                   <span className="font-semibold tracking-tight">
-                    {symMeta.symbol}
+                    {formatDisplaySymbol(symMeta.symbol)}
                   </span>
                 )}
                 {effectiveSettings.statusLine.titleMode === "symbol_and_name" && (

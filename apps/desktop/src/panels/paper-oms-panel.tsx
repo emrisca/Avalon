@@ -2,6 +2,7 @@ import { UiSelect } from "@allegedly/ui-chrome";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { formatDisplaySymbol } from "../data/symbols";
 import {
   computePerpSizing,
   perpAmountFromMarginPercent,
@@ -315,7 +316,7 @@ export function PaperOmsPanel({
             {symbol.slice(0, 1)}
           </span>
           <span className="truncate text-[13px] font-semibold tracking-tight text-[#f0f3fa]">
-            {symbol}
+            {formatDisplaySymbol(symbol)}
           </span>
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${

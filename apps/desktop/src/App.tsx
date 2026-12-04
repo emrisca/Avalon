@@ -140,7 +140,7 @@ import {
   type ObjectTreeIndicatorItem,
 } from "./components/object-tree-panel";
 import { RightIconRail, type RightDrawerTab } from "./components/right-icon-rail";
-import { getSymbolMeta, WATCHLIST_SYMBOLS } from "./data/symbols";
+import { formatDisplaySymbol, getSymbolMeta, WATCHLIST_SYMBOLS } from "./data/symbols";
 import {
   loadStoredFavorites,
   saveStoredFavorites,
@@ -2113,7 +2113,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         const changePct = live?.changePct ?? meta.seedChangePct;
         return {
           id: t.id,
-          symbol: t.symbol,
+          symbol: formatDisplaySymbol(t.symbol),
           timeframe: t.timeframe,
           shortLabel: meta.shortLabel,
           badgeColor: meta.badgeColor,
@@ -2385,7 +2385,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     >
       <ChromeToolbar
         layoutControl={<LayoutPicker value={layoutMode === "focus" ? chartLayout : "single"} onChange={selectLayout} />}
-        symbol={focusedSelection.symbol}
+        symbol={formatDisplaySymbol(focusedSelection.symbol)}
         timeframe={focusedSelection.timeframe}
         bootConfig={bootConfig}
         stateRev={stateRev}

@@ -935,6 +935,40 @@ export function clearDynamicSymbols(): void {
   dynamicSymbolRegistry.clear();
 }
 
+const CRYPTO_DISPLAY_BASES = new Set([
+  "BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "AVAX", "LINK", "LTC", "SUI",
+  "ARB", "OP", "AAVE", "UNI", "BCH", "NEAR", "APT", "DOT", "ATOM", "FIL",
+  "HBAR", "ICP", "INJ", "SEI", "TIA", "RENDER", "FET", "BONK", "WIF", "PEPE",
+  "SHIB", "BNB", "HYPE", "TAO", "WLD", "JUP", "PENGU", "TRUMP",
+]);
+
+/**
+ * Canonical, consistent display ticker used across the entire app
+ * (Watchlist, Top Toolbar, Chart Status Line, Order Panel, Backtest Tester).
+ */
+export function formatDisplaySymbol(rawSymbol: string): string {
+  const s = rawSymbol.trim().toUpperCase();
+  if (!s) return rawSymbol;
+  if (s.includes("/")) return s;
+  if (s.endsWith("-USD-PERP")) {
+    const base = s.slice(0, -"-USD-PERP".length);
+    return CRYPTO_DISPLAY_BASES.has(base) ? `${base}/USD` : base;
+  }
+  if (s.endsWith("-USDT-PERP")) {
+    const base = s.slice(0, -"-USDT-PERP".length);
+    return CRYPTO_DISPLAY_BASES.has(base) ? `${base}/USD` : base;
+  }
+  if (s.endsWith("-PERP")) {
+    const base = s.slice(0, -"-PERP".length);
+    return CRYPTO_DISPLAY_BASES.has(base) ? `${base}/USD` : base;
+  }
+  if (s.endsWith("-USD")) {
+    const base = s.slice(0, -"-USD".length);
+    return CRYPTO_DISPLAY_BASES.has(base) ? `${base}/USD` : base;
+  }
+  return s;
+}
+
 export function getSymbolMeta(symbol: string): SymbolMeta {
   const upper = symbol.toUpperCase();
   return (
