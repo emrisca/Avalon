@@ -46,6 +46,7 @@ export function TpoSettingsDialog({ open, onOpenChange, settings, onChange, days
         <Tabs defaultValue="inputs">
           <TabsList aria-label="TPO settings sections" className="flex gap-1 border-b border-[var(--app-border,#2a2e39)] px-5 pb-2">
             <TabsTab value="inputs" className={tabClass}>Inputs</TabsTab>
+            <TabsTab value="structure" className={tabClass}>Structure</TabsTab>
             <TabsTab value="style" className={tabClass}>Style</TabsTab>
             <TabsTab value="visibility" className={tabClass}>Visibility</TabsTab>
           </TabsList>
@@ -76,6 +77,24 @@ export function TpoSettingsDialog({ open, onOpenChange, settings, onChange, days
               }}>{isMerged ? "Split at session" : "Merge with previous"}</UiButton>
               <UiButton variant="ghost" disabled={!merges.length} onClick={() => onMergesChange([])}>Reset merges</UiButton>
             </div>
+          </TabsPanel>
+          <TabsPanel value="structure" className="space-y-2 p-5">
+            {([
+              ["showInitialBalance", "Initial Balance Range (IBR bar)"],
+              ["showIbLines", "Initial Balance High / Low lines"],
+              ["showPoorExtremes", "Poor Highs & Poor Lows"],
+              ["showSinglePrints", "Single Prints highlight"],
+              ["showPriorSessionLevels", "Prior-session levels (pPOC / pVAH / pVAL)"],
+              ["nakedPocExtension", "Naked POC extension"],
+              ["showMidpoint", "Midpoint (half-back) line"],
+              ["fillValueArea", "Fill Value Area shading"],
+              ["highlightStartEnd", "Highlight session open / close letters"],
+              ["showDayType", "Day Type labels (Normal / Trend / Neutral)"],
+            ] as const).map(([key, label]) => (
+              <UiSettingRow key={key} labelId={`${id}-${key}`} label={label} control={
+                <UiSwitch aria-labelledby={`${id}-${key}`} checked={settings[key]} onCheckedChange={(checked) => patch({ [key]: checked })} />
+              } />
+            ))}
           </TabsPanel>
           <TabsPanel value="style" className="space-y-2 p-5">
             <UiSettingRow

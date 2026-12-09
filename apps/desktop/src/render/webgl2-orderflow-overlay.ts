@@ -13,6 +13,11 @@ export interface OverlayVisibility {
   tpo: boolean;
   heatmap?: boolean;
   tradeBubbles?: boolean;
+  deltaBubblesPro?: boolean;
+  sessionVp?: boolean;
+  cvdPane?: boolean;
+  gexProfile?: boolean;
+  expectedMove?: boolean;
   marketStructure?: boolean;
   vwapKeyLevels?: boolean;
   tradingSessions?: boolean;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauriRuntime } from "@avalon/ipc-client";
+import { flushUserPrefsToDisk } from "../persistence/user-prefs-sync";
 import {
   AVALON_RELEASES_URL,
   formatPlatformLabel,
@@ -252,6 +253,9 @@ export function useAppUpdater(options: UseAppUpdaterOptions = {}): AppUpdateCont
     busyRef.current = true;
     setError(null);
     setStatus("downloading");
+    // Persist all user settings (chart colors, appearance, templates, indicators, drawings)
+    // to durable app_data_dir/user_prefs.json BEFORE launching the Windows/macOS updater.
+    await flushUserPrefsToDisk(resolvedInvoker);
     setProgress({
       phase: "downloading",
       downloadedBytes: 0,

@@ -843,13 +843,17 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
         return this.snapshotPaperAccount() as TRes;
 
       case "submit_paper_order": {
-        const req = payload as unknown as PaperOrderRequest;
+        const req = payload as unknown as PaperOrderRequest & { mark_price_e9?: string };
         const qty = BigInt(req.qty_e9);
         if (qty <= 0n) {
           throw new Error("Order quantity must be > 0");
         }
         const id = `SIM-${String(++this.orderCounter).padStart(4, "0")}`;
         const isMarket = req.order_type === "market";
+        const markStr =
+          typeof req.mark_price_e9 === "string" && /^\d+$/.test(req.mark_price_e9)
+            ? req.mark_price_e9
+            : this.currentPriceE9.toString();
         const ticket: PaperOrderTicket = {
           order_id: id,
           symbol: req.symbol,
@@ -857,7 +861,7 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
           order_type: req.order_type,
           qty_e9: qty.toString(),
           limit_price_e9: req.limit_price_e9 ?? null,
-          fill_price_e9: isMarket ? this.currentPriceE9.toString() : null,
+          fill_price_e9: isMarket ? markStr : null,
           status: isMarket ? "filled" : "working",
           created_ms: Date.now(),
         };

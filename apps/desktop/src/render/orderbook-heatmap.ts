@@ -1,6 +1,9 @@
 import type { CoordinateBridge } from "./webgl2-orderflow-overlay";
 
 export type HeatmapPaletteId = "thermal" | "inferno" | "cyan_amber" | "monochrome";
+export type HeatmapRenderStyle = "volumetric" | "classic";
+export type HeatmapDenomination = "coin" | "usd";
+export type HeatmapDisplayMode = "heatmap" | "profile" | "both";
 
 export interface HeatmapSettings {
   palette: HeatmapPaletteId;
@@ -10,6 +13,14 @@ export interface HeatmapSettings {
   bucketTicks: number;
   showCurrentDepthBars: boolean;
   extendLatestToRight: boolean;
+  /** OpenMarket heatmap style: volumetric (size-scaled beads) or classic (even tiles). */
+  style?: HeatmapRenderStyle;
+  /** Denomination unit for order sizes: coin/contracts or USD notional. */
+  denomination?: HeatmapDenomination;
+  /** Display mode: heatmap over time, right-edge depth profile, or both. */
+  displayMode?: HeatmapDisplayMode;
+  /** Print exact resting order size on large heatmap bands when there is room. */
+  showValues?: boolean;
 }
 
 export const DEFAULT_HEATMAP_SETTINGS: HeatmapSettings = {
@@ -20,6 +31,10 @@ export const DEFAULT_HEATMAP_SETTINGS: HeatmapSettings = {
   bucketTicks: 0,
   showCurrentDepthBars: true,
   extendLatestToRight: true,
+  style: "volumetric",
+  denomination: "coin",
+  displayMode: "both",
+  showValues: false,
 };
 
 const SETTINGS_STORAGE_KEY = "avalon.heatmap_settings.v1";
@@ -350,6 +365,15 @@ export function drawOrderbookHeatmap(
   }
   if (positioned.length === 0) return;
 
+  const denom: HeatmapDenomination = settings.denomination ?? "coin";
+  const renderStyle: HeatmapRenderStyle = settings.style ?? "volumetric";
+  const displayMode: HeatmapDisplayMode =
+    settings.displayMode ?? (settings.showCurrentDepthBars ? "both" : "heatmap");
+  const showHeatmap = displayMode === "heatmap" || displayMode === "both";
+  const showProfile = displayMode === "profile" || displayMode === "both" || settings.showCurrentDepthBars;
+  const showValues = Boolean(settings.showValues);
+  const valOf = (px: number, sz: number) => (denom === "usd" ? px * sz : sz);
+
   // Find max visible liquidity size for normalization
   let maxSize = 0;
   const visibleSlice: { col: HeatmapColumn; x0: number; x1: number }[] = [];
@@ -369,8 +393,14 @@ export function drawOrderbookHeatmap(
     }
     if (x1 < 0 || x0 > width) continue;
     visibleSlice.push({ col: cur.col, x0: Math.max(0, x0), x1: Math.min(width, x1) });
-    for (const [, sz] of cur.col.bids) if (sz > maxSize) maxSize = sz;
-    for (const [, sz] of cur.col.asks) if (sz > maxSize) maxSize = sz;
+    for (const [px, sz] of cur.col.bids) {
+      const v = valOf(px, sz);
+      if (v > maxSize) maxSize = v;
+    }
+    for (const [px, sz] of cur.col.asks) {
+      const v = valOf(px, sz);
+      if (v > maxSize) maxSize = v;
+    }
   }
 
   if (maxSize <= 0 || visibleSlice.length === 0) return;
@@ -380,51 +410,72 @@ export function drawOrderbookHeatmap(
 
   ctx.save();
 
-  for (const { col, x0, x1 } of visibleSlice) {
-    const colW = Math.max(1.5, x1 - x0);
+  if (showHeatmap) {
+    for (const { col, x0, x1 } of visibleSlice) {
+      const colW = Math.max(1.5, x1 - x0);
 
-    const drawSide = (levels: readonly [number, number][], side: "bid" | "ask") => {
-      // Optional bucket aggregation when bucketTicks > 1
-      let aggregated: Iterable<[number, number]> = levels;
-      if (settings.bucketTicks > 1) {
-        const map = new Map<number, number>();
-        for (const [px, sz] of levels) {
-          const bPx = Math.round(px / bucketPriceStep) * bucketPriceStep;
-          map.set(bPx, (map.get(bPx) ?? 0) + sz);
+      const drawSide = (levels: readonly [number, number][], side: "bid" | "ask") => {
+        let aggregated: Iterable<[number, number]> = levels;
+        if (settings.bucketTicks > 1) {
+          const map = new Map<number, number>();
+          for (const [px, sz] of levels) {
+            const bPx = Math.round(px / bucketPriceStep) * bucketPriceStep;
+            map.set(bPx, (map.get(bPx) ?? 0) + sz);
+          }
+          aggregated = map.entries();
         }
-        aggregated = map.entries();
-      }
 
-      for (const [px, sz] of aggregated) {
-        if (sz < minCutoff) continue;
-        const yCenter = bridge.priceToY(px);
-        if (yCenter === null || yCenter < -16 || yCenter > height + 16) continue;
-        const yNext = bridge.priceToY(px + bucketPriceStep);
-        const bandH =
-          yNext !== null && Number.isFinite(yNext)
-            ? Math.max(2, Math.min(18, Math.abs(yCenter - yNext)))
-            : 4;
-        const norm = Math.pow(Math.min(1, sz / maxSize), gamma);
-        ctx.fillStyle = sampleHeatmapColor(settings.palette, norm, side, settings.opacity);
-        ctx.fillRect(x0, yCenter - bandH / 2, colW + 0.5, bandH);
-      }
-    };
+        for (const [px, sz] of aggregated) {
+          const metric = valOf(px, sz);
+          if (metric < minCutoff) continue;
+          const yCenter = bridge.priceToY(px);
+          if (yCenter === null || yCenter < -16 || yCenter > height + 16) continue;
+          const yNext = bridge.priceToY(px + bucketPriceStep);
+          const baseBandH =
+            yNext !== null && Number.isFinite(yNext)
+              ? Math.max(2, Math.min(18, Math.abs(yCenter - yNext)))
+              : 4;
+          const norm = Math.pow(Math.min(1, metric / maxSize), gamma);
+          const bandH =
+            renderStyle === "volumetric"
+              ? Math.max(1.5, baseBandH * (0.35 + 0.65 * norm))
+              : baseBandH;
+          ctx.fillStyle = sampleHeatmapColor(settings.palette, norm, side, settings.opacity);
+          ctx.fillRect(x0, yCenter - bandH / 2, colW + 0.5, bandH);
 
-    drawSide(col.bids, "bid");
-    drawSide(col.asks, "ask");
+          if (showValues && colW >= 32 && bandH >= 9 && norm >= 0.45) {
+            ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+            const lbl =
+              metric >= 1_000_000
+                ? `${denom === "usd" ? "$" : ""}${(metric / 1_000_000).toFixed(1)}M`
+                : metric >= 1_000
+                  ? `${denom === "usd" ? "$" : ""}${(metric / 1_000).toFixed(1)}K`
+                  : `${denom === "usd" ? "$" : ""}${metric.toFixed(1)}`;
+            ctx.fillText(lbl, x0 + colW / 2, yCenter);
+          }
+        }
+      };
+
+      drawSide(col.bids, "bid");
+      drawSide(col.asks, "ask");
+    }
   }
 
   // Optional right-edge live resting depth histogram bars
-  if (settings.showCurrentDepthBars) {
+  if (showProfile) {
     const latest = columns[columns.length - 1];
     const barMaxW = Math.min(72, Math.max(28, width * 0.08));
     const drawEdgeBars = (levels: readonly [number, number][], color: string) => {
       ctx.fillStyle = color;
       for (const [px, sz] of levels) {
-        if (sz < minCutoff) continue;
+        const metric = valOf(px, sz);
+        if (metric < minCutoff) continue;
         const y = bridge.priceToY(px);
         if (y === null || y < -8 || y > height + 8) continue;
-        const bw = Math.max(2, (sz / maxSize) * barMaxW);
+        const bw = Math.max(2, (metric / maxSize) * barMaxW);
         ctx.fillRect(width - bw, y - 1.5, bw, 3);
       }
     };

@@ -201,6 +201,21 @@ import { TpoSettingsDialog } from "../components/tpo-settings-dialog";
 import { HeatmapSettingsDialog } from "../components/heatmap-settings-dialog";
 import { TradeBubblesSettingsDialog } from "../components/trade-bubbles-settings-dialog";
 import { FootprintSettingsDialog } from "../components/footprint-settings-dialog";
+import { DeltaBubblesProSettingsDialog } from "../components/delta-bubbles-pro-settings-dialog";
+import {
+  drawDeltaBubblesProOverlay,
+  loadDeltaBubblesProSettings,
+  saveDeltaBubblesProSettings,
+  type DeltaBubblesProSettings,
+} from "../render/delta-bubbles-pro";
+import { drawSessionVolumeProfileOverlay } from "../render/session-volume-profile";
+import { drawCvdPaneOverlay } from "../render/cvd-pane";
+import { drawExpectedMoveOverlay, drawGexProfileOverlay } from "../render/gex-profile";
+import {
+  fetchDeribitOptionsSnapshot,
+  resolveDeribitCurrency,
+  type DeribitOptionsSnapshot,
+} from "../data/deribit-options";
 import {
   drawFootprintProOverlay,
   loadFootprintProSettings,
@@ -754,7 +769,7 @@ export function ActiveIndicatorsLegend({
 
           {activeOrderflowRows.map((layer) => {
             const hidden = hiddenOrderflowLayers.has(layer.key);
-            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles" || layer.key === "footprint"));
+            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles" || layer.key === "footprint" || layer.key === "deltaBubblesPro"));
             return (
               <div
                 key={layer.key}
@@ -1242,6 +1257,8 @@ interface PrimitiveDrawContext {
   getTradeBubbles: () => TradeBubblesStore;
   getTradeBubblesSettings: () => TradeBubblesSettings;
   getFootprintProSettings: () => FootprintProSettings;
+  getDeltaBubblesProSettings: () => DeltaBubblesProSettings;
+  getDeribitOptionsSnapshot: () => DeribitOptionsSnapshot | null;
   getHiddenOrderflowLayers: () => ReadonlySet<keyof OverlayVisibility>;
 }
 
@@ -1655,6 +1672,45 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
                 timeToX: bridge.timeToX,
                 priceToY: bridge.priceToY,
               },
+            );
+          }
+          if (
+            data.visibility.sessionVp &&
+            !this.source.getHiddenOrderflowLayers().has("sessionVp")
+          ) {
+            drawSessionVolumeProfileOverlay(context, w, h, candles, bridge);
+          }
+          if (
+            data.visibility.gexProfile &&
+            !this.source.getHiddenOrderflowLayers().has("gexProfile")
+          ) {
+            drawGexProfileOverlay(context, w, h, this.source.getDeribitOptionsSnapshot(), bridge);
+          }
+          if (
+            data.visibility.expectedMove &&
+            !this.source.getHiddenOrderflowLayers().has("expectedMove")
+          ) {
+            drawExpectedMoveOverlay(context, w, h, this.source.getDeribitOptionsSnapshot(), bridge);
+          }
+          if (
+            data.visibility.cvdPane &&
+            !this.source.getHiddenOrderflowLayers().has("cvdPane")
+          ) {
+            drawCvdPaneOverlay(context, w, h, data.footprints, bridge);
+          }
+          if (
+            data.visibility.deltaBubblesPro &&
+            !this.source.getHiddenOrderflowLayers().has("deltaBubblesPro")
+          ) {
+            drawDeltaBubblesProOverlay(
+              context,
+              w,
+              h,
+              data.footprints,
+              candles,
+              data.tickSizeFloat,
+              bridge,
+              this.source.getDeltaBubblesProSettings(),
             );
           }
           this.overlay.compositeIntoContext(
@@ -2391,6 +2447,11 @@ export function ChartPanel({
     tpo: (visibility.tpo || barType === "tpo") && !hiddenOrderflowLayers.has("tpo"),
     heatmap: Boolean(visibility.heatmap) && !hiddenOrderflowLayers.has("heatmap"),
     tradeBubbles: Boolean(visibility.tradeBubbles) && !hiddenOrderflowLayers.has("tradeBubbles"),
+    deltaBubblesPro: Boolean(visibility.deltaBubblesPro) && !hiddenOrderflowLayers.has("deltaBubblesPro"),
+    sessionVp: Boolean(visibility.sessionVp) && !hiddenOrderflowLayers.has("sessionVp"),
+    cvdPane: Boolean(visibility.cvdPane) && !hiddenOrderflowLayers.has("cvdPane"),
+    gexProfile: Boolean(visibility.gexProfile) && !hiddenOrderflowLayers.has("gexProfile"),
+    expectedMove: Boolean(visibility.expectedMove) && !hiddenOrderflowLayers.has("expectedMove"),
     marketStructure:
       Boolean(visibility.marketStructure) && !hiddenOrderflowLayers.has("marketStructure"),
     vwapKeyLevels:
@@ -2521,6 +2582,39 @@ export function ChartPanel({
   const heatmapSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tradeBubblesSettingsOpen, setTradeBubblesSettingsOpen] = useState(false);
   const [footprintSettingsOpen, setFootprintSettingsOpen] = useState(false);
+  const [deltaBubblesProSettingsOpen, setDeltaBubblesProSettingsOpen] = useState(false);
+  const [deltaBubblesProSettings, setDeltaBubblesProSettings] = useState<DeltaBubblesProSettings>(
+    () => loadDeltaBubblesProSettings(),
+  );
+  const deltaBubblesProSettingsRef = useRef<DeltaBubblesProSettings>(deltaBubblesProSettings);
+  deltaBubblesProSettingsRef.current = deltaBubblesProSettings;
+  const deribitOptionsRef = useRef<DeribitOptionsSnapshot | null>(null);
+
+  // Poll free public Deribit options chain (BTC / ETH) when GEX Profile or Expected Move is enabled
+  useEffect(() => {
+    const wantsOptions = Boolean(visibility.gexProfile || visibility.expectedMove);
+    if (!wantsOptions) return;
+    const ccy = resolveDeribitCurrency(symbol);
+    if (!ccy) {
+      deribitOptionsRef.current = null;
+      return;
+    }
+    const abort = new AbortController();
+    const pull = () => {
+      void fetchDeribitOptionsSnapshot(ccy, abort.signal).then((snap) => {
+        if (!abort.signal.aborted && snap) {
+          deribitOptionsRef.current = snap;
+          requestOverlayRedrawRef.current?.();
+        }
+      });
+    };
+    pull();
+    const timer = window.setInterval(pull, 60_000);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+    };
+  }, [symbol, visibility.gexProfile, visibility.expectedMove]);
   const [footprintProSettings, setFootprintProSettings] = useState<FootprintProSettings>(() =>
     loadFootprintProSettings(),
   );
@@ -2572,7 +2666,9 @@ export function ChartPanel({
   // Backfill recent real Vest trades via `/v2/trades` so Large Trade Bubbles & Footprint Pro
   // populate immediately on Vest Markets even when live `@trades` WS prints are sparse.
   useEffect(() => {
-    if (dataSource !== "vest_ws" || (!visibility.tradeBubbles && !visibility.footprint)) return;
+    const footprintActive =
+      visibility.footprint || barType === "volume_footprint" || Boolean(visibility.deltaBubblesPro);
+    if (dataSource !== "vest_ws" || (!visibility.tradeBubbles && !footprintActive)) return;
     const abort = new AbortController();
     void fetchVestTrades(symbol, { signal: abort.signal })
       .then((vestTrades) => {
@@ -2606,7 +2702,7 @@ export function ChartPanel({
       })
       .catch(() => {});
     return () => abort.abort();
-  }, [dataSource, symbol, timeframe, visibility.tradeBubbles, visibility.footprint]);
+  }, [dataSource, symbol, timeframe, barType, visibility.tradeBubbles, visibility.footprint, visibility.deltaBubblesPro]);
 
   useEffect(() => {
     const key = `${dataSource}:${symbol}`;
@@ -2805,6 +2901,7 @@ export function ChartPanel({
     if (key === "heatmap") setHeatmapSettingsOpen(true);
     if (key === "tradeBubbles") setTradeBubblesSettingsOpen(true);
     if (key === "footprint") setFootprintSettingsOpen(true);
+    if (key === "deltaBubblesPro") setDeltaBubblesProSettingsOpen(true);
   };
 
   if (historyActionsRef) {
@@ -3709,6 +3806,20 @@ export function ChartPanel({
           sellVolumes: [...activeSellVolumes],
         };
       }
+      if (footprintsRef.current && activeCandles.length > 0) {
+        footprintsRef.current.seedFromCandles(
+          activeCandles.map((c, idx) => ({
+            time: c.time,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: activeVolumes[idx]?.value ?? 0,
+            buyVolume: activeBuyVolumes[idx],
+            sellVolume: activeSellVolumes[idx],
+          })),
+        );
+      }
     };
     let activePnfColumns: PointAndFigureColumn[] = [];
     const applyMainSeriesData = (
@@ -3984,6 +4095,8 @@ export function ChartPanel({
       getTradeBubbles: () => tradeBubblesStoreRef.current,
       getTradeBubblesSettings: () => tradeBubblesSettingsRef.current,
       getFootprintProSettings: () => footprintProSettingsRef.current,
+      getDeltaBubblesProSettings: () => deltaBubblesProSettingsRef.current,
+      getDeribitOptionsSnapshot: () => deribitOptionsRef.current,
       getHiddenOrderflowLayers: () => hiddenOrderflowRef.current,
     });
     candleSeries.attachPrimitive(primitive);
@@ -5420,8 +5533,13 @@ export function ChartPanel({
           const bubblesActive =
             Boolean(visibilityRef.current.tradeBubbles) &&
             !hiddenOrderflowRef.current.has("tradeBubbles");
-          if (updatedCandle || visibilityRef.current.footprint || visibilityRef.current.tpo || bubblesActive) {
-            if (visibilityRef.current.footprint || visibilityRef.current.tpo || bubblesActive) {
+          const deltaProActive =
+            (Boolean(visibilityRef.current.deltaBubblesPro) &&
+              !hiddenOrderflowRef.current.has("deltaBubblesPro")) ||
+            (Boolean(visibilityRef.current.cvdPane) &&
+              !hiddenOrderflowRef.current.has("cvdPane"));
+          if (updatedCandle || visibilityRef.current.footprint || visibilityRef.current.tpo || bubblesActive || deltaProActive) {
+            if (visibilityRef.current.footprint || visibilityRef.current.tpo || bubblesActive || deltaProActive) {
               pendingPrimitiveDirty = true;
             }
             flushLiveCandleNow();
@@ -5774,8 +5892,24 @@ export function ChartPanel({
       }
     };
 
+    const isInsideChartPlotArea = (clientX: number, clientY: number): boolean => {
+      const rect = el.getBoundingClientRect();
+      const leftScaleW = chart.priceScale("left").width();
+      const rightScaleW = chart.priceScale("right").width();
+      const timeScaleH = chart.timeScale().height();
+      const relX = clientX - rect.left;
+      const relY = clientY - rect.top;
+      return (
+        relX >= leftScaleW &&
+        relX < rect.width - rightScaleW &&
+        relY >= 0 &&
+        relY < rect.height - timeScaleH
+      );
+    };
+
     const onPointerDown = (ev: PointerEvent) => {
       if (ev.button !== 0) return;
+      if (!isInsideChartPlotArea(ev.clientX, ev.clientY)) return;
       const rect = el.getBoundingClientRect();
       const px = ev.clientX - rect.left - chart.priceScale("left").width();
       const py = ev.clientY - rect.top;
@@ -6236,6 +6370,8 @@ export function ChartPanel({
       moved: boolean;
     } | null = null;
 
+    let pendingSelectDrawing: { id: string; startX: number; startY: number } | null = null;
+
     const getVisibleDrawingsForHit = (): DrawingObject[] => {
       if (drawingsHiddenRef.current) return [];
       return drawingEngineRef.current!
@@ -6244,7 +6380,11 @@ export function ChartPanel({
     };
 
     const onHostPointerDownCapture = (ev: PointerEvent) => {
+      pendingSelectDrawing = null;
       if (ev.button !== 0) return;
+      // Never intercept clicks on the left/right price scales or bottom time scale
+      // so dragging/double-clicking the axis always resizes the chart instead of hitting drawings.
+      if (!isInsideChartPlotArea(ev.clientX, ev.clientY)) return;
       if (replayCutModeRef.current && fullCandles.length > 0) {
         const rect = el.getBoundingClientRect();
         const px = ev.clientX - rect.left - chart.priceScale("left").width();
@@ -6259,16 +6399,21 @@ export function ChartPanel({
       }
       if (activeToolRef.current !== "cursor" || shiftPressedRef.current) return;
       const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left - chart.priceScale("left").width();
+      const leftScaleW = chart.priceScale("left").width();
+      const rightScaleW = chart.priceScale("right").width();
+      const timeScaleH = chart.timeScale().height();
+      const plotW = Math.max(1, rect.width - leftScaleW - rightScaleW);
+      const plotH = Math.max(1, rect.height - timeScaleH);
+      const px = ev.clientX - rect.left - leftScaleW;
       const py = ev.clientY - rect.top;
       const visibleDrawings = getVisibleDrawingsForHit();
       const selected = visibleDrawings.find((drawing) => drawing.id === selectedDrawingIdRef.current);
       const selectedHit = selected && !drawingsLockedRef.current && !selected.locked
-        ? hitTestDrawing([selected], px, py, toPixel, rect.width, rect.height)
+        ? hitTestDrawing([selected], px, py, toPixel, plotW, plotH)
         : null;
       const hit = selectedHit?.hitKind === "anchor"
         ? selectedHit
-        : hitTestDrawing(visibleDrawings, px, py, toPixel, rect.width, rect.height);
+        : hitTestDrawing(visibleDrawings, px, py, toPixel, plotW, plotH);
       if (!hit) {
         if (selectedDrawingIdRef.current !== null) {
           setSelectedDrawingId(null);
@@ -6291,6 +6436,22 @@ export function ChartPanel({
         ev.preventDefault();
         return;
       }
+      const isBoxKind =
+        hit.drawing.kind === "box_zone" ||
+        hit.drawing.kind === "rotated_rectangle" ||
+        hit.drawing.kind === "price_range" ||
+        hit.drawing.kind === "date_range" ||
+        hit.drawing.kind === "date_price_range" ||
+        hit.drawing.kind === "fixed_range_vp" ||
+        hit.drawing.kind === "anchored_vp";
+      const wasSelected = selectedDrawingIdRef.current === hit.drawing.id;
+      if (isBoxKind && !wasSelected) {
+        // Click-to-select first: allow panning the chart freely inside unselected boxes;
+        // a clean click (< 5px movement) selects the box so the next drag moves or resizes it.
+        pendingSelectDrawing = { id: hit.drawing.id, startX: ev.clientX, startY: ev.clientY };
+        return;
+      }
+
       setSelectedDrawingId(hit.drawing.id);
       setDrawingVersion((v) => v + 1);
       primitive.requestUpdate();
@@ -6345,7 +6506,16 @@ export function ChartPanel({
       primitive.requestUpdate();
     };
 
-    const onHostPointerUpWindow = () => {
+    const onHostPointerUpWindow = (ev: PointerEvent) => {
+      if (pendingSelectDrawing) {
+        const pending = pendingSelectDrawing;
+        pendingSelectDrawing = null;
+        if (Math.hypot(ev.clientX - pending.startX, ev.clientY - pending.startY) < 5) {
+          setSelectedDrawingId(pending.id);
+          setDrawingVersion((v) => v + 1);
+          primitive.requestUpdate();
+        }
+      }
       if (!dragState) return;
       const done = dragState;
       dragState = null;
@@ -6364,6 +6534,7 @@ export function ChartPanel({
     };
 
     const cancelDrag = () => {
+      pendingSelectDrawing = null;
       if (!dragState) return;
       if (!dragState.positionHandle) drawingEngineRef.current!.setAnchorsSilent(dragState.drawingId, dragState.origAnchors);
       dragState = null;
@@ -6373,10 +6544,16 @@ export function ChartPanel({
 
     const onHostDoubleClickCapture = (ev: MouseEvent) => {
       if (activeToolRef.current !== "cursor") return;
+      if (!isInsideChartPlotArea(ev.clientX, ev.clientY)) return;
       const rect = el.getBoundingClientRect();
-      const px = ev.clientX - rect.left - chart.priceScale("left").width();
+      const leftScaleW = chart.priceScale("left").width();
+      const rightScaleW = chart.priceScale("right").width();
+      const timeScaleH = chart.timeScale().height();
+      const plotW = Math.max(1, rect.width - leftScaleW - rightScaleW);
+      const plotH = Math.max(1, rect.height - timeScaleH);
+      const px = ev.clientX - rect.left - leftScaleW;
       const py = ev.clientY - rect.top;
-      const hit = hitTestDrawing(getVisibleDrawingsForHit(), px, py, toPixel, rect.width, rect.height);
+      const hit = hitTestDrawing(getVisibleDrawingsForHit(), px, py, toPixel, plotW, plotH);
       if (hit) {
         ev.stopPropagation();
         ev.preventDefault();
@@ -7109,6 +7286,56 @@ export function ChartPanel({
                       },
                     ]
                   : []),
+                ...(visibility.deltaBubblesPro
+                  ? [
+                      {
+                        key: "deltaBubblesPro" as const,
+                        label: "Delta Bubbles Pro",
+                        badge: "PRO",
+                        color: "#ec4899",
+                      },
+                    ]
+                  : []),
+                ...(visibility.sessionVp
+                  ? [
+                      {
+                        key: "sessionVp" as const,
+                        label: "Session Volume Profile",
+                        badge: "SVP",
+                        color: "#38bdf8",
+                      },
+                    ]
+                  : []),
+                ...(visibility.cvdPane
+                  ? [
+                      {
+                        key: "cvdPane" as const,
+                        label: "CVD & Volume Delta",
+                        badge: "CVD",
+                        color: "#22d3ee",
+                      },
+                    ]
+                  : []),
+                ...(visibility.gexProfile
+                  ? [
+                      {
+                        key: "gexProfile" as const,
+                        label: "Deribit GEX Profile",
+                        badge: "GEX",
+                        color: "#34d399",
+                      },
+                    ]
+                  : []),
+                ...(visibility.expectedMove
+                  ? [
+                      {
+                        key: "expectedMove" as const,
+                        label: "Deribit Expected Move",
+                        badge: "EM",
+                        color: "#818cf8",
+                      },
+                    ]
+                  : []),
                 ...(visibility.tpo
                   ? [
                       {
@@ -7403,6 +7630,18 @@ export function ChartPanel({
             setFootprintProSettings(next);
             saveFootprintProSettings(next);
             footprintProSettingsRef.current = next;
+            requestOverlayRedrawRef.current?.();
+          }}
+        />
+
+        <DeltaBubblesProSettingsDialog
+          open={deltaBubblesProSettingsOpen}
+          onOpenChange={setDeltaBubblesProSettingsOpen}
+          value={deltaBubblesProSettings}
+          onChange={(next) => {
+            setDeltaBubblesProSettings(next);
+            saveDeltaBubblesProSettings(next);
+            deltaBubblesProSettingsRef.current = next;
             requestOverlayRedrawRef.current?.();
           }}
         />

@@ -19,6 +19,11 @@ export interface IndicatorLayerState {
   tpo: boolean;
   heatmap?: boolean;
   tradeBubbles?: boolean;
+  deltaBubblesPro?: boolean;
+  sessionVp?: boolean;
+  cvdPane?: boolean;
+  gexProfile?: boolean;
+  expectedMove?: boolean;
   marketStructure?: boolean;
   vwapKeyLevels?: boolean;
   tradingSessions?: boolean;
@@ -50,7 +55,7 @@ interface CatalogEntry {
   id: string;
   name: string;
   keywords: string;
-  source: "Built-in" | "Orderflow" | "Chart Layer" | "Luau Script";
+  source: "Built-in" | "Orderflow" | "Options" | "Chart Layer" | "Luau Script";
   typeLabel: string;
   color: string;
   action:
@@ -219,6 +224,51 @@ const BUILTIN_CATALOG: readonly CatalogEntry[] = [
     typeLabel: "Tape",
     color: "#26a69a",
     action: { kind: "layer", layer: "tradeBubbles" },
+  },
+  {
+    id: "layer-delta-bubbles-pro",
+    name: "Delta Bubbles Pro (Markers & Reaction Zones)",
+    keywords: "delta bubbles pro trapped traders reaction zones diamond triangle divergence orderflow openmarket",
+    source: "Orderflow",
+    typeLabel: "Pro",
+    color: "#ec4899",
+    action: { kind: "layer", layer: "deltaBubblesPro" },
+  },
+  {
+    id: "layer-session-vp",
+    name: "Session Volume Profile (SVP)",
+    keywords: "svp session volume profile poc vah val naked poc daily openmarket",
+    source: "Orderflow",
+    typeLabel: "SVP",
+    color: "#38bdf8",
+    action: { kind: "layer", layer: "sessionVp" },
+  },
+  {
+    id: "layer-cvd-pane",
+    name: "CVD & Volume Delta Pane",
+    keywords: "cvd cumulative volume delta flow orderflow histogram line openmarket",
+    source: "Orderflow",
+    typeLabel: "CVD",
+    color: "#22d3ee",
+    action: { kind: "layer", layer: "cvdPane" },
+  },
+  {
+    id: "layer-gex-profile",
+    name: "Deribit GEX Profile (Call/Put Wall & Flip)",
+    keywords: "gex gamma exposure options deribit call wall put wall gamma flip max pain dealer",
+    source: "Options",
+    typeLabel: "GEX",
+    color: "#34d399",
+    action: { kind: "layer", layer: "gexProfile" },
+  },
+  {
+    id: "layer-expected-move",
+    name: "Deribit Expected Move (Implied Move %)",
+    keywords: "expected move implied move straddle options deribit iv expiry 1sigma",
+    source: "Options",
+    typeLabel: "EM",
+    color: "#818cf8",
+    action: { kind: "layer", layer: "expectedMove" },
   },
   {
     id: "layer-market-structure",
@@ -414,7 +464,16 @@ export function IndicatorsDialog({
     Number(layerState.vrvp) +
     Number(layerState.footprint) +
     Number(layerState.tpo) +
-    Number(Boolean(layerState.marketStructure));
+    Number(Boolean(layerState.heatmap)) +
+    Number(Boolean(layerState.tradeBubbles)) +
+    Number(Boolean(layerState.deltaBubblesPro)) +
+    Number(Boolean(layerState.sessionVp)) +
+    Number(Boolean(layerState.cvdPane)) +
+    Number(Boolean(layerState.gexProfile)) +
+    Number(Boolean(layerState.expectedMove)) +
+    Number(Boolean(layerState.marketStructure)) +
+    Number(Boolean(layerState.vwapKeyLevels)) +
+    Number(Boolean(layerState.tradingSessions));
   const totalActiveCount = activeStudies.length + activeLayerCount;
 
   const handleSaveLuauScript = (runAfterSave: boolean) => {

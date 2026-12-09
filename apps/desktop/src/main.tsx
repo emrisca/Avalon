@@ -4,6 +4,7 @@ import { applyAppAppearanceToDocument, loadStoredAppAppearance } from "@avalon/u
 import "./styles.css";
 import { App } from "./App";
 import { FlipdotLaunchIntro } from "./components/flipdot-launch-intro";
+import { hydrateUserPrefsFromDisk, installLocalStorageMirror } from "./persistence/user-prefs-sync";
 
 // Apply stored/system theme synchronously before React mounts so both the root backdrop
 // and FlipdotLaunchIntro match the active Light/Dark appearance from frame 0.
@@ -74,8 +75,21 @@ function LaunchShell() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <LaunchShell />
-  </StrictMode>,
-);
+async function bootApp(): Promise<void> {
+  // Hydrate durable disk-backed user preferences (survives Windows NSIS/MSI WebView2 updates)
+  // before React mounts <App />, with a short timeout guard so launch is never blocked.
+  await Promise.race([
+    hydrateUserPrefsFromDisk(),
+    new Promise<void>((resolve) => setTimeout(resolve, 350)),
+  ]).catch(() => undefined);
+  installLocalStorageMirror();
+  applyAppAppearanceToDocument(loadStoredAppAppearance());
+
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <LaunchShell />
+    </StrictMode>,
+  );
+}
+
+void bootApp();

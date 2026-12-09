@@ -26,7 +26,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* https://api.kraken.com https://api.exchange.coinbase.com wss://ws.kraken.com wss://advanced-trade-ws.coinbase.com"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* https://api.kraken.com https://api.exchange.coinbase.com https://www.deribit.com wss://ws.kraken.com wss://advanced-trade-ws.coinbase.com"
     }
   },
   "bundle": {

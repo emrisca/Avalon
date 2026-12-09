@@ -46,6 +46,8 @@ export interface PaperOmsPanelProps {
     bracket?: { stopLoss?: number; takeProfit?: number },
   ) => void;
   replayMode?: boolean;
+  /** True when the chart is streaming a live market feed (enables Sim Forward-Testing badge). */
+  isLiveMarketData?: boolean;
   replayAvailableMargin?: number;
   draftLimitOrder?: DraftLimitOrder | null;
   onDraftLimitOrderChange?: (next: DraftLimitOrder | null) => void;
@@ -158,6 +160,7 @@ export function PaperOmsPanel({
   exportedToml = null,
   onSubmitOrder,
   replayMode = false,
+  isLiveMarketData = false,
   replayAvailableMargin,
   draftLimitOrder = null,
   onDraftLimitOrderChange,
@@ -383,10 +386,25 @@ export function PaperOmsPanel({
             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
               replayMode
                 ? "bg-[#2962ff]/20 text-[#6fa1ff]"
-                : "bg-[#2a2e39] text-[#9598a1]"
+                : isLiveMarketData
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-[#2a2e39] text-[#9598a1]"
             }`}
+            title={
+              replayMode
+                ? "Simulated backtesting against historical replay bars"
+                : isLiveMarketData
+                  ? "Paper/Sim account forward-testing on live market data (no real funds)"
+                  : "Paper/Sim account on offline synthetic market data"
+            }
           >
-            {replayMode ? "REPLAY" : account.mode === "PAPER / SIM" ? "SIM" : account.mode}
+            {replayMode
+              ? "SIM · BACKTEST"
+              : isLiveMarketData
+                ? "SIM · LIVE DATA"
+                : account.mode === "PAPER / SIM"
+                  ? "SIM · OFFLINE"
+                  : account.mode}
           </span>
         </div>
 

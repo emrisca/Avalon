@@ -5,6 +5,7 @@ export type RightPanelTab =
   | "alerts"
   | "object_tree"
   | "dom"
+  | "widgets"
   | "trade"
   | "studies"
   | "provenance"
@@ -71,6 +72,18 @@ export function RightIconRail({
           <rect x="3.5" y="4" width="13" height="3.5" rx="0.8" />
           <rect x="3.5" y="8.5" width="9.5" height="3" rx="0.8" />
           <rect x="3.5" y="12.5" width="11.5" height="3.5" rx="0.8" />
+        </svg>
+      ),
+    },
+    {
+      id: "widgets",
+      label: "Workspace Widgets",
+      icon: (
+        <svg aria-hidden="true" viewBox="0 0 20 20" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1" />
+          <rect x="11" y="3.5" width="5.5" height="5.5" rx="1" />
+          <rect x="3.5" y="11" width="5.5" height="5.5" rx="1" />
+          <rect x="11" y="11" width="5.5" height="5.5" rx="1" />
         </svg>
       ),
     },

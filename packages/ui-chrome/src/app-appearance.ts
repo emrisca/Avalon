@@ -1,4 +1,4 @@
-export type AppThemeMode = "dark" | "light" | "custom";
+export type AppThemeMode = "dark" | "gray" | "light" | "cream" | "system" | "custom";
 export type AppThemePresetId = AppThemeMode;
 
 export interface AppAppearanceSettings {
@@ -47,6 +47,21 @@ export const APP_THEME_PRESETS: readonly AppThemePreset[] = [
     },
   },
   {
+    id: "gray",
+    name: "Gray",
+    description: "Soft charcoal low-contrast dark",
+    colors: {
+      chromeBg: "#1a1d24",
+      panelBg: "#20242c",
+      surfaceBg: "#262b35",
+      borderColor: "#333946",
+      accentColor: "#e2e8f0",
+      textColor: "#d6dbe5",
+      textStrongColor: "#f3f5f8",
+      mutedColor: "#8b92a3",
+    },
+  },
+  {
     id: "light",
     name: "Light",
     description: "Clean neutral light workspace",
@@ -61,7 +76,30 @@ export const APP_THEME_PRESETS: readonly AppThemePreset[] = [
       mutedColor: "#71717a",
     },
   },
+  {
+    id: "cream",
+    name: "Cream",
+    description: "Warm low-glare paper light",
+    colors: {
+      chromeBg: "#f3efe6",
+      panelBg: "#faf7f0",
+      surfaceBg: "#ebe5d8",
+      borderColor: "#ddd5c5",
+      accentColor: "#1f1d19",
+      textColor: "#34302a",
+      textStrongColor: "#171511",
+      mutedColor: "#787166",
+    },
+  },
 ];
+
+export function isSystemLightTheme(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches
+  );
+}
 
 export function getAppAppearanceForMode(mode: AppThemeMode, baseColors?: Partial<Omit<AppAppearanceSettings, "mode" | "preset">>): AppAppearanceSettings {
   if (mode === "custom") {
@@ -77,6 +115,15 @@ export function getAppAppearanceForMode(mode: AppThemeMode, baseColors?: Partial
       textColor: baseColors?.textColor || fallback.textColor,
       textStrongColor: baseColors?.textStrongColor || fallback.textStrongColor,
       mutedColor: baseColors?.mutedColor || fallback.mutedColor,
+    };
+  }
+  if (mode === "system") {
+    const sysId = isSystemLightTheme() ? "light" : "dark";
+    const match = APP_THEME_PRESETS.find((p) => p.id === sysId) ?? APP_THEME_PRESETS[0];
+    return {
+      mode: "system",
+      preset: "system",
+      ...match.colors,
     };
   }
   const match = APP_THEME_PRESETS.find((p) => p.id === mode) ?? APP_THEME_PRESETS[0];
@@ -96,8 +143,7 @@ export function cloneAppAppearance(src: AppAppearanceSettings): AppAppearanceSet
 }
 
 export function getSystemAppAppearance(): AppAppearanceSettings {
-  const light = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches;
-  return getAppAppearanceForMode(light ? "light" : "dark");
+  return getAppAppearanceForMode("system");
 }
 
 function isHexLight(hex: string): boolean {
@@ -115,14 +161,8 @@ export function hasStoredAppAppearance(): boolean {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return false;
     const parsed = JSON.parse(raw) as Partial<AppAppearanceSettings>;
-    return (
-      parsed.mode === "light" ||
-      parsed.mode === "dark" ||
-      parsed.mode === "custom" ||
-      parsed.preset === "light" ||
-      parsed.preset === "dark" ||
-      parsed.preset === "custom"
-    );
+    const m = parsed.mode ?? parsed.preset;
+    return m === "light" || m === "dark" || m === "gray" || m === "cream" || m === "system" || m === "custom";
   } catch {
     return false;
   }
@@ -138,8 +178,10 @@ export function loadStoredAppAppearance(): AppAppearanceSettings {
     if (rawMode === "custom") {
       return getAppAppearanceForMode("custom", parsed);
     }
-    if (rawMode !== "light" && rawMode !== "dark") return getSystemAppAppearance();
-    return getAppAppearanceForMode(rawMode);
+    if (rawMode === "system" || rawMode === "light" || rawMode === "dark" || rawMode === "gray" || rawMode === "cream") {
+      return getAppAppearanceForMode(rawMode);
+    }
+    return getSystemAppAppearance();
   } catch {
     return getSystemAppAppearance();
   }
@@ -148,12 +190,15 @@ export function loadStoredAppAppearance(): AppAppearanceSettings {
 export function saveStoredAppAppearance(next: AppAppearanceSettings): void {
   if (typeof window === "undefined") return;
   try {
+    const rawMode = next.mode ?? next.preset;
     const mode: AppThemeMode =
-      next.mode === "custom" || next.preset === "custom"
-        ? "custom"
-        : next.mode === "light" || next.preset === "light"
-          ? "light"
-          : "dark";
+      rawMode === "custom" ||
+      rawMode === "system" ||
+      rawMode === "light" ||
+      rawMode === "gray" ||
+      rawMode === "cream"
+        ? rawMode
+        : "dark";
     if (mode === "custom") {
       window.localStorage.setItem(
         STORAGE_KEY,
@@ -183,8 +228,14 @@ export function applyAppAppearanceToDocument(next: AppAppearanceSettings): void 
   const resolved =
     rawMode === "custom"
       ? getAppAppearanceForMode("custom", next)
-      : getAppAppearanceForMode(rawMode === "light" ? "light" : "dark");
-  const isLight = resolved.mode === "light" || (resolved.mode === "custom" && isHexLight(resolved.chromeBg));
+      : rawMode === "system" || rawMode === "light" || rawMode === "gray" || rawMode === "cream"
+        ? getAppAppearanceForMode(rawMode)
+        : getAppAppearanceForMode("dark");
+  const isLight =
+    resolved.mode === "light" ||
+    resolved.mode === "cream" ||
+    (resolved.mode === "system" && isSystemLightTheme()) ||
+    (resolved.mode === "custom" && isHexLight(resolved.chromeBg));
   const colorScheme = isLight ? "light" : "dark";
   const root = document.documentElement;
   root.setAttribute("data-theme", colorScheme);

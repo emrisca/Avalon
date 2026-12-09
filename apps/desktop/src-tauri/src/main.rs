@@ -67,8 +67,51 @@ struct SendAlertPhoneRequest {
 }
 
 const WINDOW_STATE_FILE: &str = "window_state.json";
+const USER_PREFS_FILE: &str = "user_prefs.json";
+const USER_PREFS_BAK_FILE: &str = "user_prefs.json.bak";
 const MIN_SAVED_WIDTH: u32 = 320;
 const MIN_SAVED_HEIGHT: u32 = 240;
+
+fn user_prefs_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join(USER_PREFS_FILE)
+}
+
+fn load_user_prefs_from_dir(
+    data_dir: &std::path::Path,
+) -> std::collections::BTreeMap<String, String> {
+    let primary = user_prefs_path(data_dir);
+    let backup = data_dir.join(USER_PREFS_BAK_FILE);
+    for candidate in [&primary, &backup] {
+        if let Ok(raw) = std::fs::read_to_string(candidate)
+            && let Ok(map) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw)
+        {
+            return map;
+        }
+    }
+    std::collections::BTreeMap::new()
+}
+
+fn save_user_prefs_to_dir(
+    data_dir: &std::path::Path,
+    entries: &std::collections::BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let path = user_prefs_path(data_dir);
+    let bak = data_dir.join(USER_PREFS_BAK_FILE);
+    let tmp = data_dir.join(format!("{USER_PREFS_FILE}.tmp"));
+    let json = serde_json::to_string_pretty(entries)
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    std::fs::write(&tmp, &json)?;
+    if path.exists() {
+        let _ = std::fs::copy(&path, &bak);
+    }
+    #[cfg(target_os = "windows")]
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct SavedWindowState {
@@ -570,6 +613,21 @@ async fn send_alert_email(
 }
 
 #[tauri::command]
+fn load_user_prefs(
+    state: State<'_, DesktopState>,
+) -> std::collections::BTreeMap<String, String> {
+    load_user_prefs_from_dir(&state.data_dir)
+}
+
+#[tauri::command]
+fn save_user_prefs(
+    state: State<'_, DesktopState>,
+    entries: std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    save_user_prefs_to_dir(&state.data_dir, &entries).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn load_alert_phone_config(state: State<'_, DesktopState>) -> avalon_ingest::AlertPhoneConfig {
     avalon_ingest::load_alert_phone_config(&state.data_dir)
 }
@@ -784,6 +842,8 @@ fn main() {
             set_market_data_source,
             get_market_data_status,
             vest_rest_request,
+            load_user_prefs,
+            save_user_prefs,
             load_alert_email_config,
             save_alert_email_config,
             send_alert_email,

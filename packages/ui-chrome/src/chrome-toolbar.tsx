@@ -620,10 +620,9 @@ export function ChromeToolbar({
               </button>
             )}
           </div>
-          {/* Empty draggable titlebar region */}
+          {/* Empty draggable titlebar region (data-tauri-drag-region natively handles double-click zoom/maximize) */}
           <div
             data-tauri-drag-region
-            onDoubleClick={isTauriDesktop ? handleWindowToggleMaximize : undefined}
             className="h-full min-w-[48px] flex-1"
           />
           {/* Native-style integrated Windows Minimize / Maximize / Close controls */}

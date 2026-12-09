@@ -1594,9 +1594,9 @@ export function ChartSettingsDialog({
               <div>
                 <div className={SECTION_HDR_CLS}>Appearance</div>
                 <p className="mb-3 text-[12px] leading-relaxed text-[#9598a1]">
-                  Switch between dark, light, or your own custom colors across the app workspace.
+                  Switch between dark, light, system (follows OS theme), or your own custom colors across the app workspace.
                 </p>
-                <div role="radiogroup" aria-label="Theme mode" className="grid grid-cols-3 gap-2.5">
+                <div role="radiogroup" aria-label="Theme mode" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {APP_THEME_PRESETS.map((preset) => {
                     const active = (appAppearance.mode ?? appAppearance.preset) === preset.id;
                     return (
@@ -1633,6 +1633,35 @@ export function ChartSettingsDialog({
                       </button>
                     );
                   })}
+                  {(() => {
+                    const systemActive = (appAppearance.mode ?? appAppearance.preset) === "system";
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={systemActive}
+                        onClick={() =>
+                          onAppAppearanceChange?.(getAppAppearanceForMode("system"))
+                        }
+                        className={
+                          systemActive
+                            ? "flex flex-col gap-2 rounded-lg border border-white/30 bg-white/[0.08] p-3 text-left transition-colors"
+                            : "flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#16181f] p-3 text-left transition-colors hover:border-white/20"
+                        }
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[12px] font-medium text-[#f4f4f5]">System</span>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-white/15"
+                              style={{ background: "linear-gradient(135deg, #0e1014 50%, #f8f9fb 50%)" }}
+                            />
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-[#8b8f9c]">Follow OS theme</span>
+                      </button>
+                    );
+                  })()}
                   {(() => {
                     const customActive = (appAppearance.mode ?? appAppearance.preset) === "custom";
                     return (

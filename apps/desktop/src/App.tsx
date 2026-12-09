@@ -1,4 +1,24 @@
-import { ComparisonChart, LayoutPicker, initialSelection, layouts, readLayout, type ChartLayout } from "./components/chart-layout";
+import {
+  ComparisonChart,
+  LayoutPicker,
+  initialSelection,
+  layouts,
+  loadGridSyncSettings,
+  readLayout,
+  saveGridSyncSettings,
+  type ChartLayout,
+  type GridSyncSettings,
+} from "./components/chart-layout";
+import { WorkspaceSwitcher } from "./components/workspace-switcher";
+import { WidgetsPanel } from "./panels/widgets-panel";
+import {
+  createDefaultWorkspace,
+  loadWorkspacesState,
+  saveWorkspacesState,
+  type AvalonWorkspace,
+  type TerminalWidgetItem,
+  type WorkspacesState,
+} from "./workspaces/workspace-store";
 import { useAppUpdater } from "./updates/app-updater";
 import { DEFAULT_VWAP } from "./indicators/vwap-settings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -331,8 +351,75 @@ function loadStoredChartTemplates(): ChartSettingsTemplate[] {
 }
 
 
+const OVERLAY_VISIBILITY_STORAGE_KEY = "avalon.overlayVisibility.v1";
+const ACTIVE_STUDIES_STORAGE_KEY = "avalon.activeStudies.v1";
+const SHOW_VOLUME_STORAGE_KEY = "avalon.showVolume.v1";
+
+interface PersistedStudyEntry {
+  id: string;
+  label: string;
+  builtin: BuiltinStudyKind | null;
+  period: number;
+  luauScript: string | null;
+  config?: IndicatorConfig;
+}
+
+const DEFAULT_OVERLAY_VISIBILITY: OverlayVisibility = {
+  footprint: false,
+  vrvp: false,
+  tpo: false,
+  heatmap: false,
+  tradeBubbles: false,
+  deltaBubblesPro: false,
+  sessionVp: false,
+  cvdPane: false,
+  gexProfile: false,
+  expectedMove: false,
+  marketStructure: false,
+  vwapKeyLevels: false,
+  tradingSessions: false,
+};
+
+function loadPersistedOverlayVisibility(): OverlayVisibility {
+  if (typeof window === "undefined") return { ...DEFAULT_OVERLAY_VISIBILITY };
+  try {
+    const raw = window.localStorage.getItem(OVERLAY_VISIBILITY_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_OVERLAY_VISIBILITY };
+    const parsed = JSON.parse(raw) as Partial<OverlayVisibility>;
+    return { ...DEFAULT_OVERLAY_VISIBILITY, ...parsed };
+  } catch {
+    return { ...DEFAULT_OVERLAY_VISIBILITY };
+  }
+}
+
+function loadPersistedStudies(): PersistedStudyEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_STUDIES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is PersistedStudyEntry =>
+        Boolean(item) && typeof item === "object" && typeof (item as PersistedStudyEntry).id === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeFiniteSeries(values: readonly number[] | undefined): number[] {
+  if (!values || values.length === 0) return [];
+  const out = new Array<number>(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    out[i] = typeof v === "number" && Number.isFinite(v) ? v : 0;
+  }
+  return out;
+}
+
 function extractPriceSource(snap: ChartSeriesSnapshot, source: IndicatorPriceSource): number[] {
-  const closes = snap.closes;
+  const closes = sanitizeFiniteSeries(snap.closes);
   if (source === "close") return closes;
   const opens = snap.opens ?? closes;
   const highs = snap.highs ?? closes;
@@ -554,22 +641,102 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
   // Institutional layout & chart chrome state
   const [chartLayout, setChartLayout] = useState(readLayout);
+  const [gridSync, setGridSync] = useState<GridSyncSettings>(loadGridSyncSettings);
+  const [workspacesState, setWorkspacesState] = useState<WorkspacesState>(() =>
+    loadWorkspacesState({ symbol, timeframe, dataSource, chartLayout }),
+  );
+  const activeWorkspace = useMemo(
+    () =>
+      workspacesState.workspaces.find((w) => w.id === workspacesState.activeId) ??
+      workspacesState.workspaces[0],
+    [workspacesState],
+  );
   const [activePane, setActivePane] = useState(1);
   const watchlistVariantParam = new URLSearchParams(window.location.search).get("watchlist");
   const watchlistVariant = watchlistVariantParam === "compact" ? "compact" : "slim";
   const [comparisonSelections, setComparisonSelections] = useState(() => Object.fromEntries(
-    [2, 3, 4].map((pane) => [pane, initialSelection(pane, symbol, timeframe)]),
+    Array.from({ length: 15 }, (_, idx) => idx + 2).map((pane) => [pane, initialSelection(pane, symbol, timeframe)]),
   ) as Record<number, { symbol: string; timeframe: string }>);
   const [chartGridHost, setChartGridHost] = useState<HTMLDivElement | null>(null);
   const { rows, columns } = layouts[chartLayout];
+  const handleGridSyncChange = useCallback((next: GridSyncSettings) => {
+    setGridSync(next);
+    saveGridSyncSettings(next);
+  }, []);
   const selectLayout = useCallback((next: ChartLayout) => {
     setLayoutMode("focus");
     setChartLayout(next);
     setActivePane(1);
     try { localStorage.setItem("avalon.chartLayout.v1", next); } catch { /* Storage is optional. */ }
   }, []);
+
+  // Auto-save active workspace whenever symbol, timeframe, dataSource, chartLayout, or gridSync changes
+  useEffect(() => {
+    setWorkspacesState((prev) => {
+      const cur = prev.workspaces.find((w) => w.id === prev.activeId);
+      if (
+        cur &&
+        cur.symbol === symbol &&
+        cur.timeframe === timeframe &&
+        cur.dataSource === dataSource &&
+        cur.chartLayout === chartLayout &&
+        cur.gridSync.symbol === gridSync.symbol &&
+        cur.gridSync.interval === gridSync.interval &&
+        cur.gridSync.crosshair === gridSync.crosshair &&
+        cur.gridSync.time === gridSync.time
+      ) {
+        return prev;
+      }
+      const next: WorkspacesState = {
+        ...prev,
+        workspaces: prev.workspaces.map((w) =>
+          w.id === prev.activeId
+            ? {
+                ...w,
+                symbol,
+                timeframe,
+                dataSource,
+                chartLayout,
+                gridSync,
+                updatedAtMs: Date.now(),
+              }
+            : w,
+        ),
+      };
+      saveWorkspacesState(next);
+      return next;
+    });
+  }, [symbol, timeframe, dataSource, chartLayout, gridSync]);
+
+  const handleUpdateWorkspaceWidgets = useCallback((nextWidgets: TerminalWidgetItem[]) => {
+    setWorkspacesState((prev) => {
+      const next: WorkspacesState = {
+        ...prev,
+        workspaces: prev.workspaces.map((w) =>
+          w.id === prev.activeId ? { ...w, widgets: nextWidgets, updatedAtMs: Date.now() } : w,
+        ),
+      };
+      saveWorkspacesState(next);
+      return next;
+    });
+  }, []);
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("focus");
+  const [zenMode, setZenMode] = useState<boolean>(false);
   const [rightTab, setRightTab] = useState<RightDrawerTab>("watchlist");
+
+  // Alt+Z toggles distraction-free Zen / Simple Mode; Escape exits Zen Mode.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === "z" || e.key === "Z" || e.code === "KeyZ")) {
+        e.preventDefault();
+        setZenMode((v) => !v);
+      } else if (e.key === "Escape" && zenMode) {
+        setZenMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zenMode]);
   const [domSubTab, setDomSubTab] = useState<"dom" | "tape">("dom");
   // Prevent stale persisted Paper Sim positions (e.g. from paper_oms.sqlite) from ghost-appearing
   // when switching to a live market data provider unless the user actively submits a paper order
@@ -690,7 +857,13 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     if (typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("(prefers-color-scheme: light)");
     const syncSystemAppearance = () => {
-      if (!appearanceIsExplicitRef.current) setAppAppearance(getSystemAppAppearance());
+      setAppAppearance((prev) => {
+        const mode = prev.mode ?? prev.preset;
+        if (mode === "system" || !appearanceIsExplicitRef.current) {
+          return getSystemAppAppearance();
+        }
+        return prev;
+      });
     };
     media.addEventListener("change", syncSystemAppearance);
     return () => media.removeEventListener("change", syncSystemAppearance);
@@ -721,17 +894,35 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     setSettingsOpen(true);
   }, []);
   const [indicatorsOpen, setIndicatorsOpen] = useState<boolean>(false);
-  const [overlayVisibility, setOverlayVisibility] = useState<OverlayVisibility>({
-    footprint: false,
-    vrvp: false,
-    tpo: false,
-    heatmap: false,
-    tradeBubbles: false,
-    marketStructure: false,
-    vwapKeyLevels: false,
-    tradingSessions: false,
+  const [overlayVisibility, setOverlayVisibility] = useState<OverlayVisibility>(() =>
+    loadPersistedOverlayVisibility(),
+  );
+  const [showVolume, setShowVolume] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem(SHOW_VOLUME_STORAGE_KEY);
+      if (saved === "true") return true;
+      if (saved === "false") return false;
+    }
+    return chartSettings.statusLine.volume;
   });
-  const [showVolume, setShowVolume] = useState<boolean>(() => chartSettings.statusLine.volume);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(OVERLAY_VISIBILITY_STORAGE_KEY, JSON.stringify(overlayVisibility));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [overlayVisibility]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(SHOW_VOLUME_STORAGE_KEY, String(showVolume));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [showVolume]);
   const [candleStyle, setCandleStyle] = useState<CandleVisualStyle>(() => inferCandleStyle(chartSettings));
   const [barType, setBarType] = useState<ChartBarType>("candles");
 
@@ -1512,21 +1703,30 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           return next;
         });
       }
+      const meta = getSymbolMeta(symbol);
+      const liveMarkFromFeed = livePrices[symbol]?.last;
+      const closes = seriesSnapshotRef.current.closes;
+      const lastBarClose =
+        closes.length > 0 && Number.isFinite(closes[closes.length - 1])
+          ? closes[closes.length - 1]
+          : undefined;
+      const currentMarkPrice =
+        typeof liveMarkFromFeed === "number" && Number.isFinite(liveMarkFromFeed) && liveMarkFromFeed > 0
+          ? liveMarkFromFeed
+          : typeof lastBarClose === "number" && lastBarClose > 0
+            ? lastBarClose
+            : meta.basePrice;
+      const markPriceE9 = BigInt(Math.max(1, Math.round(currentMarkPrice * 1e9))).toString();
+
       let limitPrice: string | undefined;
       if (orderType === "limit") {
-        const meta = getSymbolMeta(symbol);
         const tickE9 = meta.tickSizeE9;
         const tickFloat = Number(tickE9) / 1e9;
         if (typeof explicitPrice === "number" && Number.isFinite(explicitPrice) && explicitPrice > 0) {
           const snappedTicks = BigInt(Math.max(1, Math.round(explicitPrice / tickFloat)));
           limitPrice = (snappedTicks * tickE9).toString();
         } else {
-          const closes = seriesSnapshotRef.current.closes;
-          const lastClose =
-            closes.length > 0 && Number.isFinite(closes[closes.length - 1])
-              ? closes[closes.length - 1]
-              : meta.basePrice;
-          const baseTicks = BigInt(Math.max(1, Math.round(lastClose / tickFloat)));
+          const baseTicks = BigInt(Math.max(1, Math.round(currentMarkPrice / tickFloat)));
           const offsetTicks = side === "buy" ? -2n : 2n;
           const limitTicks = baseTicks + offsetTicks > 0n ? baseTicks + offsetTicks : 1n;
           limitPrice = (limitTicks * tickE9).toString();
@@ -1539,6 +1739,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           order_type: orderType,
           qty_e9: BigInt(Math.max(1, Math.round((qty ?? 0.5) * 1e9))).toString(),
           limit_price_e9: limitPrice,
+          mark_price_e9: markPriceE9,
         })
         .then((nextAccount) => {
           setAccount(nextAccount);
@@ -1556,10 +1757,18 @@ export function App({ transport: providedTransport, launchComplete = true }: App
               }
             }
           }
+          const actionLabel = orderType === "market" ? "Filled" : "Placed";
+          const modeLabel = dataSource === "paper_sim" ? "Sim" : "Sim Forward-Test";
+          chartHistoryActionsRef.current?.showToast?.(
+            `${modeLabel} ${actionLabel}: ${side.toUpperCase()} ${(qty ?? 0.5).toFixed(2)} ${formatDisplaySymbol(symbol)} @ ${currentMarkPrice.toLocaleString("en-US", { minimumFractionDigits: meta.decimals, maximumFractionDigits: meta.decimals })}`,
+          );
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          chartHistoryActionsRef.current?.showToast?.(`Order rejected: ${msg}`);
+        });
     },
-    [transport, symbol, handleUpdateOrderBracket],
+    [transport, symbol, dataSource, livePrices, handleUpdateOrderBracket],
   );
 
   const handleKillSwitch = useCallback(() => {
@@ -1943,10 +2152,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         id,
         builtin: kind,
         period: latest?.period ?? period,
-        closes: extractPriceSource(snap, latest?.source ?? (kind === "vwap" ? "hlc3" : "close")),
-        volumes: snap.volumes,
-        buy_volumes: snap.buyVolumes,
-        sell_volumes: snap.sellVolumes,
+        closes: sanitizeFiniteSeries(extractPriceSource(snap, latest?.source ?? (kind === "vwap" ? "hlc3" : "close"))),
+        volumes: sanitizeFiniteSeries(snap.volumes),
+        buy_volumes: sanitizeFiniteSeries(snap.buyVolumes),
+        sell_volumes: sanitizeFiniteSeries(snap.sellVolumes),
       };
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
@@ -1990,10 +2199,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       const req: StudyRunRequest = {
         id,
         luau_script: script,
-        closes: extractPriceSource(snap, latest?.source ?? "close"),
-        volumes: snap.volumes,
-        buy_volumes: snap.buyVolumes,
-        sell_volumes: snap.sellVolumes,
+        closes: sanitizeFiniteSeries(extractPriceSource(snap, latest?.source ?? "close")),
+        volumes: sanitizeFiniteSeries(snap.volumes),
+        buy_volumes: sanitizeFiniteSeries(snap.buyVolumes),
+        sell_volumes: sanitizeFiniteSeries(snap.sellVolumes),
       };
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
@@ -2066,24 +2275,27 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       studyRevision.current.set(nextCfg.id, revision);
       setStudyError(null);
       const snap = seriesSnapshotRef.current;
-      const sourceSeries = extractPriceSource(snap, nextCfg.source);
+      const sourceSeries = sanitizeFiniteSeries(extractPriceSource(snap, nextCfg.source));
+      const safeVolumes = sanitizeFiniteSeries(snap.volumes);
+      const safeBuyVolumes = sanitizeFiniteSeries(snap.buyVolumes);
+      const safeSellVolumes = sanitizeFiniteSeries(snap.sellVolumes);
       const req: StudyRunRequest = nextCfg.luauScript
         ? {
             id: nextCfg.id,
             luau_script: nextCfg.luauScript,
             closes: sourceSeries,
-            volumes: snap.volumes,
-            buy_volumes: snap.buyVolumes,
-            sell_volumes: snap.sellVolumes,
+            volumes: safeVolumes,
+            buy_volumes: safeBuyVolumes,
+            sell_volumes: safeSellVolumes,
           }
         : {
             id: nextCfg.id,
             builtin: nextCfg.builtin ?? "sma",
             period: nextCfg.period,
             closes: sourceSeries,
-            volumes: snap.volumes,
-            buy_volumes: snap.buyVolumes,
-            sell_volumes: snap.sellVolumes,
+            volumes: safeVolumes,
+            buy_volumes: safeBuyVolumes,
+            sell_volumes: safeSellVolumes,
           };
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
@@ -2195,6 +2407,49 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   activeStudiesRef.current = activeStudies;
   const studyConfigsRef = useRef(effectiveStudyConfigs);
   studyConfigsRef.current = effectiveStudyConfigs;
+  const studiesRestoredRef = useRef(false);
+
+  // Persist active built-in and Luau studies so they survive reloads and app updates
+  useEffect(() => {
+    if (!studiesRestoredRef.current) return;
+    if (typeof window === "undefined") return;
+    try {
+      const entries: PersistedStudyEntry[] = activeStudies.map((st) => {
+        const cfg = studyConfigs[st.id];
+        const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
+        const parsedPeriod = Number.parseInt(st.id.split("-")[1] ?? "14", 10);
+        return {
+          id: st.id,
+          label: cfg?.label ?? st.label,
+          builtin: cfg?.luauScript ? null : (cfg?.builtin ?? (st.id.startsWith("luau") ? null : kindPrefix)),
+          period: cfg?.period ?? (Number.isFinite(parsedPeriod) ? parsedPeriod : 14),
+          luauScript: cfg?.luauScript ?? null,
+          config: cfg,
+        };
+      });
+      window.localStorage.setItem(ACTIVE_STUDIES_STORAGE_KEY, JSON.stringify(entries));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [activeStudies, studyConfigs]);
+
+  // Restore persisted studies on startup
+  useEffect(() => {
+    if (studiesRestoredRef.current) return;
+    studiesRestoredRef.current = true;
+    const saved = loadPersistedStudies();
+    if (saved.length === 0) return;
+    for (const entry of saved) {
+      if (entry.config) {
+        setStudyConfigs((prev) => ({ ...prev, [entry.id]: entry.config! }));
+      }
+      if (entry.luauScript) {
+        handleRunLuauStudy(entry.luauScript, entry.id, entry.label);
+      } else if (entry.builtin) {
+        handleRunBuiltinStudy(entry.builtin, entry.period);
+      }
+    }
+  }, [handleRunBuiltinStudy, handleRunLuauStudy]);
 
   const handleSeriesUpdated = useCallback(() => {
     const studies = activeStudiesRef.current;
@@ -2205,7 +2460,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     for (const st of studies) {
       const cfg = configs[st.id];
       const revision = studyRevision.current.get(st.id);
-      const sourceSeries = extractPriceSource(snap, cfg?.source ?? "close");
+      const sourceSeries = sanitizeFiniteSeries(extractPriceSource(snap, cfg?.source ?? "close"));
+      const safeVolumes = sanitizeFiniteSeries(snap.volumes);
+      const safeBuyVolumes = sanitizeFiniteSeries(snap.buyVolumes);
+      const safeSellVolumes = sanitizeFiniteSeries(snap.sellVolumes);
       const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
       const parsedPeriod = Number.parseInt(st.id.split("-")[1] ?? "14", 10);
       const req: StudyRunRequest = cfg?.luauScript
@@ -2213,18 +2471,18 @@ export function App({ transport: providedTransport, launchComplete = true }: App
             id: st.id,
             luau_script: cfg.luauScript,
             closes: sourceSeries,
-            volumes: snap.volumes,
-            buy_volumes: snap.buyVolumes,
-            sell_volumes: snap.sellVolumes,
+            volumes: safeVolumes,
+            buy_volumes: safeBuyVolumes,
+            sell_volumes: safeSellVolumes,
           }
         : {
             id: st.id,
             builtin: cfg?.builtin ?? kindPrefix,
             period: cfg?.period ?? (Number.isFinite(parsedPeriod) ? parsedPeriod : 14),
             closes: sourceSeries,
-            volumes: snap.volumes,
-            buy_volumes: snap.buyVolumes,
-            sell_volumes: snap.sellVolumes,
+            volumes: safeVolumes,
+            buy_volumes: safeBuyVolumes,
+            sell_volumes: safeSellVolumes,
           };
       void transport
         .invokeJson<StudyRunRequest, StudyRunResponse>("run_study", req)
@@ -2703,6 +2961,51 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         color: "#60a5fa",
       });
     }
+    if (overlayVisibility.deltaBubblesPro) {
+      items.push({
+        id: "deltaBubblesPro",
+        label: "Delta Bubbles Pro",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("deltaBubblesPro"),
+        color: "#ec4899",
+      });
+    }
+    if (overlayVisibility.sessionVp) {
+      items.push({
+        id: "sessionVp",
+        label: "Session Volume Profile (SVP)",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("sessionVp"),
+        color: "#38bdf8",
+      });
+    }
+    if (overlayVisibility.cvdPane) {
+      items.push({
+        id: "cvdPane",
+        label: "CVD & Volume Delta Pane",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("cvdPane"),
+        color: "#22d3ee",
+      });
+    }
+    if (overlayVisibility.gexProfile) {
+      items.push({
+        id: "gexProfile",
+        label: "Deribit GEX Profile",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("gexProfile"),
+        color: "#34d399",
+      });
+    }
+    if (overlayVisibility.expectedMove) {
+      items.push({
+        id: "expectedMove",
+        label: "Deribit Expected Move",
+        kind: "orderflow",
+        hidden: indicatorHiddenState.hiddenOrderflowLayers.has("expectedMove"),
+        color: "#818cf8",
+      });
+    }
     for (const st of activeStudies) {
       items.push({
         id: st.id,
@@ -2772,8 +3075,13 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     />
   );
 
+  const hasActivePaperForCurrentSymbol =
+    Boolean(account.net_position_e9[symbol] && account.net_position_e9[symbol] !== "0") ||
+    account.orders.some((o) => o.symbol === symbol && o.status === "working");
   const showPaperOnChart =
-    dataSource === "paper_sim" || liveFeedPaperTradingActive.has(dataSource);
+    dataSource === "paper_sim" ||
+    liveFeedPaperTradingActive.has(dataSource) ||
+    hasActivePaperForCurrentSymbol;
   const emptyOrdersRef = useRef<typeof account.orders>([]);
   const chartActiveOrders = showPaperOnChart ? account.orders : emptyOrdersRef.current;
   const currentSymbolLastPrice = livePrices[symbol]?.last;
@@ -2795,7 +3103,103 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       className={`flex h-screen w-screen flex-col overflow-hidden bg-[var(--app-chrome-bg,#131722)] text-[#d1d4dc] ${isResizingRightDrawer ? "select-none cursor-col-resize" : ""}`}
     >
       <ChromeToolbar
-        layoutControl={<LayoutPicker value={layoutMode === "focus" ? chartLayout : "single"} onChange={selectLayout} />}
+        layoutControl={
+          <div className="flex items-center gap-1">
+            <WorkspaceSwitcher
+              workspaces={workspacesState.workspaces}
+              activeId={workspacesState.activeId}
+              onSelect={(id) => {
+                const target = workspacesState.workspaces.find((w) => w.id === id);
+                if (!target) return;
+                setWorkspacesState((prev) => {
+                  const next = { ...prev, activeId: id };
+                  saveWorkspacesState(next);
+                  return next;
+                });
+                selectLayout(target.chartLayout);
+                handleGridSyncChange(target.gridSync);
+                setTimeframe(target.timeframe);
+                if (target.symbol !== symbol) handleSymbolChange(target.symbol);
+                if (target.dataSource !== dataSource) handleDataSourceChange(target.dataSource);
+              }}
+              onCreate={(name) => {
+                const created = createDefaultWorkspace({
+                  name,
+                  symbol,
+                  timeframe,
+                  dataSource,
+                  chartLayout,
+                  gridSync,
+                });
+                setWorkspacesState((prev) => {
+                  const next = {
+                    activeId: created.id,
+                    workspaces: [...prev.workspaces, created],
+                  };
+                  saveWorkspacesState(next);
+                  return next;
+                });
+              }}
+              onRename={(id, name) => {
+                setWorkspacesState((prev) => {
+                  const next = {
+                    ...prev,
+                    workspaces: prev.workspaces.map((w) => (w.id === id ? { ...w, name } : w)),
+                  };
+                  saveWorkspacesState(next);
+                  return next;
+                });
+              }}
+              onDuplicate={(id) => {
+                const src = workspacesState.workspaces.find((w) => w.id === id);
+                if (!src) return;
+                const copy = createDefaultWorkspace({
+                  ...src,
+                  id: undefined,
+                  name: `${src.name} Copy`,
+                });
+                setWorkspacesState((prev) => {
+                  const next = {
+                    activeId: copy.id,
+                    workspaces: [...prev.workspaces, copy],
+                  };
+                  saveWorkspacesState(next);
+                  return next;
+                });
+              }}
+              onDelete={(id) => {
+                setWorkspacesState((prev) => {
+                  if (prev.workspaces.length <= 1) return prev;
+                  const remaining = prev.workspaces.filter((w) => w.id !== id);
+                  const nextActive = prev.activeId === id ? remaining[0].id : prev.activeId;
+                  const next = { activeId: nextActive, workspaces: remaining };
+                  saveWorkspacesState(next);
+                  return next;
+                });
+              }}
+              onImport={(imported: AvalonWorkspace) => {
+                setWorkspacesState((prev) => {
+                  const next = {
+                    activeId: imported.id,
+                    workspaces: [...prev.workspaces, imported],
+                  };
+                  saveWorkspacesState(next);
+                  return next;
+                });
+                selectLayout(imported.chartLayout);
+                handleGridSyncChange(imported.gridSync);
+                setTimeframe(imported.timeframe);
+                if (imported.symbol !== symbol) handleSymbolChange(imported.symbol);
+              }}
+            />
+            <LayoutPicker
+              value={layoutMode === "focus" ? chartLayout : "single"}
+              onChange={selectLayout}
+              gridSync={gridSync}
+              onGridSyncChange={handleGridSyncChange}
+            />
+          </div>
+        }
         symbol={formatDisplaySymbol(focusedSelection.symbol)}
         timeframe={focusedSelection.timeframe}
         bootConfig={bootConfig}
@@ -2864,6 +3268,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           Number(overlayVisibility.tpo) +
           Number(Boolean(overlayVisibility.heatmap)) +
           Number(Boolean(overlayVisibility.tradeBubbles)) +
+          Number(Boolean(overlayVisibility.deltaBubblesPro)) +
+          Number(Boolean(overlayVisibility.sessionVp)) +
+          Number(Boolean(overlayVisibility.cvdPane)) +
+          Number(Boolean(overlayVisibility.gexProfile)) +
+          Number(Boolean(overlayVisibility.expectedMove)) +
           Number(Boolean(overlayVisibility.marketStructure)) +
           Number(Boolean(overlayVisibility.vwapKeyLevels)) +
           Number(Boolean(overlayVisibility.tradingSessions))
@@ -3055,14 +3464,19 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                       magnetEnabled, drawingsLocked, drawingsHidden, favoriteTools, stayInDrawingMode, activeIconStamp,
                       showFloatingBar: false,
                     }}
-                    primarySymbol={symbol} selection={comparisonSelections[pane]} primaryTransport={transport}
+                    primarySymbol={symbol}
+                    selection={{
+                      symbol: gridSync.symbol ? symbol : (comparisonSelections[pane]?.symbol ?? symbol),
+                      timeframe: gridSync.interval ? timeframe : (comparisonSelections[pane]?.timeframe ?? timeframe),
+                    }}
+                    primaryTransport={transport}
                     primarySource={dataSource} primaryReady={marketStreamReady} />
                 </section>)}
               </div>
               {statusBarNode}
             </div>
 
-            {rightTab !== null && (
+            {!zenMode && rightTab !== null && (
               <div
                 style={{ width: `${rightTab === "watchlist" && watchlistVariantParam === "compact" ? 296 : activeDrawerWidth}px` }}
                 className="relative flex shrink-0 flex-col border-l border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)]"
@@ -3346,6 +3760,15 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     </div>
                   </div>
                 )}
+                {rightTab === "widgets" && (
+                  <WidgetsPanel
+                    symbol={symbol}
+                    transport={transport}
+                    widgets={activeWorkspace?.widgets ?? []}
+                    onWidgetsChange={handleUpdateWorkspaceWidgets}
+                    onCollapse={() => setRightTab(null)}
+                  />
+                )}
                 {(rightTab === "trade" ||
                   rightTab === "studies" ||
                   rightTab === "provenance") && (
@@ -3376,6 +3799,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                     settings={settings}
                     exportedToml={exportedToml}
                     replayMode={replayOpen}
+                    isLiveMarketData={dataSource !== "paper_sim"}
                     replayAvailableMargin={replayOpen ? Math.max(0, backtestSummary.equity) : undefined}
                     draftLimitOrder={draftLimitOrder}
                     onDraftLimitOrderChange={setDraftLimitOrder}
@@ -3611,6 +4035,11 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           tpo: overlayVisibility.tpo,
           heatmap: Boolean(overlayVisibility.heatmap),
           tradeBubbles: Boolean(overlayVisibility.tradeBubbles),
+          deltaBubblesPro: Boolean(overlayVisibility.deltaBubblesPro),
+          sessionVp: Boolean(overlayVisibility.sessionVp),
+          cvdPane: Boolean(overlayVisibility.cvdPane),
+          gexProfile: Boolean(overlayVisibility.gexProfile),
+          expectedMove: Boolean(overlayVisibility.expectedMove),
           marketStructure: Boolean(overlayVisibility.marketStructure),
           vwapKeyLevels: Boolean(overlayVisibility.vwapKeyLevels),
           tradingSessions: Boolean(overlayVisibility.tradingSessions),

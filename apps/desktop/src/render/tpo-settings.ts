@@ -15,6 +15,18 @@ export const DEFAULT_TPO_SETTINGS = {
   letterColor: "#f1edf8",
   pocLineColor: "#da829b",
   valueAreaLineColor: "#a099ba",
+  // OpenMarket Market Profile structure & level upgrades
+  showInitialBalance: true,
+  ibMinutes: 60,
+  showIbLines: false,
+  showPoorExtremes: true,
+  showSinglePrints: true,
+  showPriorSessionLevels: false,
+  nakedPocExtension: false,
+  showMidpoint: false,
+  fillValueArea: false,
+  highlightStartEnd: false,
+  showDayType: false,
 };
 
 export type TpoSettings = typeof DEFAULT_TPO_SETTINGS;
@@ -41,10 +53,28 @@ export function loadTpoSettings(): TpoSettings {
         settings[key] = saved[key];
       }
     }
-    for (const key of ["letters", "pocLine", "valueAreaLines", "intradayOnly", "periodGradient", "cellGrid"] as const) {
+    for (const key of [
+      "letters",
+      "pocLine",
+      "valueAreaLines",
+      "intradayOnly",
+      "periodGradient",
+      "cellGrid",
+      "showInitialBalance",
+      "showIbLines",
+      "showPoorExtremes",
+      "showSinglePrints",
+      "showPriorSessionLevels",
+      "nakedPocExtension",
+      "showMidpoint",
+      "fillValueArea",
+      "highlightStartEnd",
+      "showDayType",
+    ] as const) {
       if (typeof saved[key] === "boolean") settings[key] = saved[key];
     }
     if ([30, 60, 120, 240].includes(saved.blockMinutes)) settings.blockMinutes = saved.blockMinutes;
+    if ([30, 60, 90, 120].includes(saved.ibMinutes)) settings.ibMinutes = saved.ibMinutes;
     if (Number.isInteger(saved.valueArea) && saved.valueArea >= 1 && saved.valueArea <= 100) {
       settings.valueArea = saved.valueArea;
     }
