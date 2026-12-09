@@ -1,8 +1,8 @@
 use crate::atvault::StorageError;
-use avalon_core::NormalizedTick;
 use arrow::array::{Int64Array, UInt8Array, UInt32Array, UInt64Array};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
+use avalon_core::NormalizedTick;
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::basic::{Compression, Encoding, ZstdLevel};

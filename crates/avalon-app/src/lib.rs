@@ -537,14 +537,15 @@ impl AvalonRuntime {
         if trimmed_symbol.is_empty() {
             return Err("instrument symbol must not be empty".into());
         }
-        let (inst_id, default_base_price_e9) = if let Some(meta) = symbol_meta_by_name(trimmed_symbol) {
-            (meta.id, meta.base_price_e9)
-        } else {
-            let dyn_id = Self::dynamic_instrument_id(trimmed_symbol);
-            self.dynamic_symbols
-                .insert(dyn_id.0, trimmed_symbol.to_string());
-            (dyn_id, 100_000_000_000)
-        };
+        let (inst_id, default_base_price_e9) =
+            if let Some(meta) = symbol_meta_by_name(trimmed_symbol) {
+                (meta.id, meta.base_price_e9)
+            } else {
+                let dyn_id = Self::dynamic_instrument_id(trimmed_symbol);
+                self.dynamic_symbols
+                    .insert(dyn_id.0, trimmed_symbol.to_string());
+                (dyn_id, 100_000_000_000)
+            };
 
         let side = match payload.side.as_str() {
             "buy" => OrderSide::Buy,

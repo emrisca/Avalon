@@ -626,10 +626,8 @@ mod tests {
     #[test]
     fn atvault_streaming_replay_session_preserves_sha256() {
         let ticks = sample_ticks(1_200);
-        let path = std::env::temp_dir().join(format!(
-            "avalon_replay_test_{}.atvault",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("avalon_replay_test_{}.atvault", std::process::id()));
         let _ = std::fs::remove_file(&path);
         // Write multiple compressed blocks to verify multi-block streaming
         append_atvault_block(&path, &ticks[..500]).unwrap();

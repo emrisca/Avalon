@@ -4,8 +4,7 @@
 mod updater;
 
 use avalon_app::{
-    AvalonRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto,
-    PaperOrderSubmission,
+    AvalonRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto, PaperOrderSubmission,
 };
 use avalon_core::ResolvedSetting;
 use avalon_ipc::{WorkspacePatch, WorkspacePatchResult, WorkspaceState};
@@ -83,7 +82,8 @@ fn load_user_prefs_from_dir(
     let backup = data_dir.join(USER_PREFS_BAK_FILE);
     for candidate in [&primary, &backup] {
         if let Ok(raw) = std::fs::read_to_string(candidate)
-            && let Ok(map) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw)
+            && let Ok(map) =
+                serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw)
         {
             return map;
         }
@@ -613,9 +613,7 @@ async fn send_alert_email(
 }
 
 #[tauri::command]
-fn load_user_prefs(
-    state: State<'_, DesktopState>,
-) -> std::collections::BTreeMap<String, String> {
+fn load_user_prefs(state: State<'_, DesktopState>) -> std::collections::BTreeMap<String, String> {
     load_user_prefs_from_dir(&state.data_dir)
 }
 
@@ -904,8 +902,7 @@ mod tests {
 
     #[test]
     fn window_state_round_trips_and_rejects_invalid_sizes() {
-        let dir =
-            std::env::temp_dir().join(format!("avalon-winstate-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("avalon-winstate-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
         let saved = SavedWindowState {

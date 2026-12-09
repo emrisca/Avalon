@@ -632,7 +632,8 @@ async fn run_live_feed_loop(
         let subs = build_subscribe_messages(&cfg);
         let mut sub_failed = false;
         for msg in subs {
-            let send_res = timeout(Duration::from_secs(5), ws.send(Message::Text(msg.into()))).await;
+            let send_res =
+                timeout(Duration::from_secs(5), ws.send(Message::Text(msg.into()))).await;
             match send_res {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => {
@@ -709,7 +710,9 @@ async fn run_live_feed_loop(
                 let ping_res = if cfg.source == FeedSource::VestMarkets {
                     let _ = timeout(
                         Duration::from_secs(3),
-                        ws.send(Message::Text(r#"{"method":"PING","params":[],"id":0}"#.into())),
+                        ws.send(Message::Text(
+                            r#"{"method":"PING","params":[],"id":0}"#.into(),
+                        )),
                     )
                     .await;
                     timeout(
@@ -756,7 +759,8 @@ async fn run_live_feed_loop(
                 Ok(m) => m,
                 Err(e) => {
                     let err_str = e.to_string();
-                    let is_benign_reset = err_str.contains("Connection reset without closing handshake")
+                    let is_benign_reset = err_str
+                        .contains("Connection reset without closing handshake")
                         || err_str.contains("ResetWithoutClosingHandshake")
                         || err_str.contains("connection reset by peer");
                     if is_benign_reset {
@@ -1970,13 +1974,29 @@ mod tests {
                 "trades": [{"product_id":"BTC-USD","price":"95000","size":"0.1","side":"SELL","time":"2026-11-27T02:00:02.000000Z"}]
             }]
         });
-        assert!(handle_coinbase_message(&snap, &cfg, &mut sequence, &mut producer, &metrics));
+        assert!(handle_coinbase_message(
+            &snap,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
         assert_eq!(sequence, Some(1));
 
         // Interleaved subscriptions ack + heartbeats increment connection-wide sequence_num
-        for (ch, sn) in [("subscriptions", 1u64), ("heartbeats", 2), ("heartbeats", 3)] {
+        for (ch, sn) in [
+            ("subscriptions", 1u64),
+            ("heartbeats", 2),
+            ("heartbeats", 3),
+        ] {
             let ctrl = serde_json::json!({"channel": ch, "sequence_num": sn});
-            assert!(handle_coinbase_message(&ctrl, &cfg, &mut sequence, &mut producer, &metrics));
+            assert!(handle_coinbase_message(
+                &ctrl,
+                &cfg,
+                &mut sequence,
+                &mut producer,
+                &metrics
+            ));
         }
         assert_eq!(sequence, Some(4));
 
@@ -1989,7 +2009,13 @@ mod tests {
                 "trades": [{"product_id":"BTC-USD","price":"95001","size":"0.2","side":"BUY","time":"2026-11-27T02:00:03.000000Z"}]
             }]
         });
-        assert!(handle_coinbase_message(&next, &cfg, &mut sequence, &mut producer, &metrics));
+        assert!(handle_coinbase_message(
+            &next,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
         assert_eq!(sequence, Some(5));
         assert_eq!(metrics.book_state(), BookState::Live);
     }
@@ -2462,7 +2488,12 @@ mod tests {
         handle.stop();
         println!(
             "VEST_LIVE_5S_SMOKE connected={} trades={trades} l2={l2s} ohlc={ohlcs} bid={sample_bid} ask={sample_ask} parse_errs={} drops={} state={:?} err={:?} statuses={:?}",
-            st.connected, st.parse_errors, st.dropped_events, st.book_state, st.last_error, statuses
+            st.connected,
+            st.parse_errors,
+            st.dropped_events,
+            st.book_state,
+            st.last_error,
+            statuses
         );
         assert!(l2s > 0 || trades > 0, "expected live Vest Markets events");
     }
