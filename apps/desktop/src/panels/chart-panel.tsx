@@ -1,3 +1,8 @@
+import {
+  fetchNodeHeatmap,
+  fetchNodeTrades,
+  heatmapStepSecForTimeframe,
+} from "../data/avalon-node-client";
 import { futureGridOffsets } from "../render/future-grid";
 import type { CursorStyle } from "../components/left-drawing-rail";
 import type { BacktestMarker, BacktestPosition } from "../replay/backtest-engine";
@@ -202,6 +207,7 @@ import { HeatmapSettingsDialog } from "../components/heatmap-settings-dialog";
 import { TradeBubblesSettingsDialog } from "../components/trade-bubbles-settings-dialog";
 import { FootprintSettingsDialog } from "../components/footprint-settings-dialog";
 import { DeltaBubblesProSettingsDialog } from "../components/delta-bubbles-pro-settings-dialog";
+import { DeltaProfileSettingsDialog } from "../components/delta-profile-settings-dialog";
 import {
   drawDeltaBubblesProOverlay,
   loadDeltaBubblesProSettings,
@@ -209,6 +215,12 @@ import {
   type DeltaBubblesProSettings,
 } from "../render/delta-bubbles-pro";
 import { drawSessionVolumeProfileOverlay } from "../render/session-volume-profile";
+import {
+  drawDeltaProfile,
+  loadDeltaProfileSettings,
+  saveDeltaProfileSettings,
+  type DeltaProfileSettings,
+} from "../render/delta-profile";
 import { drawCvdPaneOverlay } from "../render/cvd-pane";
 import { drawExpectedMoveOverlay, drawGexProfileOverlay } from "../render/gex-profile";
 import {
@@ -298,6 +310,14 @@ export interface ChartHistoryActions {
   getCurrentPrice?: () => number | undefined;
   showToast?: (msg: string) => void;
   selectDrawing?: (id: string | null) => void;
+  addDrawing?: (
+    kind: PlacedDrawingKind,
+    symbol: string,
+    anchors: AnchorPoint[],
+    color?: string,
+    label?: string,
+    lineStyle?: "solid" | "dashed" | "dotted",
+  ) => DrawingObject | null;
   updateDrawing?: (id: string, patch: Partial<DrawingObject>) => void;
   deleteDrawing?: (id: string) => void;
   openDrawingSettings?: (id: string) => void;
@@ -410,6 +430,7 @@ export interface ChartPanelProps {
   /** Render legacy inline toolbar when used standalone */
   /** Active market data source (`paper_sim` stays 100% offline per SV-01) */
   dataSource?: MarketDataSourceId;
+  remoteNodeUrl?: string;
   marketStreamReady?: boolean;
   externalLiveTick?: { symbol: string; price: number; tsMs: number } | null;
   /** Called after historical OHLC backfill or throttled live updates so active studies recompute */
@@ -769,7 +790,7 @@ export function ActiveIndicatorsLegend({
 
           {activeOrderflowRows.map((layer) => {
             const hidden = hiddenOrderflowLayers.has(layer.key);
-            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles" || layer.key === "footprint" || layer.key === "deltaBubblesPro"));
+            const hasSettings = Boolean(onOpenOrderflowSettings && (layer.key === "tpo" || layer.key === "vrvp" || layer.key === "vwapKeyLevels" || layer.key === "tradingSessions" || layer.key === "heatmap" || layer.key === "tradeBubbles" || layer.key === "footprint" || layer.key === "deltaBubblesPro" || layer.key === "deltaProfile"));
             return (
               <div
                 key={layer.key}
@@ -1258,8 +1279,11 @@ interface PrimitiveDrawContext {
   getTradeBubblesSettings: () => TradeBubblesSettings;
   getFootprintProSettings: () => FootprintProSettings;
   getDeltaBubblesProSettings: () => DeltaBubblesProSettings;
+  getDeltaProfileSettings: () => DeltaProfileSettings;
   getDeribitOptionsSnapshot: () => DeribitOptionsSnapshot | null;
   getHiddenOrderflowLayers: () => ReadonlySet<keyof OverlayVisibility>;
+  /** Synchronously aligns DOM alert & order/TP/SL pills on every LWC frame (pan, zoom, price-scale drag). */
+  onFrameSync?: () => void;
 }
 
 class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
@@ -1679,6 +1703,41 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
             !this.source.getHiddenOrderflowLayers().has("sessionVp")
           ) {
             drawSessionVolumeProfileOverlay(context, w, h, candles, bridge);
+          }
+          if (
+            data.visibility.deltaProfile &&
+            !this.source.getHiddenOrderflowLayers().has("deltaProfile") &&
+            candles.length > 0
+          ) {
+            const volumes = this.source.getVolumes();
+            const volByTime = new Map<number, number>();
+            for (let vi = 0; vi < volumes.length; vi++) {
+              volByTime.set(Number(volumes[vi].time), volumes[vi].value);
+            }
+            const dpCandles = candles.map((c) => ({
+              time: Number(c.time),
+              open: c.open,
+              high: c.high,
+              low: c.low,
+              close: c.close,
+              volume: volByTime.get(Number(c.time)) ?? 0,
+            }));
+            const fromSec =
+              typeof range?.from === "number" ? range.from : dpCandles[0].time;
+            const toSec =
+              typeof range?.to === "number" ? range.to : dpCandles[dpCandles.length - 1].time;
+            drawDeltaProfile(
+              context,
+              w,
+              h,
+              bridge,
+              dpCandles,
+              data.footprints,
+              data.tickSizeFloat,
+              fromSec,
+              toSec,
+              this.source.getDeltaProfileSettings(),
+            );
           }
           if (
             data.visibility.gexProfile &&
@@ -2113,7 +2172,8 @@ class OrderflowAndDrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   public updateAllViews(): void {
-    // Coordinates are read synchronously from LWC scales during draw()
+    // Sync DOM alert/order/TP/SL pills in the exact same frame as LWC pan, zoom, and price-scale drag.
+    this.source.onFrameSync?.();
   }
 
   public paneViews(): readonly IPrimitivePaneView[] {
@@ -2209,6 +2269,7 @@ export function ChartPanel({
   showVolume: controlledShowVolume,
   onShowVolumeChange,
   dataSource = "paper_sim",
+  remoteNodeUrl = "",
   marketStreamReady = true,
   externalLiveTick = null,
   onSeriesUpdated,
@@ -2319,7 +2380,46 @@ export function ChartPanel({
     setLocalShowVolume(next);
     onShowVolumeChange?.(next);
   };
-  const [volumeHidden, setVolumeHidden] = useState<boolean>(false);
+  const hiddenStorageKey =
+    paneId > 1 ? `avalon.hiddenIndicators.v1.pane${paneId}` : "avalon.hiddenIndicators.v1";
+  const initialHiddenState = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(hiddenStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          volumeHidden?: boolean;
+          hiddenOrderflowLayers?: string[];
+          hiddenStudyIds?: string[];
+          legendExpanded?: boolean;
+        };
+        return {
+          volumeHidden: Boolean(parsed.volumeHidden),
+          hiddenOrderflowLayers: new Set(
+            Array.isArray(parsed.hiddenOrderflowLayers)
+              ? (parsed.hiddenOrderflowLayers as Array<keyof OverlayVisibility>)
+              : [],
+          ),
+          hiddenStudyIds: new Set(
+            Array.isArray(parsed.hiddenStudyIds) ? parsed.hiddenStudyIds.map(String) : [],
+          ),
+          legendExpanded:
+            typeof parsed.legendExpanded === "boolean" ? parsed.legendExpanded : true,
+        };
+      }
+    } catch {
+      // ignore corrupt storage
+    }
+    return {
+      volumeHidden: false,
+      hiddenOrderflowLayers: new Set<keyof OverlayVisibility>(),
+      hiddenStudyIds: new Set<string>(),
+      legendExpanded: true,
+    };
+  }, [hiddenStorageKey]);
+
+  const [volumeHidden, setVolumeHidden] = useState<boolean>(
+    () => initialHiddenState.volumeHidden,
+  );
   const [volumeSettingsOpen, setVolumeSettingsOpen] = useState(false);
   const [savedVolumeConfig, setVolumeConfig] = useState<IndicatorConfig>(() => {
     const defaults: IndicatorConfig = { id: "volume", label: "Volume", period: 20, source: "close",
@@ -2347,11 +2447,13 @@ export function ChartPanel({
   volumeActiveRef.current = volumeActive;
 
   const [hiddenOrderflowLayers, setHiddenOrderflowLayers] = useState<Set<keyof OverlayVisibility>>(
-    () => new Set(),
+    () => new Set(initialHiddenState.hiddenOrderflowLayers),
   );
   const hiddenOrderflowRef = useRef<ReadonlySet<keyof OverlayVisibility>>(hiddenOrderflowLayers);
   hiddenOrderflowRef.current = hiddenOrderflowLayers;
-  const [indicatorsLegendExpanded, setIndicatorsLegendExpanded] = useState<boolean>(true);
+  const [indicatorsLegendExpanded, setIndicatorsLegendExpanded] = useState<boolean>(
+    () => initialHiddenState.legendExpanded,
+  );
   const [contextMenu, setContextMenu] = useState<ChartContextMenuState | null>(null);
   const [lockCursorByTime, setLockCursorByTime] = useState<boolean>(false);
   const [tableViewOpen, setTableViewOpen] = useState<boolean>(false);
@@ -2406,7 +2508,26 @@ export function ChartPanel({
   const [priceScaleMode, setPriceScaleMode] = useState<PriceScaleMode>(PriceScaleMode.Normal);
   const [invertScale, setInvertScale] = useState<boolean>(false);
   const [localAutoScale, setLocalAutoScale] = useState<boolean>(true);
-  const [hiddenStudyIds, setHiddenStudyIds] = useState<Set<string>>(() => new Set());
+  const [hiddenStudyIds, setHiddenStudyIds] = useState<Set<string>>(
+    () => new Set(initialHiddenState.hiddenStudyIds),
+  );
+
+  // Persist eye-toggle visibility state for studies, orderflow layers, volume, and legend across reloads
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        hiddenStorageKey,
+        JSON.stringify({
+          volumeHidden,
+          hiddenOrderflowLayers: Array.from(hiddenOrderflowLayers),
+          hiddenStudyIds: Array.from(hiddenStudyIds),
+          legendExpanded: indicatorsLegendExpanded,
+        }),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [hiddenStorageKey, volumeHidden, hiddenOrderflowLayers, hiddenStudyIds, indicatorsLegendExpanded]);
   hiddenStudyIdsRef.current = hiddenStudyIds;
 
   const [localTool, setLocalTool] = useState<DrawingToolKind>("cursor");
@@ -2449,6 +2570,7 @@ export function ChartPanel({
     tradeBubbles: Boolean(visibility.tradeBubbles) && !hiddenOrderflowLayers.has("tradeBubbles"),
     deltaBubblesPro: Boolean(visibility.deltaBubblesPro) && !hiddenOrderflowLayers.has("deltaBubblesPro"),
     sessionVp: Boolean(visibility.sessionVp) && !hiddenOrderflowLayers.has("sessionVp"),
+    deltaProfile: Boolean(visibility.deltaProfile) && !hiddenOrderflowLayers.has("deltaProfile"),
     cvdPane: Boolean(visibility.cvdPane) && !hiddenOrderflowLayers.has("cvdPane"),
     gexProfile: Boolean(visibility.gexProfile) && !hiddenOrderflowLayers.has("gexProfile"),
     expectedMove: Boolean(visibility.expectedMove) && !hiddenOrderflowLayers.has("expectedMove"),
@@ -2586,6 +2708,12 @@ export function ChartPanel({
   const [deltaBubblesProSettings, setDeltaBubblesProSettings] = useState<DeltaBubblesProSettings>(
     () => loadDeltaBubblesProSettings(),
   );
+  const [deltaProfileSettingsOpen, setDeltaProfileSettingsOpen] = useState(false);
+  const [deltaProfileSettings, setDeltaProfileSettings] = useState<DeltaProfileSettings>(
+    () => loadDeltaProfileSettings(),
+  );
+  const deltaProfileSettingsRef = useRef<DeltaProfileSettings>(deltaProfileSettings);
+  deltaProfileSettingsRef.current = deltaProfileSettings;
   const deltaBubblesProSettingsRef = useRef<DeltaBubblesProSettings>(deltaBubblesProSettings);
   deltaBubblesProSettingsRef.current = deltaBubblesProSettings;
   const deribitOptionsRef = useRef<DeribitOptionsSnapshot | null>(null);
@@ -2637,8 +2765,9 @@ export function ChartPanel({
   }, [externalLiveTick, symbol]);
 
   // Seed Order Book Heatmap immediately via Vest REST `/v2/depth` when enabled on Vest Markets
+  // (skipped when Remote Server is connected so deep Kraken orderbook bands are not overwritten)
   useEffect(() => {
-    if (dataSource !== "vest_ws" || !visibility.heatmap) return;
+    if (dataSource !== "vest_ws" || !visibility.heatmap || Boolean(remoteNodeUrl)) return;
     const abort = new AbortController();
     const pull = () => {
       void fetchVestDepth(symbol, { signal: abort.signal })
@@ -2661,7 +2790,34 @@ export function ChartPanel({
       abort.abort();
       window.clearInterval(timer);
     };
-  }, [dataSource, symbol, visibility.heatmap]);
+  }, [dataSource, symbol, visibility.heatmap, remoteNodeUrl]);
+
+  // Hydrate & continuously update recorded 24/7 Order Book Heatmap history from the user's remote Avalon Node (LAN/Tailscale)
+  useEffect(() => {
+    if (!remoteNodeUrl || !visibility.heatmap) return;
+    let cancelled = false;
+    let firstLoad = true;
+    const stepSec = heatmapStepSecForTimeframe(timeframe);
+    const syncFromNode = () => {
+      void fetchNodeHeatmap(remoteNodeUrl, symbol, firstLoad ? 1200 : 12, stepSec)
+        .then((cols) => {
+          if (cancelled || cols.length === 0) return;
+          if (firstLoad) {
+            heatmapStoreRef.current.clear();
+            firstLoad = false;
+          }
+          heatmapStoreRef.current.hydrate(cols);
+          requestOverlayRedrawRef.current?.();
+        })
+        .catch(() => {});
+    };
+    syncFromNode();
+    const timer = window.setInterval(syncFromNode, 5_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [remoteNodeUrl, symbol, timeframe, dataSource, visibility.heatmap]);
 
   // Backfill recent real Vest trades via `/v2/trades` so Large Trade Bubbles & Footprint Pro
   // populate immediately on Vest Markets even when live `@trades` WS prints are sparse.
@@ -2704,14 +2860,84 @@ export function ChartPanel({
     return () => abort.abort();
   }, [dataSource, symbol, timeframe, barType, visibility.tradeBubbles, visibility.footprint, visibility.deltaBubblesPro]);
 
+  // Hydrate recorded 24/7 executed trades from the user's remote Avalon Node so Footprint Bid/Ask,
+  // Delta Profile, and Large Trade / Delta Bubbles Pro populate immediately with overnight tick history.
+  useEffect(() => {
+    const footprintActive =
+      visibility.footprint ||
+      barType === "volume_footprint" ||
+      Boolean(visibility.deltaBubblesPro) ||
+      Boolean(visibility.deltaProfile);
+    if (!remoteNodeUrl || (!visibility.tradeBubbles && !footprintActive)) return;
+    let cancelled = false;
+    void fetchNodeTrades(remoteNodeUrl, symbol, 4000)
+      .then((nodeTrades) => {
+        if (cancelled || nodeTrades.length === 0) return;
+        const bubbleInputs: RawTradeBubbleInput[] = [];
+        const fpRecords: LiveTradeRecord[] = [];
+        for (let i = 0; i < nodeTrades.length; i++) {
+          const t = nodeTrades[i];
+          if (!Number.isFinite(t.price) || t.price <= 0 || !Number.isFinite(t.size) || t.size <= 0) continue;
+          const side: "buy" | "sell" = t.side === "sell" ? "sell" : "buy";
+          bubbleInputs.push({ tsMs: t.timeMs, price: t.price, qty: t.size, side });
+          fpRecords.push({
+            seq: BigInt(i + 1),
+            tsNs: BigInt(Math.max(1, Math.round(t.timeMs))) * 1_000_000n,
+            priceE9: BigInt(Math.round(t.price * 1e9)),
+            qtyE9: BigInt(Math.round(t.size * 1e9)),
+            flags: packTradeFlags(side === "buy" ? 1 : 2, ProvenanceTier.ExactTickAggr, 0, false),
+          });
+        }
+        if (bubbleInputs.length > 0) {
+          tradeBubblesStoreRef.current.recordTrades(
+            bubbleInputs,
+            tradeBubblesSettingsRef.current.aggregateWindowMs,
+          );
+        }
+        if (fpRecords.length > 0 && footprintsRef.current) {
+          footprintsRef.current.add(fpRecords);
+        }
+        requestOverlayRedrawRef.current?.();
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [remoteNodeUrl, symbol, timeframe, dataSource, barType, visibility.tradeBubbles, visibility.footprint, visibility.deltaBubblesPro, visibility.deltaProfile]);
+
+  // Seed historical footprint bars on demand when Footprint, Delta Bubbles Pro, or CVD Pane is enabled
+  useEffect(() => {
+    const needsSeed =
+      visibility.footprint ||
+      barType === "volume_footprint" ||
+      Boolean(visibility.deltaBubblesPro) ||
+      Boolean(visibility.cvdPane);
+    if (!needsSeed || !footprintsRef.current) return;
+    const candles = latestCandlesRef.current;
+    const vols = volumeHistoryRef.current;
+    if (candles.length === 0) return;
+    footprintsRef.current.seedFromCandles(
+      candles.map((c, idx) => ({
+        time: c.time,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: vols[idx]?.value ?? 0,
+      })),
+    );
+    requestOverlayRedrawRef.current?.();
+  }, [visibility.footprint, visibility.deltaBubblesPro, visibility.cvdPane, barType, symbol, timeframe]);
+
   useEffect(() => {
     const key = `${dataSource}:${symbol}`;
-    if (heatmapKeyRef.current !== key) {
-      heatmapKeyRef.current = key;
+    const hmKey = remoteNodeUrl ? `remote:${symbol}` : key;
+    if (heatmapKeyRef.current !== hmKey) {
+      heatmapKeyRef.current = hmKey;
       heatmapStoreRef.current.clear();
-      if (dataSource !== "paper_sim") {
+      if (!remoteNodeUrl && dataSource !== "paper_sim") {
         void readCachedHeatmap(dataSource, symbol).then((cols) => {
-          if (heatmapKeyRef.current === key && cols.length > 0) {
+          if (heatmapKeyRef.current === hmKey && cols.length > 0) {
             heatmapStoreRef.current.hydrate(cols);
             requestOverlayRedrawRef.current?.();
           }
@@ -2902,6 +3128,7 @@ export function ChartPanel({
     if (key === "tradeBubbles") setTradeBubblesSettingsOpen(true);
     if (key === "footprint") setFootprintSettingsOpen(true);
     if (key === "deltaBubblesPro") setDeltaBubblesProSettingsOpen(true);
+    if (key === "deltaProfile") setDeltaProfileSettingsOpen(true);
   };
 
   if (historyActionsRef) {
@@ -2921,6 +3148,16 @@ export function ChartPanel({
         setSelectedDrawingId(id);
         setDrawingVersion((v) => v + 1);
         redrawTriggerRef.current();
+      },
+      addDrawing: (kind, sym, anchors, color, label, lineStyle) => {
+        if (!drawingEngineRef.current) return null;
+        const created = drawingEngineRef.current.add(kind, sym, anchors, color, label);
+        if (lineStyle && created.lineStyle !== lineStyle) {
+          drawingEngineRef.current.update(created.id, { lineStyle });
+        }
+        setDrawingVersion((v) => v + 1);
+        syncHistoryMeta();
+        return created;
       },
       updateDrawing: (id, patch) => {
         const updated = drawingEngineRef.current!.update(id, patch);
@@ -3208,12 +3445,12 @@ export function ChartPanel({
     }
 
     if (cfg.trading.positionsAndOrders) {
-      if (!replayOpen) {
+      {
         const bDrag = bracketDragRef.current;
         const eDrag = entryDragRef.current;
 
-        // 1) Draft Limit Order (when user is on the Limit tab staging an order)
-        if (draftLimitOrder && draftLimitOrder.symbol === symbol && draftLimitOrder.price > 0) {
+        // 1) Draft Limit Order (when user is on the Limit tab staging an order outside replay)
+        if (!replayOpen && draftLimitOrder && draftLimitOrder.symbol === symbol && draftLimitOrder.price > 0) {
           const draftPx =
             eDrag?.kind === "draft" && eDrag.price !== null ? eDrag.price : draftLimitOrder.price;
           const draftColor = draftLimitOrder.side === "buy" ? "#38bdf8" : "#fb7185";
@@ -3316,24 +3553,6 @@ export function ChartPanel({
             bracketPriceLinesRef.current.set(`${target.key}:sl`, slLine);
             added.push(slLine);
           }
-        }
-      } else {
-        for (const ord of activeOrders) {
-          if (ord.symbol !== symbol || !ord.limit_price_e9) continue;
-          if (ord.status !== "working" && ord.status !== "pending") continue;
-          const p = Number(ord.limit_price_e9) / 1e9;
-          if (!Number.isFinite(p) || p <= 0) continue;
-          const isBuy = ord.side.toLowerCase() === "buy";
-          added.push(
-            cs.createPriceLine({
-              price: p,
-              color: isBuy ? "#26a69a" : "#ef5350",
-              lineWidth: 1,
-              lineStyle: LineStyle.Dotted,
-              axisLabelVisible: true,
-              title: `${isBuy ? "BUY" : "SELL"} ${ord.order_type.toUpperCase()}`,
-            }),
-          );
         }
       }
     }
@@ -3783,17 +4002,83 @@ export function ChartPanel({
       }
     };
 
-    const publishSeriesSnapshot = () => {
-      const times = activeCandles.map((c) => c.time);
-      latestTimesRef.current = times;
+    const publishSeriesSnapshot = (incrementalLastBar = false) => {
       latestCandlesRef.current = activeCandles;
       volumeHistoryRef.current = activeVolumes;
-      const lastBar = activeCandles[activeCandles.length - 1];
-      const lastVol = activeVolumes[activeVolumes.length - 1]?.value;
+      const lastIdx = activeCandles.length - 1;
+      const lastBar = lastIdx >= 0 ? activeCandles[lastIdx] : undefined;
+      const lastVol = lastIdx >= 0 ? activeVolumes[lastIdx]?.value : undefined;
       if (lastBar && ohlcRef.current) {
         ohlcRef.current.textContent = formatOhlc(lastBar, lastVol);
       }
       updateVolLegend(lastBar, lastVol);
+
+      const needFootprintSeed =
+        Boolean(visibilityRef.current.footprint) ||
+        barType === "volume_footprint" ||
+        Boolean(visibilityRef.current.deltaBubblesPro) ||
+        Boolean(visibilityRef.current.cvdPane);
+
+      if (incrementalLastBar && lastBar && latestTimesRef.current.length > 0) {
+        const times = latestTimesRef.current;
+        const snap = seriesSnapshotRef?.current;
+        const sameLast = times[times.length - 1] === lastBar.time;
+        if (sameLast && snap && snap.closes.length === activeCandles.length) {
+          const i = snap.closes.length - 1;
+          snap.times[i] = lastBar.time;
+          if (snap.opens) snap.opens[i] = lastBar.open;
+          if (snap.highs) snap.highs[i] = lastBar.high;
+          if (snap.lows) snap.lows[i] = lastBar.low;
+          snap.closes[i] = lastBar.close;
+          snap.volumes[i] = lastVol ?? 0;
+          snap.buyVolumes[i] = activeBuyVolumes[lastIdx] ?? 0;
+          snap.sellVolumes[i] = activeSellVolumes[lastIdx] ?? 0;
+        } else if (!sameLast && snap && snap.closes.length + 1 === activeCandles.length) {
+          times.push(lastBar.time);
+          snap.times = times;
+          snap.opens?.push(lastBar.open);
+          snap.highs?.push(lastBar.high);
+          snap.lows?.push(lastBar.low);
+          snap.closes.push(lastBar.close);
+          snap.volumes.push(lastVol ?? 0);
+          snap.buyVolumes.push(activeBuyVolumes[lastIdx] ?? 0);
+          snap.sellVolumes.push(activeSellVolumes[lastIdx] ?? 0);
+        } else {
+          // Length diverged (e.g. hysteresis trim): rebuild once
+          const rebuiltTimes = activeCandles.map((c) => c.time);
+          latestTimesRef.current = rebuiltTimes;
+          if (seriesSnapshotRef) {
+            seriesSnapshotRef.current = {
+              times: rebuiltTimes,
+              opens: activeCandles.map((c) => c.open),
+              highs: activeCandles.map((c) => c.high),
+              lows: activeCandles.map((c) => c.low),
+              closes: activeCandles.map((c) => c.close),
+              volumes: activeVolumes.map((v) => v.value),
+              buyVolumes: [...activeBuyVolumes],
+              sellVolumes: [...activeSellVolumes],
+            };
+          }
+        }
+        if (needFootprintSeed && footprintsRef.current) {
+          footprintsRef.current.seedFromCandles([
+            {
+              time: lastBar.time,
+              open: lastBar.open,
+              high: lastBar.high,
+              low: lastBar.low,
+              close: lastBar.close,
+              volume: lastVol ?? 0,
+              buyVolume: activeBuyVolumes[lastIdx],
+              sellVolume: activeSellVolumes[lastIdx],
+            },
+          ]);
+        }
+        return;
+      }
+
+      const times = activeCandles.map((c) => c.time);
+      latestTimesRef.current = times;
       if (seriesSnapshotRef) {
         seriesSnapshotRef.current = {
           times,
@@ -3806,7 +4091,7 @@ export function ChartPanel({
           sellVolumes: [...activeSellVolumes],
         };
       }
-      if (footprintsRef.current && activeCandles.length > 0) {
+      if (needFootprintSeed && footprintsRef.current && activeCandles.length > 0) {
         footprintsRef.current.seedFromCandles(
           activeCandles.map((c, idx) => ({
             time: c.time,
@@ -4043,6 +4328,7 @@ export function ChartPanel({
       },
       getDrawingsHidden: () => drawingsHiddenRef.current,
       getDrawingsLocked: () => drawingsLockedRef.current,
+      onFrameSync: () => syncAlertBadgePositionsRef.current(),
       getSelectedDrawingId: () => selectedDrawingIdRef.current,
       getTimeframe: () => timeframe,
       getDraftPreview: () => {
@@ -4096,12 +4382,20 @@ export function ChartPanel({
       getTradeBubblesSettings: () => tradeBubblesSettingsRef.current,
       getFootprintProSettings: () => footprintProSettingsRef.current,
       getDeltaBubblesProSettings: () => deltaBubblesProSettingsRef.current,
+      getDeltaProfileSettings: () => deltaProfileSettingsRef.current,
       getDeribitOptionsSnapshot: () => deribitOptionsRef.current,
       getHiddenOrderflowLayers: () => hiddenOrderflowRef.current,
     });
     candleSeries.attachPrimitive(primitive);
 
     let wasReplaying = false;
+    const rebuildOrderflowFromActiveCandles = () => {
+      tpo.clear();
+      for (const bar of activeCandles) {
+        tpo.add(Number(bar.time), bar.low, bar.high);
+      }
+      footprints.clear();
+    };
     const applyReplayCutoff = () => {
       if (fullCandles.length === 0) return;
       const isReplaying = replayOpenRef.current;
@@ -4120,6 +4414,7 @@ export function ChartPanel({
           if (ohlcRef.current) ohlcRef.current.textContent = formatOhlc(lastBar, lastVol);
           updateVolLegend(lastBar, lastVol);
         }
+        rebuildOrderflowFromActiveCandles();
         applyMainSeriesData(activeCandles, activeVolumes);
         refreshVolume();
         publishSeriesSnapshot();
@@ -4147,6 +4442,7 @@ export function ChartPanel({
         lastLiveTickBucketSec = -1;
         lastRealTradeMs = 0;
         liveBucketSubVols.clear();
+        rebuildOrderflowFromActiveCandles();
       }
       const lastBar = activeCandles[activeCandles.length - 1];
       const lastVol = activeVolumes[activeVolumes.length - 1]?.value;
@@ -4630,6 +4926,8 @@ export function ChartPanel({
     };
     const syncAlertBadgePositions = () => {
       const containerH = el.clientHeight || 0;
+      const rightScaleW = chart.priceScale("right").width();
+      const badgeRightPx = `${Math.max(56, Math.round(rightScaleW) + 10)}px`;
       const currentAlerts = alertsRef.current;
       for (const al of currentAlerts) {
         if (al.symbol !== symbol) continue;
@@ -4647,10 +4945,11 @@ export function ChartPanel({
           continue;
         }
         badgeEl.style.display = "flex";
+        badgeEl.style.right = badgeRightPx;
         badgeEl.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
       }
 
-      const showTrading = chartSettingsRef.current.trading.positionsAndOrders && !replayOpenRef.current;
+      const showTrading = chartSettingsRef.current.trading.positionsAndOrders;
       const bDrag = bracketDragRef.current;
       const eDrag = entryDragRef.current;
 
@@ -4667,6 +4966,7 @@ export function ChartPanel({
           return;
         }
         badgeEl.style.display = "flex";
+        badgeEl.style.right = badgeRightPx;
         badgeEl.style.transform = `translate3d(0, ${Math.round(y - 12)}px, 0)`;
       };
 
@@ -5075,7 +5375,7 @@ export function ChartPanel({
           }
           const nowMs = performance.now();
           onLivePriceSampleRef.current?.(symbol, pendingBar.close, previousClose);
-          publishSeriesSnapshot();
+          publishSeriesSnapshot(!res.trimmed);
           if (nowMs - lastStudyRecomputeMs >= 400) {
             lastStudyRecomputeMs = nowMs;
             onSeriesUpdatedRef.current?.();
@@ -5088,8 +5388,16 @@ export function ChartPanel({
           pendingPrimitiveDirty = false;
           primitive.requestUpdate();
         }
-        syncAlertBadgePositions();
-        emitDataWindow();
+        if (
+          alertsRef.current.length > 0 ||
+          liveBracketTargetsRef.current.length > 0 ||
+          draftLimitOrderRef.current !== null
+        ) {
+          syncAlertBadgePositions();
+        }
+        if (dataWindowActiveRef.current) {
+          emitDataWindow();
+        }
     };
 
     const scheduleFlush = () => {
@@ -5409,6 +5717,7 @@ export function ChartPanel({
           pendingSellVol = Math.max(0, totalVol - pendingBuyVol);
           scheduleFlush();
         } else if (hdr.frameType === FrameType.LIVE_TRADE_BATCH) {
+          if (replayOpenRef.current) return;
           const { trades } = decodeLiveTradeBatch(buf);
           footprints.add(trades);
           const nowMs = Date.now();
@@ -6611,20 +6920,38 @@ export function ChartPanel({
     window.addEventListener("keydown", onWindowKeyDown);
     window.addEventListener("keyup", onWindowKeyUp);
 
+    let resizeRafId = 0;
+    let pendingResizeW = 0;
+    let pendingResizeH = 0;
+    let lastChartW = 0;
+    let lastChartH = 0;
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
-      const { width, height } = entry.contentRect;
-      if (width > 0 && height > 0) {
-        chart.resize(Math.floor(width), Math.floor(height));
+      const w = Math.floor(entry.contentRect.width);
+      const h = Math.floor(entry.contentRect.height);
+      if (w <= 0 || h <= 0) return;
+      pendingResizeW = w;
+      pendingResizeH = h;
+      if (resizeRafId !== 0) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (pendingResizeW === lastChartW && pendingResizeH === lastChartH) return;
+        lastChartW = pendingResizeW;
+        lastChartH = pendingResizeH;
+        chart.resize(lastChartW, lastChartH);
         scheduleFlush();
-      }
+      });
     });
     ro.observe(el);
 
     scheduleFlush();
 
     return () => {
+      if (resizeRafId !== 0) {
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = 0;
+      }
       clearHistoryFade();
       if (olderHistoryUiTimer !== null) {
         clearTimeout(olderHistoryUiTimer);
@@ -7306,6 +7633,16 @@ export function ChartPanel({
                       },
                     ]
                   : []),
+                ...(visibility.deltaProfile
+                  ? [
+                      {
+                        key: "deltaProfile" as const,
+                        label: "Delta Profile",
+                        badge: "ΔP",
+                        color: "#10b981",
+                      },
+                    ]
+                  : []),
                 ...(visibility.cvdPane
                   ? [
                       {
@@ -7634,6 +7971,18 @@ export function ChartPanel({
           }}
         />
 
+        <DeltaProfileSettingsDialog
+          open={deltaProfileSettingsOpen}
+          settings={deltaProfileSettings}
+          onChange={(next) => {
+            setDeltaProfileSettings(next);
+            saveDeltaProfileSettings(next);
+            deltaProfileSettingsRef.current = next;
+            requestOverlayRedrawRef.current?.();
+          }}
+          onClose={() => setDeltaProfileSettingsOpen(false)}
+        />
+
         <DeltaBubblesProSettingsDialog
           open={deltaBubblesProSettingsOpen}
           onOpenChange={setDeltaBubblesProSettingsOpen}
@@ -7868,9 +8217,14 @@ export function ChartPanel({
             .filter((al) => al.symbol === symbol && getAlertPrimaryPrice(al) !== null)
             .map((al) => {
               const digits = getPrecisionDigits(effectiveSettings, symMeta.decimals);
-              const label =
-                al.message.trim() ||
-                formatAlertConditionSummary(al.symbol, al.conditions, digits);
+              const liveSummary = formatAlertConditionSummary(al.symbol, al.conditions, digits);
+              const trimmedMsg = al.message.trim();
+              const isAutoSummary =
+                !trimmedMsg ||
+                trimmedMsg.startsWith(`${al.symbol} Crossing`) ||
+                trimmedMsg.startsWith(`${al.symbol} Greater`) ||
+                trimmedMsg.startsWith(`${al.symbol} Less`);
+              const label = isAutoSummary ? liveSummary : trimmedMsg;
               const accent =
                 al.status === "active"
                   ? hexToRgba(al.color || effectiveSettings.alerts.alertLineColor)
@@ -8389,7 +8743,6 @@ export function ChartPanel({
 
         {/* Live Open Positions (Active TP/SL ●) & Confirmed Working Limit Orders (Armed TP/SL ○) */}
         {effectiveSettings.trading.positionsAndOrders &&
-          !replayOpen &&
           liveBracketTargets
             .filter((t) => t.symbol === symbol)
             .map((target) => {

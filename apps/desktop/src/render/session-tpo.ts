@@ -95,6 +95,10 @@ export class SessionTpo {
 
   constructor(private readonly tickSize: number) {}
 
+  clear(): void {
+    this.sessions.clear();
+  }
+
   add(time: number, low: number, high: number): void {
     if (![time, low, high].every(Number.isFinite) || low > high) return;
     const day = Math.floor(time / SESSION_SECONDS) * SESSION_SECONDS;

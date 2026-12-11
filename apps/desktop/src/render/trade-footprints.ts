@@ -47,6 +47,13 @@ export class TradeFootprints {
     return this.revision;
   }
 
+  clear(): void {
+    this.bars.clear();
+    this.realTickTimes.clear();
+    this.revision++;
+    this.sortedCache = null;
+  }
+
   /**
    * Seed historical footprint clusters from OHLCV candles for bars that do not yet
    * have real tick-level prints (e.g. Vest Markets 1m where `/v2/trades` is sparse

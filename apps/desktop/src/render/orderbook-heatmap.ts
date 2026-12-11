@@ -415,14 +415,31 @@ export function drawOrderbookHeatmap(
       const colW = Math.max(1.5, x1 - x0);
 
       const drawSide = (levels: readonly [number, number][], side: "bid" | "ask") => {
-        let aggregated: Iterable<[number, number]> = levels;
+        let aggregated: [number, number][];
         if (settings.bucketTicks > 1) {
           const map = new Map<number, number>();
           for (const [px, sz] of levels) {
             const bPx = Math.round(px / bucketPriceStep) * bucketPriceStep;
             map.set(bPx, (map.get(bPx) ?? 0) + sz);
           }
-          aggregated = map.entries();
+          aggregated = Array.from(map.entries());
+        } else {
+          aggregated = levels as [number, number][];
+        }
+
+        // Infer effective price step from the column's own level spacing so
+        // pre-bucketed remote depth (e.g. $10 BTC bands) renders as solid horizontal bands
+        // instead of 2px hairline dots.
+        let effectiveStep = bucketPriceStep;
+        if (aggregated.length >= 2) {
+          let minDiff = Infinity;
+          for (let k = 1; k < Math.min(aggregated.length, 12); k++) {
+            const d = Math.abs(aggregated[k][0] - aggregated[k - 1][0]);
+            if (d > 0 && d < minDiff) minDiff = d;
+          }
+          if (Number.isFinite(minDiff) && minDiff > effectiveStep) {
+            effectiveStep = minDiff;
+          }
         }
 
         for (const [px, sz] of aggregated) {
@@ -430,10 +447,10 @@ export function drawOrderbookHeatmap(
           if (metric < minCutoff) continue;
           const yCenter = bridge.priceToY(px);
           if (yCenter === null || yCenter < -16 || yCenter > height + 16) continue;
-          const yNext = bridge.priceToY(px + bucketPriceStep);
+          const yNext = bridge.priceToY(px + effectiveStep);
           const baseBandH =
             yNext !== null && Number.isFinite(yNext)
-              ? Math.max(2, Math.min(18, Math.abs(yCenter - yNext)))
+              ? Math.max(2, Math.min(24, Math.abs(yCenter - yNext)))
               : 4;
           const norm = Math.pow(Math.min(1, metric / maxSize), gamma);
           const bandH =

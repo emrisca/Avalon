@@ -947,6 +947,58 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
       case "get_market_data_status":
         return this.snapshotMarketDataStatus() as TRes;
 
+      case "check_cli_assistants":
+        return {
+          agy_installed: false,
+          agy_path: null,
+          agy_version: null,
+          codex_installed: false,
+          codex_path: null,
+          codex_version: null,
+        } as TRes;
+
+      case "launch_cli_login":
+        throw new Error("Terminal sign-in requires the Avalon desktop app.");
+
+      case "run_cli_assistant":
+        throw new Error("Local CLI assistants require the Avalon desktop app.");
+
+      case "get_mobile_server_status":
+        return {
+          running: false,
+          port: 3847,
+          lan_ip: "127.0.0.1",
+          url: "",
+          token: "",
+        } as TRes;
+
+      case "start_mobile_server":
+        return {
+          running: true,
+          port: 3847,
+          lan_ip: "127.0.0.1",
+          url: "http://127.0.0.1:3847/?t=preview000000",
+          token: "preview000000",
+        } as TRes;
+
+      case "stop_mobile_server":
+        return {
+          running: false,
+          port: 3847,
+          lan_ip: "127.0.0.1",
+          url: "",
+          token: "",
+        } as TRes;
+
+      case "sync_mobile_workspace":
+        return undefined as TRes;
+
+      case "poll_mobile_drawing_actions":
+        return [] as unknown as TRes;
+
+      case "proxy_remote_node":
+        throw new Error("proxy_remote_node is only available in desktop Tauri mode");
+
       default:
         throw new Error(`Unknown offline-sim command: ${cmd}`);
     }

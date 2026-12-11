@@ -6,6 +6,7 @@ export type RightPanelTab =
   | "object_tree"
   | "dom"
   | "widgets"
+  | "chat"
   | "trade"
   | "studies"
   | "provenance"
@@ -84,6 +85,16 @@ export function RightIconRail({
           <rect x="11" y="3.5" width="5.5" height="5.5" rx="1" />
           <rect x="3.5" y="11" width="5.5" height="5.5" rx="1" />
           <rect x="11" y="11" width="5.5" height="5.5" rx="1" />
+        </svg>
+      ),
+    },
+    {
+      id: "chat",
+      label: "Chart Assistant (CLI)",
+      icon: (
+        <svg aria-hidden="true" viewBox="0 0 20 20" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H9l-3.5 2.5V14H6a2 2 0 0 1-2-2V5.5Z" strokeLinejoin="round" />
+          <path d="M7.5 8.5h5M7.5 11h3" strokeLinecap="round" />
         </svg>
       ),
     },

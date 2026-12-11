@@ -21,6 +21,7 @@ export interface IndicatorLayerState {
   tradeBubbles?: boolean;
   deltaBubblesPro?: boolean;
   sessionVp?: boolean;
+  deltaProfile?: boolean;
   cvdPane?: boolean;
   gexProfile?: boolean;
   expectedMove?: boolean;
@@ -58,6 +59,8 @@ interface CatalogEntry {
   source: "Built-in" | "Orderflow" | "Options" | "Chart Layer" | "Luau Script";
   typeLabel: string;
   color: string;
+  /** When set, clicking again adds another instance using the next unused period in this list. */
+  multiPeriods?: readonly number[];
   action:
     | { kind: "builtin"; builtin: BuiltinStudyKind; period: number }
     | { kind: "layer"; layer: keyof IndicatorLayerState }
@@ -70,8 +73,10 @@ const SAVED_LUAU_SCRIPTS_KEY = "avalon.luauScripts.v1";
 export const DEFAULT_INDICATOR_FAVORITES: readonly string[] = [
   "wilder_rsi-14",
   "layer-heatmap",
-  "layer-trade-bubbles",
+  "layer-delta-bubbles-pro",
   "layer-vrvp",
+  "layer-tpo",
+  "layer-footprint",
   "layer-vwap-key-levels",
   "layer-trading-sessions",
   "layer-market-structure",
@@ -99,24 +104,156 @@ const DEFAULT_LUAU_SCRIPTS: readonly SavedLuauScript[] = [
 ];
 
 const BUILTIN_CATALOG: readonly CatalogEntry[] = [
+  // Core Technicals
+  {
+    id: "ema-9",
+    name: "Exponential Moving Average (EMA)",
+    keywords: "ema exponential moving average ma fast slow trend multi ribbon",
+    source: "Built-in",
+    typeLabel: "Overlay",
+    color: "#f59e0b",
+    multiPeriods: [9, 20, 50, 200],
+    action: { kind: "builtin", builtin: "ema", period: 9 },
+  },
+  {
+    id: "sma-20",
+    name: "Simple Moving Average (SMA)",
+    keywords: "sma simple moving average ma trend multi",
+    source: "Built-in",
+    typeLabel: "Overlay",
+    color: "#38bdf8",
+    multiPeriods: [20, 50, 100, 200],
+    action: { kind: "builtin", builtin: "sma", period: 20 },
+  },
+  {
+    id: "vwap-1",
+    name: "VWAP",
+    keywords: "vwap volume weighted average price session anchor bands",
+    source: "Built-in",
+    typeLabel: "Overlay",
+    color: "#a78bfa",
+    action: { kind: "builtin", builtin: "vwap", period: 1 },
+  },
   {
     id: "wilder_rsi-14",
-    name: "Relative strength index (RSI 14)",
+    name: "Relative Strength Index (RSI)",
     keywords: "rsi wilder momentum oscillator",
     source: "Built-in",
     typeLabel: "Oscillator",
     color: "#34d399",
     action: { kind: "builtin", builtin: "wilder_rsi", period: 14 },
   },
+  // Order Flow
+  {
+    id: "layer-footprint",
+    name: "Footprint (Bid × Ask)",
+    keywords: "footprint bid ask cluster bars imbalance orderflow",
+    source: "Orderflow",
+    typeLabel: "Overlay",
+    color: "#34d399",
+    action: { kind: "layer", layer: "footprint" },
+  },
+  {
+    id: "layer-tpo",
+    name: "TPO Market Profile",
+    keywords: "tpo market profile letter auction ib poor high low single prints",
+    source: "Orderflow",
+    typeLabel: "Overlay",
+    color: "#f59e0b",
+    action: { kind: "layer", layer: "tpo" },
+  },
   {
     id: "layer-vrvp",
-    name: "Session volume profile",
-    keywords: "vrvp vp profile histogram poc vah val orderflow",
+    name: "Visible Range Volume Profile (VRVP)",
+    keywords: "vrvp vp profile histogram poc vah val orderflow visible range",
     source: "Orderflow",
     typeLabel: "VRVP",
     color: "#38bdf8",
     action: { kind: "layer", layer: "vrvp" },
   },
+  {
+    id: "layer-session-vp",
+    name: "Session Volume Profile (SVP)",
+    keywords: "svp session volume profile poc vah val naked poc daily",
+    source: "Orderflow",
+    typeLabel: "SVP",
+    color: "#38bdf8",
+    action: { kind: "layer", layer: "sessionVp" },
+  },
+  {
+    id: "layer-heatmap",
+    name: "Order Book Heatmap",
+    keywords: "heatmap bookmap liquidity walls depth l2 orderbook resting orderflow",
+    source: "Orderflow",
+    typeLabel: "Heatmap",
+    color: "#fb923c",
+    action: { kind: "layer", layer: "heatmap" },
+  },
+  {
+    id: "layer-delta-bubbles-pro",
+    name: "Delta Bubbles Pro",
+    keywords: "delta bubbles pro trapped traders reaction zones diamond triangle divergence orderflow",
+    source: "Orderflow",
+    typeLabel: "Bubbles",
+    color: "#ec4899",
+    action: { kind: "layer", layer: "deltaBubblesPro" },
+  },
+  {
+    id: "layer-trade-bubbles",
+    name: "Large Trade Bubbles",
+    keywords: "bubbles whale tape prints sweeps aggressive market orders orderflow",
+    source: "Orderflow",
+    typeLabel: "Tape",
+    color: "#26a69a",
+    action: { kind: "layer", layer: "tradeBubbles" },
+  },
+  {
+    id: "layer-cvd-pane",
+    name: "Cumulative Volume Delta (CVD)",
+    keywords: "cvd cumulative volume delta flow orderflow histogram line",
+    source: "Orderflow",
+    typeLabel: "CVD",
+    color: "#22d3ee",
+    action: { kind: "layer", layer: "cvdPane" },
+  },
+  {
+    id: "footprint_delta-1",
+    name: "Footprint Delta",
+    keywords: "footprint delta imbalance orderflow oscillator",
+    source: "Orderflow",
+    typeLabel: "Oscillator",
+    color: "#e879f9",
+    action: { kind: "builtin", builtin: "footprint_delta", period: 1 },
+  },
+  // Options (Deribit)
+  {
+    id: "layer-delta-profile",
+    name: "Delta Profile",
+    keywords: "delta profile net delta buy sell imbalance histogram absorption volume profile",
+    source: "Orderflow",
+    typeLabel: "ΔP",
+    color: "#10b981",
+    action: { kind: "layer", layer: "deltaProfile" },
+  },
+  {
+    id: "layer-gex-profile",
+    name: "Deribit GEX Profile",
+    keywords: "gex gamma exposure options deribit call wall put wall gamma flip max pain dealer",
+    source: "Options",
+    typeLabel: "GEX",
+    color: "#34d399",
+    action: { kind: "layer", layer: "gexProfile" },
+  },
+  {
+    id: "layer-expected-move",
+    name: "Deribit Expected Move",
+    keywords: "expected move implied move straddle options deribit iv expiry 1sigma",
+    source: "Options",
+    typeLabel: "EM",
+    color: "#818cf8",
+    action: { kind: "layer", layer: "expectedMove" },
+  },
+  // Chart Layers & Structure
   {
     id: "layer-volume",
     name: "Volume",
@@ -127,153 +264,9 @@ const BUILTIN_CATALOG: readonly CatalogEntry[] = [
     action: { kind: "layer", layer: "volume" },
   },
   {
-    id: "vwap-1",
-    name: "Volume-weighted average price",
-    keywords: "vwap session anchor",
-    source: "Built-in",
-    typeLabel: "Overlay",
-    color: "#a78bfa",
-    action: { kind: "builtin", builtin: "vwap", period: 1 },
-  },
-  {
-    id: "sma-20",
-    name: "Simple moving average (20)",
-    keywords: "sma ma average trend",
-    source: "Built-in",
-    typeLabel: "Overlay",
-    color: "#38bdf8",
-    action: { kind: "builtin", builtin: "sma", period: 20 },
-  },
-  {
-    id: "ema-9",
-    name: "Exponential moving average (9)",
-    keywords: "ema fast ma trend",
-    source: "Built-in",
-    typeLabel: "Overlay",
-    color: "#f59e0b",
-    action: { kind: "builtin", builtin: "ema", period: 9 },
-  },
-  {
-    id: "ema-20",
-    name: "Exponential moving average (20)",
-    keywords: "ema ma trend",
-    source: "Built-in",
-    typeLabel: "Overlay",
-    color: "#f59e0b",
-    action: { kind: "builtin", builtin: "ema", period: 20 },
-  },
-  {
-    id: "ema-50",
-    name: "Exponential moving average (50)",
-    keywords: "ema slow ma trend",
-    source: "Built-in",
-    typeLabel: "Overlay",
-    color: "#f59e0b",
-    action: { kind: "builtin", builtin: "ema", period: 50 },
-  },
-  {
-    id: "cvd-1",
-    name: "Cumulative volume delta (CVD)",
-    keywords: "cvd delta orderflow volume buy sell",
-    source: "Orderflow",
-    typeLabel: "Oscillator",
-    color: "#22d3ee",
-    action: { kind: "builtin", builtin: "cvd", period: 1 },
-  },
-  {
-    id: "footprint_delta-1",
-    name: "Footprint delta",
-    keywords: "footprint delta imbalance orderflow",
-    source: "Orderflow",
-    typeLabel: "Oscillator",
-    color: "#e879f9",
-    action: { kind: "builtin", builtin: "footprint_delta", period: 1 },
-  },
-  {
-    id: "layer-footprint",
-    name: "Footprint (Bid × Ask)",
-    keywords: "footprint bid ask cluster bars orderflow",
-    source: "Orderflow",
-    typeLabel: "Overlay",
-    color: "#34d399",
-    action: { kind: "layer", layer: "footprint" },
-  },
-  {
-    id: "layer-tpo",
-    name: "TPO market profile (128-bit)",
-    keywords: "tpo market profile letter auction",
-    source: "Orderflow",
-    typeLabel: "Overlay",
-    color: "#f59e0b",
-    action: { kind: "layer", layer: "tpo" },
-  },
-  {
-    id: "layer-heatmap",
-    name: "Order book heatmap (Liquidity walls)",
-    keywords: "heatmap bookmap liquidity walls depth l2 orderbook resting orderflow",
-    source: "Orderflow",
-    typeLabel: "Heatmap",
-    color: "#fb923c",
-    action: { kind: "layer", layer: "heatmap" },
-  },
-  {
-    id: "layer-trade-bubbles",
-    name: "Large trade bubbles (Tape prints)",
-    keywords: "bubbles whale tape prints sweeps aggressive market orders bookmap exocharts orderflow",
-    source: "Orderflow",
-    typeLabel: "Tape",
-    color: "#26a69a",
-    action: { kind: "layer", layer: "tradeBubbles" },
-  },
-  {
-    id: "layer-delta-bubbles-pro",
-    name: "Delta Bubbles Pro (Markers & Reaction Zones)",
-    keywords: "delta bubbles pro trapped traders reaction zones diamond triangle divergence orderflow openmarket",
-    source: "Orderflow",
-    typeLabel: "Pro",
-    color: "#ec4899",
-    action: { kind: "layer", layer: "deltaBubblesPro" },
-  },
-  {
-    id: "layer-session-vp",
-    name: "Session Volume Profile (SVP)",
-    keywords: "svp session volume profile poc vah val naked poc daily openmarket",
-    source: "Orderflow",
-    typeLabel: "SVP",
-    color: "#38bdf8",
-    action: { kind: "layer", layer: "sessionVp" },
-  },
-  {
-    id: "layer-cvd-pane",
-    name: "CVD & Volume Delta Pane",
-    keywords: "cvd cumulative volume delta flow orderflow histogram line openmarket",
-    source: "Orderflow",
-    typeLabel: "CVD",
-    color: "#22d3ee",
-    action: { kind: "layer", layer: "cvdPane" },
-  },
-  {
-    id: "layer-gex-profile",
-    name: "Deribit GEX Profile (Call/Put Wall & Flip)",
-    keywords: "gex gamma exposure options deribit call wall put wall gamma flip max pain dealer",
-    source: "Options",
-    typeLabel: "GEX",
-    color: "#34d399",
-    action: { kind: "layer", layer: "gexProfile" },
-  },
-  {
-    id: "layer-expected-move",
-    name: "Deribit Expected Move (Implied Move %)",
-    keywords: "expected move implied move straddle options deribit iv expiry 1sigma",
-    source: "Options",
-    typeLabel: "EM",
-    color: "#818cf8",
-    action: { kind: "layer", layer: "expectedMove" },
-  },
-  {
     id: "layer-market-structure",
-    name: "Market Structure (HH/HL/LH/LL & BOS)",
-    keywords: "market structure hh hl lh ll bos break of structure swing trend icc",
+    name: "Market Structure",
+    keywords: "market structure hh hl lh ll bos break of structure swing trend",
     source: "Chart Layer",
     typeLabel: "Structure",
     color: "#089981",
@@ -281,16 +274,16 @@ const BUILTIN_CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: "layer-vwap-key-levels",
-    name: "VWAP Key Levels (Monthly / Weekly / Prev Week / Yearly)",
+    name: "VWAP Key Levels",
     keywords: "vwap key levels monthly weekly previous week yearly vah val mvah mvwap mval pwvwap wvwap bands",
     source: "Chart Layer",
-    typeLabel: "Overlay",
+    typeLabel: "Levels",
     color: "#9c50be",
     action: { kind: "layer", layer: "vwapKeyLevels" },
   },
   {
     id: "layer-trading-sessions",
-    name: "Trading Sessions (Tokyo / London / New York)",
+    name: "Trading Sessions",
     keywords: "trading sessions tokyo london new york killzone asia ny highlight boxes timezone",
     source: "Chart Layer",
     typeLabel: "Sessions",
@@ -394,8 +387,15 @@ export function IndicatorsDialog({
   const activeStudyIds = useMemo(() => new Set(activeStudies.map((s) => s.id)), [activeStudies]);
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
+  const getMultiInstances = (entry: CatalogEntry): StudyRunResponse[] => {
+    if (entry.action.kind !== "builtin" || !entry.multiPeriods) return [];
+    const prefix = `${entry.action.builtin}-`;
+    return activeStudies.filter((s) => s.id.startsWith(prefix));
+  };
+
   const isEntryActive = (entry: CatalogEntry): boolean => {
     if (entry.action.kind === "layer") return Boolean(layerState[entry.action.layer]);
+    if (entry.multiPeriods) return getMultiInstances(entry).length > 0;
     return activeStudyIds.has(entry.id);
   };
 
@@ -406,6 +406,17 @@ export function IndicatorsDialog({
   const handleActivateEntry = (entry: CatalogEntry) => {
     if (entry.action.kind === "layer") {
       onToggleLayer(entry.action.layer);
+      return;
+    }
+    if (entry.action.kind === "builtin" && entry.multiPeriods) {
+      const prefix = `${entry.action.builtin}-`;
+      let nextPeriod = entry.multiPeriods.find((p) => !activeStudyIds.has(`${prefix}${p}`));
+      if (nextPeriod === undefined) {
+        let candidate = entry.multiPeriods[entry.multiPeriods.length - 1] + 50;
+        while (activeStudyIds.has(`${prefix}${candidate}`)) candidate += 50;
+        nextPeriod = candidate;
+      }
+      onRunBuiltinStudy(entry.action.builtin, nextPeriod);
       return;
     }
     if (activeStudyIds.has(entry.id)) {
@@ -468,6 +479,7 @@ export function IndicatorsDialog({
     Number(Boolean(layerState.tradeBubbles)) +
     Number(Boolean(layerState.deltaBubblesPro)) +
     Number(Boolean(layerState.sessionVp)) +
+    Number(Boolean(layerState.deltaProfile)) +
     Number(Boolean(layerState.cvdPane)) +
     Number(Boolean(layerState.gexProfile)) +
     Number(Boolean(layerState.expectedMove)) +
@@ -745,15 +757,30 @@ export function IndicatorsDialog({
                               {entry.source}
                             </span>
 
-                            <div className="flex justify-end">
+                            <div className="flex items-center justify-end gap-1.5">
                               {active ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleActivateEntry(entry)}
-                                  className="rounded bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/40 hover:bg-rose-500/20 hover:text-rose-200 hover:ring-rose-500/40 focus-visible:outline-2 focus-visible:outline-white/50"
-                                >
-                                  Active
-                                </button>
+                                entry.multiPeriods ? (
+                                  <>
+                                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/40">
+                                      {getMultiInstances(entry).length} active
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleActivateEntry(entry)}
+                                      className="rounded bg-[#2b2f3a] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#e6e8ee] hover:bg-[#3a404f] focus-visible:outline-2 focus-visible:outline-white/50"
+                                    >
+                                      + Add
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleActivateEntry(entry)}
+                                    className="rounded bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/40 hover:bg-rose-500/20 hover:text-rose-200 hover:ring-rose-500/40 focus-visible:outline-2 focus-visible:outline-white/50"
+                                  >
+                                    Active
+                                  </button>
+                                )
                               ) : (
                                 <span className="font-mono text-[11px] text-[#787e8d]">
                                   {entry.typeLabel}

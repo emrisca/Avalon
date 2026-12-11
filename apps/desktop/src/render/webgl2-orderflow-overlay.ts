@@ -15,6 +15,7 @@ export interface OverlayVisibility {
   tradeBubbles?: boolean;
   deltaBubblesPro?: boolean;
   sessionVp?: boolean;
+  deltaProfile?: boolean;
   cvdPane?: boolean;
   gexProfile?: boolean;
   expectedMove?: boolean;
