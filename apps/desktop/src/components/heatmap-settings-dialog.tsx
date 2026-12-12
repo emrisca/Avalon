@@ -17,7 +17,10 @@ import {
 import {
   DEFAULT_HEATMAP_SETTINGS,
   getPalettePreviewGradient,
+  type HeatmapDenomination,
+  type HeatmapDisplayMode,
   type HeatmapPaletteId,
+  type HeatmapRenderStyle,
   type HeatmapSettings,
 } from "../render/orderbook-heatmap";
 
@@ -177,6 +180,100 @@ export function HeatmapSettingsDialog({
                   </option>
                 ))}
               </UiSelect>
+            }
+          />
+
+          <UiSettingRow
+            labelId={`${id}-style`}
+            label="Heatmap style"
+            control={
+              <UiSelect
+                aria-labelledby={`${id}-style`}
+                value={value.style ?? "volumetric"}
+                onChange={(e) => patch({ style: e.target.value as HeatmapRenderStyle })}
+                className="w-[155px]"
+              >
+                <option value="volumetric">Volumetric (Beads)</option>
+                <option value="classic">Classic (Tiles)</option>
+              </UiSelect>
+            }
+          />
+
+          <UiSettingRow
+            labelId={`${id}-denom`}
+            label="Denomination"
+            control={
+              <UiSelect
+                aria-labelledby={`${id}-denom`}
+                value={value.denomination ?? "coin"}
+                onChange={(e) => patch({ denomination: e.target.value as HeatmapDenomination })}
+                className="w-[155px]"
+              >
+                <option value="coin">COIN / Contracts</option>
+                <option value="usd">USD Notional</option>
+              </UiSelect>
+            }
+          />
+
+          <UiSettingRow
+            labelId={`${id}-display`}
+            label="Display mode"
+            control={
+              <UiSelect
+                aria-labelledby={`${id}-display`}
+                value={value.displayMode ?? "both"}
+                onChange={(e) => {
+                  const dm = e.target.value as HeatmapDisplayMode;
+                  patch({ displayMode: dm, showCurrentDepthBars: dm !== "heatmap" });
+                }}
+                className="w-[155px]"
+              >
+                <option value="both">Heatmap + Profile</option>
+                <option value="heatmap">Heatmap only</option>
+                <option value="profile">Profile only</option>
+              </UiSelect>
+            }
+          />
+
+          <UiSettingRow
+            labelId={`${id}-sensitivity`}
+            label="Sensitivity preset"
+            control={
+              <div className="flex items-center gap-1">
+                <UiButton
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => patch({ minSizeCutoffPct: 3, contrastGamma: 0.55 })}
+                >
+                  High
+                </UiButton>
+                <UiButton
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => patch({ minSizeCutoffPct: 8, contrastGamma: 0.75 })}
+                >
+                  Med
+                </UiButton>
+                <UiButton
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => patch({ minSizeCutoffPct: 22, contrastGamma: 1.15 })}
+                >
+                  Low
+                </UiButton>
+              </div>
+            }
+          />
+
+          <UiSettingRow
+            labelId={`${id}-values`}
+            label="Show resting size values"
+            control={
+              <UiSwitch
+                aria-labelledby={`${id}-values`}
+                checked={Boolean(value.showValues)}
+                onCheckedChange={(checked) => patch({ showValues: checked })}
+              />
             }
           />
 

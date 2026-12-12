@@ -5,6 +5,7 @@ mod live_desk;
 mod mcpt_server;
 mod pine_sidecar;
 mod research;
+mod mobile_server;
 mod updater;
 
 use avalon_app::{
@@ -17,8 +18,8 @@ use avalon_studies::{StudyRunRequest, StudyRunResponse};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tauri::{Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WindowEvent};
 
@@ -70,8 +71,52 @@ struct SendAlertPhoneRequest {
 }
 
 const WINDOW_STATE_FILE: &str = "window_state.json";
+const USER_PREFS_FILE: &str = "user_prefs.json";
+const USER_PREFS_BAK_FILE: &str = "user_prefs.json.bak";
 const MIN_SAVED_WIDTH: u32 = 320;
 const MIN_SAVED_HEIGHT: u32 = 240;
+
+fn user_prefs_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join(USER_PREFS_FILE)
+}
+
+fn load_user_prefs_from_dir(
+    data_dir: &std::path::Path,
+) -> std::collections::BTreeMap<String, String> {
+    let primary = user_prefs_path(data_dir);
+    let backup = data_dir.join(USER_PREFS_BAK_FILE);
+    for candidate in [&primary, &backup] {
+        if let Ok(raw) = std::fs::read_to_string(candidate)
+            && let Ok(map) =
+                serde_json::from_str::<std::collections::BTreeMap<String, String>>(&raw)
+        {
+            return map;
+        }
+    }
+    std::collections::BTreeMap::new()
+}
+
+fn save_user_prefs_to_dir(
+    data_dir: &std::path::Path,
+    entries: &std::collections::BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let path = user_prefs_path(data_dir);
+    let bak = data_dir.join(USER_PREFS_BAK_FILE);
+    let tmp = data_dir.join(format!("{USER_PREFS_FILE}.tmp"));
+    let json = serde_json::to_string_pretty(entries)
+        .map_err(|err| std::io::Error::other(err.to_string()))?;
+    std::fs::write(&tmp, &json)?;
+    if path.exists() {
+        let _ = std::fs::copy(&path, &bak);
+    }
+    #[cfg(target_os = "windows")]
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct SavedWindowState {
@@ -297,7 +342,8 @@ fn restore_saved_window_geometry(window: &tauri::WebviewWindow, saved: SavedWind
 }
 
 struct DesktopState {
-    runtime: Mutex<AvalonRuntime>,
+    runtime: Arc<Mutex<AvalonRuntime>>,
+    mobile_server: mobile_server::MobileServerController,
     data_dir: PathBuf,
     boot_instant: Instant,
     ready_logged: AtomicBool,
@@ -320,7 +366,8 @@ impl DesktopState {
         let pending_maximize = false;
 
         Ok(Self {
-            runtime: Mutex::new(runtime),
+            runtime: Arc::new(Mutex::new(runtime)),
+            mobile_server: mobile_server::MobileServerController::new(),
             data_dir,
             boot_instant: Instant::now(),
             ready_logged: AtomicBool::new(false),
@@ -582,6 +629,19 @@ async fn send_alert_email(
 }
 
 #[tauri::command]
+fn load_user_prefs(state: State<'_, DesktopState>) -> std::collections::BTreeMap<String, String> {
+    load_user_prefs_from_dir(&state.data_dir)
+}
+
+#[tauri::command]
+fn save_user_prefs(
+    state: State<'_, DesktopState>,
+    entries: std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    save_user_prefs_to_dir(&state.data_dir, &entries).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
 fn load_alert_phone_config(state: State<'_, DesktopState>) -> avalon_ingest::AlertPhoneConfig {
     avalon_ingest::load_alert_phone_config(&state.data_dir)
 }
@@ -603,6 +663,458 @@ async fn send_alert_phone(
         .config
         .unwrap_or_else(|| avalon_ingest::load_alert_phone_config(&state.data_dir));
     avalon_ingest::dispatch_alert_phone_async(&cfg, &payload.payload, None).await
+}
+
+#[derive(Debug, Serialize)]
+struct CliAssistantStatusDto {
+    agy_installed: bool,
+    agy_path: Option<String>,
+    agy_version: Option<String>,
+    codex_installed: bool,
+    codex_path: Option<String>,
+    codex_version: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CliLoginRequestDto {
+    provider: String,
+    binary_override: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CliAssistantRequestDto {
+    provider: String,
+    prompt: String,
+    binary_override: Option<String>,
+    model: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct CliAssistantResponseDto {
+    reply: String,
+    provider: String,
+    duration_ms: u64,
+}
+
+fn cli_search_paths() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(path_env) = std::env::var("PATH") {
+        dirs.extend(std::env::split_paths(&path_env));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let h = PathBuf::from(home);
+        dirs.push(h.join(".local/bin"));
+        dirs.push(h.join(".npm-global/bin"));
+        dirs.push(h.join(".volta/bin"));
+        dirs.push(h.join(".nvm/current/bin"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            dirs.push(PathBuf::from(local).join("Programs"));
+        }
+    }
+    dirs
+}
+
+fn resolve_cli_binary(name: &str, override_path: Option<&str>) -> Option<PathBuf> {
+    if let Some(custom) = override_path.map(str::trim).filter(|s| !s.is_empty()) {
+        let p = PathBuf::from(custom);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    let candidates = [
+        format!("{name}.cmd"),
+        format!("{name}.exe"),
+        name.to_string(),
+    ];
+    #[cfg(not(target_os = "windows"))]
+    let candidates = [name.to_string()];
+
+    for dir in cli_search_paths() {
+        for cand in &candidates {
+            let p = dir.join(cand);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn probe_cli_version(path: &PathBuf) -> Option<String> {
+    let out = std::process::Command::new(path)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if err.is_empty() {
+            Some("installed".to_string())
+        } else {
+            Some(err.lines().next().unwrap_or("installed").to_string())
+        }
+    } else {
+        Some(text.lines().next().unwrap_or("installed").to_string())
+    }
+}
+
+#[tauri::command]
+async fn check_cli_assistants() -> Result<CliAssistantStatusDto, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let agy_path = resolve_cli_binary("agy", None);
+        let agy_version = agy_path.as_ref().and_then(probe_cli_version);
+        let codex_path = resolve_cli_binary("codex", None);
+        let codex_version = codex_path.as_ref().and_then(probe_cli_version);
+        CliAssistantStatusDto {
+            agy_installed: agy_path.is_some(),
+            agy_path: agy_path.map(|p| p.display().to_string()),
+            agy_version,
+            codex_installed: codex_path.is_some(),
+            codex_path: codex_path.map(|p| p.display().to_string()),
+            codex_version,
+        }
+    })
+    .await
+    .map_err(|e| format!("CLI check task failed: {e}"))
+}
+
+#[tauri::command]
+async fn launch_cli_login(payload: CliLoginRequestDto) -> Result<String, String> {
+    let provider = payload.provider.trim().to_ascii_lowercase();
+    if provider != "antigravity" && provider != "codex" {
+        return Err("Unsupported CLI provider. Use 'antigravity' or 'codex'.".to_string());
+    }
+    let bin_override = payload.binary_override.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let bin_name = if provider == "antigravity" {
+            "agy"
+        } else {
+            "codex"
+        };
+        let resolved = resolve_cli_binary(bin_name, bin_override.as_deref());
+        let shell_cmd = if provider == "antigravity" {
+            if let Some(p) = &resolved {
+                format!("\"{}\"", p.display())
+            } else {
+                "agy".to_string()
+            }
+        } else if let Some(p) = &resolved {
+            format!("\"{}\" login", p.display())
+        } else {
+            "npm install -g @openai/codex && codex login".to_string()
+        };
+
+        #[cfg(target_os = "macos")]
+        {
+            let escaped = shell_cmd.replace('\\', "\\\\").replace('"', "\\\"");
+            let script = format!(
+                "tell application \"Terminal\"\nactivate\ndo script \"{escaped}\"\nend tell"
+            );
+            let out = std::process::Command::new("osascript")
+                .arg("-e")
+                .arg(&script)
+                .output()
+                .map_err(|e| format!("Failed to open Terminal: {e}"))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(format!("Failed to run sign-in command in Terminal: {err}"));
+            }
+            Ok(shell_cmd)
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            let out = std::process::Command::new("cmd")
+                .args(["/C", "start", "cmd", "/K", &shell_cmd])
+                .output()
+                .map_err(|e| format!("Failed to open Command Prompt: {e}"))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(format!("Failed to open sign-in terminal: {err}"));
+            }
+            Ok(shell_cmd)
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            Err(format!("Open a terminal and run: {shell_cmd}"))
+        }
+    })
+    .await
+    .map_err(|e| format!("CLI login task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn run_cli_assistant(
+    payload: CliAssistantRequestDto,
+) -> Result<CliAssistantResponseDto, String> {
+    let provider = payload.provider.trim().to_ascii_lowercase();
+    if provider != "antigravity" && provider != "codex" {
+        return Err("Unsupported CLI provider. Use 'antigravity' or 'codex'.".to_string());
+    }
+    let prompt = payload.prompt.trim().to_string();
+    if prompt.is_empty() {
+        return Err("Prompt must not be empty.".to_string());
+    }
+    let bin_override = payload.binary_override.clone();
+    let model = payload
+        .model
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let bin_name = if provider == "antigravity" {
+            "agy"
+        } else {
+            "codex"
+        };
+        let bin = resolve_cli_binary(bin_name, bin_override.as_deref()).ok_or_else(|| {
+            if provider == "antigravity" {
+                "Antigravity CLI (agy) not found. Install Antigravity from https://antigravity.google"
+                    .to_string()
+            } else {
+                "Codex CLI not found. Install it with: npm install -g @openai/codex".to_string()
+            }
+        })?;
+
+        let mut cmd = std::process::Command::new(&bin);
+        // Ensure child process sees Homebrew / npm / local bin paths for Node runtime
+        if let Ok(joined) = std::env::join_paths(cli_search_paths()) {
+            cmd.env("PATH", joined);
+        }
+        cmd.stdin(std::process::Stdio::null());
+
+        if provider == "antigravity" {
+            cmd.arg("--disable-slash-commands")
+                .arg("--output-format")
+                .arg("text")
+                .arg("--print-timeout")
+                .arg("90s");
+            if let Some(m) = &model {
+                cmd.arg("--model").arg(m);
+            }
+            cmd.arg("-p").arg(&prompt);
+        } else {
+            cmd.arg("exec").arg("--skip-git-repo-check");
+            if let Some(m) = &model {
+                cmd.arg("-m").arg(m);
+            }
+            cmd.arg(&prompt);
+        }
+
+        let output = cmd
+            .output()
+            .map_err(|e| format!("Failed to start {provider} CLI ({}): {e}", bin.display()))?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+        if !output.status.success() {
+            let detail = if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("exit code {:?}", output.status.code())
+            };
+            return Err(format!("{provider} CLI error: {detail}"));
+        }
+
+        let reply = if !stdout.is_empty() {
+            stdout
+        } else if !stderr.is_empty() {
+            stderr
+        } else {
+            "(No output returned from CLI)".to_string()
+        };
+
+        Ok(CliAssistantResponseDto {
+            reply,
+            provider,
+            duration_ms: started.elapsed().as_millis() as u64,
+        })
+    })
+    .await
+    .map_err(|e| format!("CLI assistant task failed: {e}"))?
+}
+
+#[derive(Debug, Deserialize)]
+struct StartMobileServerPayload {
+    port: Option<u16>,
+}
+
+#[tauri::command]
+fn get_mobile_server_status(
+    state: State<'_, DesktopState>,
+) -> mobile_server::MobileServerStatusDto {
+    state.mobile_server.status()
+}
+
+#[tauri::command]
+fn start_mobile_server(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopState>,
+    payload: Option<StartMobileServerPayload>,
+) -> Result<mobile_server::MobileServerStatusDto, String> {
+    state
+        .mobile_server
+        .start(payload.and_then(|p| p.port), state.runtime.clone(), app)
+}
+
+#[tauri::command]
+fn sync_mobile_workspace(state: State<'_, DesktopState>, payload_json: String) {
+    state.mobile_server.update_workspace_json(payload_json);
+}
+
+#[tauri::command]
+fn poll_mobile_drawing_actions(state: State<'_, DesktopState>) -> Vec<serde_json::Value> {
+    state.mobile_server.drain_drawing_actions()
+}
+
+#[tauri::command]
+fn stop_mobile_server(state: State<'_, DesktopState>) -> mobile_server::MobileServerStatusDto {
+    state.mobile_server.stop()
+}
+
+#[derive(Deserialize)]
+struct RemoteNodeProxyRequest {
+    base_url: String,
+    method: String,
+    path: String,
+    body: Option<String>,
+}
+
+#[derive(Serialize)]
+struct RemoteNodeProxyResponse {
+    status: u16,
+    body: String,
+}
+
+fn is_allowed_remote_node_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    if h == "localhost" || h == "127.0.0.1" || h.ends_with(".ts.net") || h.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::Ipv4Addr>() {
+        let oct = ip.octets();
+        // RFC1918 private LAN or Tailscale CGNAT (100.64.0.0/10) or loopback
+        return oct[0] == 10
+            || oct[0] == 127
+            || (oct[0] == 192 && oct[1] == 168)
+            || (oct[0] == 172 && (16..=31).contains(&oct[1]))
+            || (oct[0] == 100 && (64..=127).contains(&oct[1]));
+    }
+    false
+}
+
+#[tauri::command]
+async fn proxy_remote_node(
+    payload: RemoteNodeProxyRequest,
+) -> Result<RemoteNodeProxyResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::{Read, Write};
+        use std::net::{TcpStream, ToSocketAddrs};
+        use std::time::Duration;
+
+        let trimmed = payload.base_url.trim().trim_end_matches('/');
+        let without_scheme = trimmed
+            .strip_prefix("http://")
+            .ok_or_else(|| "Remote node URL must start with http://".to_string())?;
+        let authority = without_scheme.split('/').next().unwrap_or("");
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((h, p)) => {
+                let port_num: u16 = p.parse().map_err(|_| "Invalid port".to_string())?;
+                (h, port_num)
+            }
+            None => (authority, 80u16),
+        };
+        if !is_allowed_remote_node_host(host) {
+            return Err(format!(
+                "Host '{host}' is not a private LAN, localhost, or Tailscale address"
+            ));
+        }
+
+        let method = payload.method.trim().to_ascii_uppercase();
+        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
+            return Err("Unsupported HTTP method".to_string());
+        }
+        let path = if payload.path.starts_with('/') {
+            payload.path.clone()
+        } else {
+            format!("/{}", payload.path)
+        };
+
+        let addr = format!("{host}:{port}")
+            .to_socket_addrs()
+            .map_err(|e| format!("DNS/address error: {e}"))?
+            .next()
+            .ok_or_else(|| "Could not resolve host".to_string())?;
+
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+            .map_err(|e| format!("Connect failed: {e}"))?;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+        let body_bytes = payload.body.as_deref().unwrap_or("").as_bytes();
+        let mut req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\nAccept: application/json\r\n"
+        );
+        if !body_bytes.is_empty() {
+            req.push_str(&format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                body_bytes.len()
+            ));
+        }
+        req.push_str("\r\n");
+
+        stream
+            .write_all(req.as_bytes())
+            .and_then(|()| stream.write_all(body_bytes))
+            .and_then(|()| stream.flush())
+            .map_err(|e| format!("Write failed: {e}"))?;
+
+        let mut raw = Vec::new();
+        stream
+            .read_to_end(&mut raw)
+            .map_err(|e| format!("Read failed: {e}"))?;
+
+        let split_pos = raw
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(|| "Malformed HTTP response".to_string())?;
+        let header_str = String::from_utf8_lossy(&raw[..split_pos]);
+        let status: u16 = header_str
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(502);
+        let resp_body = String::from_utf8_lossy(&raw[split_pos + 4..]).into_owned();
+        Ok(RemoteNodeProxyResponse {
+            status,
+            body: resp_body,
+        })
+    })
+    .await
+    .map_err(|e| format!("Task join error: {e}"))?
 }
 
 /// Raw binary `application/octet-stream` IPC frame batch (`tauri::ipc::Response`; ADR-0002 / RTSD-02).
@@ -904,12 +1416,23 @@ fn main() {
             set_market_data_source,
             get_market_data_status,
             vest_rest_request,
+            load_user_prefs,
+            save_user_prefs,
             load_alert_email_config,
             save_alert_email_config,
             send_alert_email,
             load_alert_phone_config,
             save_alert_phone_config,
             send_alert_phone,
+            check_cli_assistants,
+            launch_cli_login,
+            run_cli_assistant,
+            get_mobile_server_status,
+            start_mobile_server,
+            stop_mobile_server,
+            sync_mobile_workspace,
+            poll_mobile_drawing_actions,
+            proxy_remote_node,
             poll_binary_frames,
             reveal_launch_window,
             set_traffic_lights_visible,

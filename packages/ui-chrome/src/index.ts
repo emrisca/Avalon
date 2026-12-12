@@ -11,3 +11,4 @@ export * from "./market-providers";
 export * from "./primitives";
 export * from "./app-updates";
 export * from "./update-prompt-dialog";
+export * from "./qr-code";

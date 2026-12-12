@@ -36,6 +36,15 @@ import {
   type StoredProviderConfig,
 } from "./market-providers";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { encodeQrMatrix, qrMatrixToSvgPath } from "./qr-code";
+
+export interface MobileServerStatus {
+  running: boolean;
+  port: number;
+  lan_ip: string;
+  url: string;
+  token: string;
+}
 import {
   cloneChartSettings,
   DEFAULT_CHART_SETTINGS,
@@ -82,6 +91,28 @@ export interface ChartSettingsDialogProps {
   highlightProviderId?: MarketProviderId | null;
   /** In-app updater state and actions */
   appUpdates?: AppUpdateController;
+  /** Local LAN Mobile Companion server state and controls */
+  mobileServerStatus?: MobileServerStatus | null;
+  mobileServerBusy?: boolean;
+  mobileServerError?: string | null;
+  onStartMobileServer?: (port?: number) => void;
+  onStopMobileServer?: () => void;
+  /** Remote 24/7 Avalon Node (Heatmap Collector + Discord Alerts over LAN/Tailscale) */
+  remoteNodeUrl?: string;
+  remoteNodeStatus?: {
+    connected: boolean;
+    hostname?: string;
+    heatmapRows?: number;
+    tradeRows?: number;
+    gexRows?: number;
+    candleRows?: number;
+    activeAlerts?: number;
+    discordConfigured?: boolean;
+    error?: string | null;
+  } | null;
+  onSaveRemoteNodeUrl?: (url: string) => void;
+  onSaveRemoteDiscordWebhook?: (webhookUrl: string) => Promise<void> | void;
+  onTestRemoteDiscord?: (webhookUrl?: string) => Promise<void> | void;
 }
 
 const SELECT_CLS =
@@ -168,7 +199,22 @@ export function ChartSettingsDialog({
   initialTab = "symbol",
   highlightProviderId = null,
   appUpdates,
+  mobileServerStatus = null,
+  mobileServerBusy = false,
+  mobileServerError = null,
+  onStartMobileServer,
+  onStopMobileServer,
+  remoteNodeUrl = "",
+  remoteNodeStatus = null,
+  onSaveRemoteNodeUrl,
+  onSaveRemoteDiscordWebhook,
+  onTestRemoteDiscord,
 }: ChartSettingsDialogProps) {
+  const [copiedMobileUrl, setCopiedMobileUrl] = useState(false);
+  const [draftNodeUrl, setDraftNodeUrl] = useState(remoteNodeUrl);
+  const [draftDiscordWebhook, setDraftDiscordWebhook] = useState("");
+  const [discordNotice, setDiscordNotice] = useState<string | null>(null);
+  const [discordBusy, setDiscordBusy] = useState(false);
   const snapshotRef = useRef<ChartSettings>(cloneChartSettings(settings));
   const appearanceSnapshotRef = useRef<AppAppearanceSettings>(cloneAppAppearance(appAppearance));
   const [activeTab, setActiveTab] = useState<string>(initialTab);
@@ -239,8 +285,10 @@ export function ChartSettingsDialog({
       setSaveTemplateName("");
       setOverwriteTarget(null);
       setSavedNoticeId(null);
+      setDraftNodeUrl(remoteNodeUrl);
+      setDiscordNotice(null);
     }
-  }, [open, initialTab, highlightProviderId]);
+  }, [open, initialTab, highlightProviderId, remoteNodeUrl]);
 
   const settingsDrag = useDraggableDialog(open);
   const saveModalDrag = useDraggableDialog(saveModalOpen);
@@ -514,6 +562,21 @@ export function ChartSettingsDialog({
                 <path d="M6.5 8.5 8 10l-1.5 1.5M9.8 11.5h2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               <span>AI / Local MCP</span>
+            </TabsTab>
+            <TabsTab value="beta" className={tabCls}>
+              <svg aria-hidden="true" viewBox="0 0 18 18" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <path d="M7 2.75h4M7.75 2.75v4.1L4.2 13.2a1.4 1.4 0 0 0 1.22 2.05h7.16a1.4 1.4 0 0 0 1.22-2.05l-3.55-6.35v-4.1" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M5.7 11.25h6.6" strokeLinecap="round" />
+              </svg>
+              <span className="flex flex-1 items-center justify-between gap-2">
+                <span>Beta Features</span>
+                {mobileServerStatus?.running && (
+                  <span
+                    aria-label="Mobile server running"
+                    className="h-2 w-2 rounded-full bg-emerald-400"
+                  />
+                )}
+              </span>
             </TabsTab>
           </TabsList>
 
@@ -1643,9 +1706,9 @@ export function ChartSettingsDialog({
               <div>
                 <div className={SECTION_HDR_CLS}>Appearance</div>
                 <p className="mb-3 text-[12px] leading-relaxed text-[#9598a1]">
-                  Switch between dark, light, or your own custom colors across the app workspace.
+                  Switch between dark, light, system (follows OS theme), or your own custom colors across the app workspace.
                 </p>
-                <div role="radiogroup" aria-label="Theme mode" className="grid grid-cols-3 gap-2.5">
+                <div role="radiogroup" aria-label="Theme mode" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {APP_THEME_PRESETS.map((preset) => {
                     const active = (appAppearance.mode ?? appAppearance.preset) === preset.id;
                     return (
@@ -1682,6 +1745,35 @@ export function ChartSettingsDialog({
                       </button>
                     );
                   })}
+                  {(() => {
+                    const systemActive = (appAppearance.mode ?? appAppearance.preset) === "system";
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={systemActive}
+                        onClick={() =>
+                          onAppAppearanceChange?.(getAppAppearanceForMode("system"))
+                        }
+                        className={
+                          systemActive
+                            ? "flex flex-col gap-2 rounded-lg border border-white/30 bg-white/[0.08] p-3 text-left transition-colors"
+                            : "flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-[#16181f] p-3 text-left transition-colors hover:border-white/20"
+                        }
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[12px] font-medium text-[#f4f4f5]">System</span>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-white/15"
+                              style={{ background: "linear-gradient(135deg, #0e1014 50%, #f8f9fb 50%)" }}
+                            />
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-[#8b8f9c]">Follow OS theme</span>
+                      </button>
+                    );
+                  })()}
                   {(() => {
                     const customActive = (appAppearance.mode ?? appAppearance.preset) === "custom";
                     return (
@@ -2177,6 +2269,213 @@ export function ChartSettingsDialog({
                   </>
                 );
               })()}
+            </TabsPanel>
+
+            {/* 8b. BETA FEATURES (MOBILE COMPANION) */}
+            <TabsPanel value="beta" className="space-y-4">
+              <div className={SECTION_HDR_CLS}>Beta Features</div>
+              <div className="rounded-lg border border-[var(--app-border,#252830)] bg-[var(--app-panel-bg,#12141a)] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--app-text-strong,#f4f4f5)]">
+                      <span>Mobile Companion</span>
+                      <span className="rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-amber-500">
+                        Beta
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[12px] text-[var(--app-muted,#9ca3af)]">
+                      Host a local mobile web app on your Wi-Fi network. Starts off by default.
+                    </p>
+                  </div>
+                  <UiSwitch
+                    aria-label="Enable Mobile Companion Server"
+                    checked={Boolean(mobileServerStatus?.running)}
+                    disabled={mobileServerBusy}
+                    onCheckedChange={(checked: boolean) => {
+                      if (checked) onStartMobileServer?.();
+                      else onStopMobileServer?.();
+                    }}
+                  />
+                </div>
+
+                {mobileServerError && (
+                  <div className="mt-3 rounded border border-rose-500/40 bg-rose-950/40 px-3 py-2 font-mono text-[11px] text-rose-200">
+                    {mobileServerError}
+                  </div>
+                )}
+
+                {mobileServerStatus?.running && mobileServerStatus.url ? (() => {
+                  const qr = encodeQrMatrix(mobileServerStatus.url);
+                  const path = qrMatrixToSvgPath(qr);
+                  const vb = qr.size + 8;
+                  return (
+                    <div className="mt-4 flex flex-col items-center gap-4 border-t border-[var(--app-border,#252830)] pt-4 sm:flex-row sm:items-start">
+                      <div className="shrink-0 rounded-xl bg-white p-3 shadow-lg">
+                        <svg
+                          role="img"
+                          aria-label={`QR code for ${mobileServerStatus.url}`}
+                          viewBox={`-4 -4 ${vb} ${vb}`}
+                          width={176}
+                          height={176}
+                          shapeRendering="crispEdges"
+                        >
+                          <rect x={-4} y={-4} width={vb} height={vb} fill="#ffffff" />
+                          <path d={path} fill="#0b0e14" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-500">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            Running on {mobileServerStatus.lan_ip}:{mobileServerStatus.port}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-alt,#0b0e14)] px-2.5 py-1.5">
+                          <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--app-text-strong,#e6e8ee)]">
+                            {mobileServerStatus.url}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (navigator.clipboard?.writeText) {
+                                void navigator.clipboard.writeText(mobileServerStatus.url).catch(() => {});
+                                setCopiedMobileUrl(true);
+                                window.setTimeout(() => setCopiedMobileUrl(false), 1600);
+                              }
+                            }}
+                            className="shrink-0 rounded border border-[var(--app-border,#313748)] bg-[var(--app-panel-bg,#232836)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--app-text-strong,#f4f4f5)] hover:opacity-85"
+                          >
+                            {copiedMobileUrl ? "Copied" : "Copy"}
+                          </button>
+                        </div>
+                        <ol className="list-decimal space-y-1 pl-4 text-[12px] text-[var(--app-muted,#9ca3af)]">
+                          <li>Connect your phone to the same Wi-Fi network as this computer.</li>
+                          <li>Scan the QR code with your phone camera to open Avalon Mobile.</li>
+                          <li>
+                            Save it as an app: in Safari tap <strong className="font-semibold text-[var(--app-text-strong,#e6e8ee)]">Share → Add to Home Screen</strong>, or in Chrome tap <strong className="font-semibold text-[var(--app-text-strong,#e6e8ee)]">Install app</strong>.
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <div className="mt-3 border-t border-[var(--app-border,#252830)] pt-3 text-[12px] text-[var(--app-muted,#9ca3af)]">
+                    Turn on the switch above to start the local server and generate a QR code for your phone.
+                  </div>
+                )}
+              </div>
+
+              {/* Remote 24/7 Avalon Node (Heatmap History + Discord Price Alerts) */}
+              <div className="rounded-lg border border-[var(--app-border,#252830)] bg-[var(--app-panel-bg,#12141a)] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--app-text-strong,#f4f4f5)]">
+                      <span>Remote Server (Heatmap &amp; Discord Alerts)</span>
+                      <span className="rounded border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-amber-500">
+                        Beta
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[12px] text-[var(--app-muted,#9ca3af)]">
+                      Connect to your always-on server over LAN or Tailscale to load recorded heatmap history and send 24/7 Discord price alerts.
+                    </p>
+                  </div>
+                  {remoteNodeStatus?.connected && (
+                    <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-500">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Connected
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="cfg-remote-node-url" className="block text-[11px] font-medium text-[var(--app-muted,#9ca3af)]">
+                    Server URL (LAN or Tailscale)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="cfg-remote-node-url"
+                      type="text"
+                      placeholder="http://192.168.8.229:3848"
+                      value={draftNodeUrl}
+                      onChange={(e) => setDraftNodeUrl(e.target.value)}
+                      className="h-[32px] min-w-0 flex-1 rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-2.5 font-mono text-xs text-[var(--app-text-strong,#f4f4f5)] outline-none focus:border-[var(--app-accent,#2962ff)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onSaveRemoteNodeUrl?.(draftNodeUrl)}
+                      className="h-[32px] shrink-0 rounded-[6px] bg-[#2962ff] px-3 text-xs font-medium text-white hover:bg-[#1e53e5]"
+                    >
+                      Connect
+                    </button>
+                  </div>
+                  {remoteNodeStatus?.connected && (
+                    <div className="font-mono text-[11px] leading-relaxed text-[var(--app-muted,#9ca3af)]">
+                      Host: <strong className="text-[var(--app-text-strong,#f4f4f5)]">{remoteNodeStatus.hostname || "avalon-node"}</strong> · Heatmap: <strong className="text-[var(--app-text-strong,#f4f4f5)]">{(remoteNodeStatus.heatmapRows ?? 0).toLocaleString()}</strong> · Trades: <strong className="text-[var(--app-text-strong,#f4f4f5)]">{(remoteNodeStatus.tradeRows ?? 0).toLocaleString()}</strong> · GEX: <strong className="text-[var(--app-text-strong,#f4f4f5)]">{(remoteNodeStatus.gexRows ?? 0).toLocaleString()}</strong> · Candles: <strong className="text-[var(--app-text-strong,#f4f4f5)]">{(remoteNodeStatus.candleRows ?? 0).toLocaleString()}</strong> · Alerts: <strong className="text-[var(--app-text-strong,#f4f4f5)]">{remoteNodeStatus.activeAlerts ?? 0}</strong> · Discord: <strong className={remoteNodeStatus.discordConfigured ? "text-emerald-500" : "text-amber-500"}>{remoteNodeStatus.discordConfigured ? "Ready" : "Not set"}</strong>
+                    </div>
+                  )}
+                  {remoteNodeStatus?.error && (
+                    <div className="rounded border border-rose-500/40 bg-rose-950/30 px-2.5 py-1.5 font-mono text-[11px] text-rose-300">
+                      {remoteNodeStatus.error}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 border-t border-[var(--app-border,#252830)] pt-3">
+                  <label htmlFor="cfg-discord-webhook" className="block text-[11px] font-medium text-[var(--app-muted,#9ca3af)]">
+                    Discord Webhook URL (saved on your server, not in browser storage)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="cfg-discord-webhook"
+                      type="password"
+                      placeholder="https://discord.com/api/webhooks/..."
+                      value={draftDiscordWebhook}
+                      onChange={(e) => setDraftDiscordWebhook(e.target.value)}
+                      className="h-[32px] min-w-0 flex-1 rounded-[6px] border border-[var(--app-border,#252830)] bg-[var(--app-input-bg,#0d0f14)] px-2.5 font-mono text-xs text-[var(--app-text-strong,#f4f4f5)] outline-none focus:border-[var(--app-accent,#2962ff)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={discordBusy || !draftNodeUrl.trim()}
+                      onClick={() => {
+                        if (!onSaveRemoteDiscordWebhook) return;
+                        setDiscordBusy(true);
+                        setDiscordNotice(null);
+                        void Promise.resolve(onSaveRemoteDiscordWebhook(draftDiscordWebhook))
+                          .then(() => {
+                            setDraftDiscordWebhook("");
+                            setDiscordNotice("Discord webhook saved on server.");
+                          })
+                          .catch((err) => setDiscordNotice(String(err)))
+                          .finally(() => setDiscordBusy(false));
+                      }}
+                      className="h-[32px] shrink-0 rounded-[6px] border border-[var(--app-border,#313748)] bg-[var(--app-surface-alt,#232836)] px-3 text-xs font-medium text-[var(--app-text-strong,#f4f4f5)] hover:opacity-85 disabled:opacity-40"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      disabled={discordBusy || !draftNodeUrl.trim()}
+                      onClick={() => {
+                        if (!onTestRemoteDiscord) return;
+                        setDiscordBusy(true);
+                        setDiscordNotice(null);
+                        void Promise.resolve(onTestRemoteDiscord(draftDiscordWebhook || undefined))
+                          .then(() => setDiscordNotice("Test alert sent to Discord."))
+                          .catch((err) => setDiscordNotice(String(err)))
+                          .finally(() => setDiscordBusy(false));
+                      }}
+                      className="h-[32px] shrink-0 rounded-[6px] border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-medium text-emerald-500 hover:bg-emerald-500/25 disabled:opacity-40"
+                    >
+                      Test
+                    </button>
+                  </div>
+                  {discordNotice && (
+                    <div className="font-mono text-[11px] text-[var(--app-text-strong,#e6e8ee)]">
+                      {discordNotice}
+                    </div>
+                  )}
+                </div>
+              </div>
             </TabsPanel>
 
             {/* 9. SAFETY & OFFLINE BOOT */}

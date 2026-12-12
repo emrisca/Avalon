@@ -1,6 +1,6 @@
 {
   "name": "@avalon/desktop",
-  "version": "0.1.13",
+  "version": "0.1.16",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "build": "vite build",
     "test": "vitest run --passWithNoTests",
-    "test:a11y": "vitest run src/a11y.test.tsx"
+    "test:a11y": "vitest run src/a11y.test.tsx",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@avalon/ipc-client": "workspace:*",

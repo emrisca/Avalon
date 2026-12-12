@@ -226,17 +226,47 @@ export function ReplayBar({
         )}
 
         {summary && (
-          <span
-            className={`hidden rounded px-2 py-1 font-mono text-[11px] font-medium tabular-nums sm:inline-block ${
-              summary.totalReturnPct >= 0
-                ? "bg-[#089981]/15 text-[#22c55e]"
-                : "bg-[#f23645]/15 text-[#f87171]"
-            }`}
+          <div
+            data-testid="replay-balance-pnl"
+            className="flex items-center gap-1.5 rounded border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#181c27)] px-2 py-0.5 font-mono text-[11px] tabular-nums"
           >
-            ${summary.equity.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
-            ({summary.totalReturnPct >= 0 ? "+" : ""}
-            {summary.totalReturnPct.toFixed(2)}%)
-          </span>
+            <span className="text-[var(--app-muted,#8c93a4)]">Bal</span>
+            <span className="font-semibold text-[var(--app-text-strong,#f1f3f8)]">
+              ${summary.equity.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+            {position && (
+              <>
+                <span className="text-[var(--app-border,#2a2e39)]">|</span>
+                <span className="text-[var(--app-muted,#8c93a4)]">Open</span>
+                <span
+                  className={`font-semibold ${
+                    summary.unrealizedPnl >= 0 ? "text-[#22c55e]" : "text-[#f87171]"
+                  }`}
+                >
+                  {summary.unrealizedPnl >= 0 ? "+" : "-"}$
+                  {Math.abs(summary.unrealizedPnl).toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </span>
+              </>
+            )}
+            <span className="text-[var(--app-border,#2a2e39)]">|</span>
+            <span className="text-[var(--app-muted,#8c93a4)]">PnL</span>
+            <span
+              className={`font-semibold ${
+                summary.equity - summary.initialCapital >= 0 ? "text-[#22c55e]" : "text-[#f87171]"
+              }`}
+            >
+              {summary.equity - summary.initialCapital >= 0 ? "+" : "-"}$
+              {Math.abs(summary.equity - summary.initialCapital).toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}{" "}
+              ({summary.totalReturnPct >= 0 ? "+" : ""}
+              {summary.totalReturnPct.toFixed(2)}%)
+            </span>
+          </div>
         )}
 
         {onToggleBacktestDrawer && (

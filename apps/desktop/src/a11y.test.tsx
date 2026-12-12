@@ -483,8 +483,8 @@ describe("UV-01 @ui-sdk/react WCAG AA accessibility, SV-01 boot invariants & RTS
     fireEvent.click(screen.getByRole("button", { name: /^Relative strength index/i }));
     expect(onRunBuiltinStudy).toHaveBeenCalledWith("wilder_rsi", 14);
 
-    // Activating Session volume profile toggles vrvp layer
-    fireEvent.click(screen.getByRole("button", { name: /^Session volume profile$/i }));
+    // Activating Visible Range Volume Profile toggles vrvp layer
+    fireEvent.click(screen.getByRole("button", { name: /^Visible Range Volume Profile/i }));
     expect(onToggleLayer).toHaveBeenCalledWith("vrvp");
 
     // Searching filters across all categories

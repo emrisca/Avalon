@@ -33,7 +33,7 @@ import {
   getChartBarTypeLabel,
   type ChartBarType,
 } from "./chart-bar-types";
-import { ChartSettingsDialog } from "./chart-settings-dialog";
+import { ChartSettingsDialog, type MobileServerStatus } from "./chart-settings-dialog";
 import { type AppUpdateController } from "./app-updates";
 import { DEFAULT_APP_APPEARANCE, type AppAppearanceSettings } from "./app-appearance";
 import { useDraggableDialog } from "./draggable-dialog";
@@ -130,6 +130,28 @@ export interface ChromeToolbarProps {
   activeProviderTag?: string;
   /** In-app updater state and actions */
   appUpdates?: AppUpdateController;
+  /** Local LAN Mobile Companion server state and actions */
+  mobileServerStatus?: MobileServerStatus | null;
+  mobileServerBusy?: boolean;
+  mobileServerError?: string | null;
+  onStartMobileServer?: (port?: number) => void;
+  onStopMobileServer?: () => void;
+  /** Remote 24/7 Avalon Node (Heatmap Collector + Discord Alerts) */
+  remoteNodeUrl?: string;
+  remoteNodeStatus?: {
+    connected: boolean;
+    hostname?: string;
+    heatmapRows?: number;
+    tradeRows?: number;
+    gexRows?: number;
+    candleRows?: number;
+    activeAlerts?: number;
+    discordConfigured?: boolean;
+    error?: string | null;
+  } | null;
+  onSaveRemoteNodeUrl?: (url: string) => void;
+  onSaveRemoteDiscordWebhook?: (webhookUrl: string) => Promise<void> | void;
+  onTestRemoteDiscord?: (webhookUrl?: string) => Promise<void> | void;
 }
 
 const SYMBOLS = [
@@ -335,6 +357,16 @@ export function ChromeToolbar({
   onOpenProviderSettings,
   activeProviderTag,
   appUpdates,
+  mobileServerStatus = null,
+  mobileServerBusy = false,
+  mobileServerError = null,
+  onStartMobileServer,
+  onStopMobileServer,
+  remoteNodeUrl = "",
+  remoteNodeStatus = null,
+  onSaveRemoteNodeUrl,
+  onSaveRemoteDiscordWebhook,
+  onTestRemoteDiscord,
 }: ChromeToolbarProps) {
   const [commandOpen, setCommandOpen] = useState(false);
   const commandDrag = useDraggableDialog(commandOpen);
@@ -629,10 +661,9 @@ export function ChromeToolbar({
               </button>
             )}
           </div>
-          {/* Empty draggable titlebar region */}
+          {/* Empty draggable titlebar region (data-tauri-drag-region natively handles double-click zoom/maximize) */}
           <div
             data-tauri-drag-region
-            onDoubleClick={isTauriDesktop ? handleWindowToggleMaximize : undefined}
             className="h-full min-w-[48px] flex-1"
           />
           {workspaceStatus}
@@ -1349,6 +1380,16 @@ export function ChromeToolbar({
             initialTab={settingsInitialTab}
             highlightProviderId={highlightProviderId}
             appUpdates={appUpdates}
+            mobileServerStatus={mobileServerStatus}
+            mobileServerBusy={mobileServerBusy}
+            mobileServerError={mobileServerError}
+            onStartMobileServer={onStartMobileServer}
+            onStopMobileServer={onStopMobileServer}
+            remoteNodeUrl={remoteNodeUrl}
+            remoteNodeStatus={remoteNodeStatus}
+            onSaveRemoteNodeUrl={onSaveRemoteNodeUrl}
+            onSaveRemoteDiscordWebhook={onSaveRemoteDiscordWebhook}
+            onTestRemoteDiscord={onTestRemoteDiscord}
           />
 
           {/* Fullscreen */}

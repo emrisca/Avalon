@@ -707,11 +707,26 @@ async fn run_live_feed_loop(
                     need_resync = true;
                     break;
                 }
-                let ping_res = timeout(
-                    Duration::from_secs(3),
-                    ws.send(Message::Ping(Vec::new().into())),
-                )
-                .await;
+                let ping_res = if cfg.source == FeedSource::VestMarkets {
+                    let _ = timeout(
+                        Duration::from_secs(3),
+                        ws.send(Message::Text(
+                            r#"{"method":"PING","params":[],"id":0}"#.into(),
+                        )),
+                    )
+                    .await;
+                    timeout(
+                        Duration::from_secs(3),
+                        ws.send(Message::Ping(Vec::new().into())),
+                    )
+                    .await
+                } else {
+                    timeout(
+                        Duration::from_secs(3),
+                        ws.send(Message::Ping(Vec::new().into())),
+                    )
+                    .await
+                };
                 if !matches!(ping_res, Ok(Ok(()))) {
                     let reason = "ws keepalive ping failed — reconnecting".to_string();
                     metrics.set_book_state(BookState::Disconnected);
@@ -743,14 +758,33 @@ async fn run_live_feed_loop(
             let msg = match msg_res {
                 Ok(m) => m,
                 Err(e) => {
-                    let reason = format!("ws read error: {e}");
-                    metrics.set_book_state(BookState::Disconnected);
-                    metrics.set_last_error(reason.clone());
-                    push_event_nonblocking(
-                        &mut producer,
-                        &metrics,
-                        LiveMarketEvent::Status(BookState::Disconnected, reason),
-                    );
+                    let err_str = e.to_string();
+                    let is_benign_reset = err_str
+                        .contains("Connection reset without closing handshake")
+                        || err_str.contains("ResetWithoutClosingHandshake")
+                        || err_str.contains("connection reset by peer");
+                    if is_benign_reset {
+                        // Upstream gateways (e.g. Vest / Cloudflare) routinely recycle idle sockets
+                        // without a WS Close frame. Reconnect cleanly without a sticky red error banner.
+                        metrics.set_book_state(BookState::Rebuilding);
+                        push_event_nonblocking(
+                            &mut producer,
+                            &metrics,
+                            LiveMarketEvent::Status(
+                                BookState::Rebuilding,
+                                "ws peer reset — reconnecting".into(),
+                            ),
+                        );
+                    } else {
+                        let reason = format!("ws read error: {e}");
+                        metrics.set_book_state(BookState::Disconnected);
+                        metrics.set_last_error(reason.clone());
+                        push_event_nonblocking(
+                            &mut producer,
+                            &metrics,
+                            LiveMarketEvent::Status(BookState::Disconnected, reason),
+                        );
+                    }
                     stream_broken = true;
                     need_resync = true;
                     break;
@@ -1548,8 +1582,18 @@ fn handle_coinbase_message(
         return false;
     }
 
-    // Subscription acknowledgements and heartbeats do not establish trade continuity.
+    // Subscription acknowledgements and heartbeats do not establish trade continuity,
+    // but Coinbase Advanced Trade increments `sequence_num` connection-wide across all
+    // channels (`market_trades`, `subscriptions`, `heartbeats`). Once trade continuity
+    // is established (`expected_seq.is_some()`), advance `expected_seq` past control
+    // frames so heartbeats/acks do not trigger false-positive sequence gaps.
     if val.get("channel").and_then(Value::as_str) != Some("market_trades") {
+        if let Some(exp) = *expected_seq
+            && let Some(sn) = val.get("sequence_num").and_then(Value::as_u64)
+            && sn >= exp
+        {
+            *expected_seq = Some(sn.saturating_add(1));
+        }
         return true;
     }
 
@@ -1906,6 +1950,74 @@ mod tests {
         ));
         assert_eq!(metrics.book_state(), BookState::Stale);
         assert_eq!(metrics.dropped_events.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn coinbase_interleaved_heartbeats_and_subscriptions_do_not_trigger_seq_gap() {
+        let cfg = WorkerConfig {
+            source: FeedSource::CoinbaseAdvTrade,
+            url: String::new(),
+            wire_symbol: "BTC-USD".into(),
+            instrument_id: InstrumentId(1),
+            ohlc_interval_mins: 1,
+            book_depth: 100,
+        };
+        let metrics = LiveFeedMetrics::new();
+        let (mut producer, _consumer) = RingBuffer::new(16);
+        let mut sequence = None;
+
+        let snap = serde_json::json!({
+            "channel": "market_trades",
+            "sequence_num": 0,
+            "events": [{
+                "type": "snapshot",
+                "trades": [{"product_id":"BTC-USD","price":"95000","size":"0.1","side":"SELL","time":"2026-11-27T02:00:02.000000Z"}]
+            }]
+        });
+        assert!(handle_coinbase_message(
+            &snap,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
+        assert_eq!(sequence, Some(1));
+
+        // Interleaved subscriptions ack + heartbeats increment connection-wide sequence_num
+        for (ch, sn) in [
+            ("subscriptions", 1u64),
+            ("heartbeats", 2),
+            ("heartbeats", 3),
+        ] {
+            let ctrl = serde_json::json!({"channel": ch, "sequence_num": sn});
+            assert!(handle_coinbase_message(
+                &ctrl,
+                &cfg,
+                &mut sequence,
+                &mut producer,
+                &metrics
+            ));
+        }
+        assert_eq!(sequence, Some(4));
+
+        // Next market_trades at sequence_num=4 must succeed without false gap
+        let next = serde_json::json!({
+            "channel": "market_trades",
+            "sequence_num": 4,
+            "events": [{
+                "type": "update",
+                "trades": [{"product_id":"BTC-USD","price":"95001","size":"0.2","side":"BUY","time":"2026-11-27T02:00:03.000000Z"}]
+            }]
+        });
+        assert!(handle_coinbase_message(
+            &next,
+            &cfg,
+            &mut sequence,
+            &mut producer,
+            &metrics
+        ));
+        assert_eq!(sequence, Some(5));
+        assert_eq!(metrics.book_state(), BookState::Live);
     }
 
     #[test]

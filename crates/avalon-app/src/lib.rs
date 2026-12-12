@@ -74,6 +74,9 @@ pub struct PaperOrderSubmission {
     pub limit_price_e9: Option<String>,
     #[serde(default)]
     pub reduce_only: bool,
+    /// Optional live chart mark price (fixed-point 1e9) for paper/sim forward-testing on live feeds.
+    #[serde(default)]
+    pub mark_price_e9: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,6 +203,7 @@ pub struct AvalonRuntime {
     sim_trades_received: u64,
     last_emitted_dropped: u64,
     mark_prices_e9: BTreeMap<u32, i64>,
+    dynamic_symbols: BTreeMap<u32, String>,
     vrvp_bins: BTreeMap<i64, (i64, i64)>,
     frame_seq: u64,
     active_symbol: String,
@@ -257,6 +261,7 @@ impl AvalonRuntime {
             sim_trades_received: 0,
             last_emitted_dropped: 0,
             mark_prices_e9,
+            dynamic_symbols: BTreeMap::new(),
             vrvp_bins: BTreeMap::new(),
             frame_seq: 0,
             active_symbol: "BTC/USD".to_string(),
@@ -500,7 +505,26 @@ impl AvalonRuntime {
         res
     }
 
+    fn dynamic_instrument_id(symbol: &str) -> InstrumentId {
+        // Deterministic FNV-1a 32-bit hash offset above static SYMBOLS IDs (1..9999).
+        let mut h: u32 = 2_166_136_261;
+        for b in symbol.as_bytes() {
+            h ^= u32::from(*b);
+            h = h.wrapping_mul(16_777_619);
+        }
+        InstrumentId(10_000 + (h % 4_000_000_000))
+    }
+
+    fn resolve_symbol_name(&self, id: u32) -> String {
+        if let Some(name) = self.dynamic_symbols.get(&id) {
+            return name.clone();
+        }
+        symbol_name_by_id(id).to_string()
+    }
+
     /// Delegate paper order submission to `LocalPaperOms` + `RiskGate` + SQLite WAL (RTSD-01).
+    /// Supports both offline sim instruments and arbitrary live-market symbols (e.g. Vest perps,
+    /// Coinbase, Kraken) for paper/sim forward testing.
     pub fn submit_paper_order(
         &mut self,
         payload: PaperOrderSubmission,
@@ -509,8 +533,19 @@ impl AvalonRuntime {
         if is_forbidden_adapter("PaperSim") {
             return Err("adapter blocked by policy".into());
         }
-        let meta = symbol_meta_by_name(&payload.symbol)
-            .ok_or_else(|| format!("unknown instrument symbol: {}", payload.symbol))?;
+        let trimmed_symbol = payload.symbol.trim();
+        if trimmed_symbol.is_empty() {
+            return Err("instrument symbol must not be empty".into());
+        }
+        let (inst_id, default_base_price_e9) =
+            if let Some(meta) = symbol_meta_by_name(trimmed_symbol) {
+                (meta.id, meta.base_price_e9)
+            } else {
+                let dyn_id = Self::dynamic_instrument_id(trimmed_symbol);
+                self.dynamic_symbols
+                    .insert(dyn_id.0, trimmed_symbol.to_string());
+                (dyn_id, 100_000_000_000)
+            };
 
         let side = match payload.side.as_str() {
             "buy" => OrderSide::Buy,
@@ -556,15 +591,36 @@ impl AvalonRuntime {
             _ => None,
         };
 
-        let mark_px = self
-            .mark_prices_e9
-            .get(&meta.id.0)
-            .copied()
-            .unwrap_or(meta.base_price_e9);
+        let explicit_mark_e9 = match payload.mark_price_e9.as_deref() {
+            Some(m_str) => {
+                let m_val: i64 = m_str
+                    .parse()
+                    .map_err(|_| "invalid fixed-point mark_price_e9".to_string())?;
+                if m_val > 0 {
+                    self.mark_prices_e9.insert(inst_id.0, m_val);
+                    Some(m_val)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+
+        let mark_px = explicit_mark_e9
+            .or_else(|| self.mark_prices_e9.get(&inst_id.0).copied())
+            .unwrap_or(default_base_price_e9);
+
+        // When the live chart supplies an explicit verified mark price for paper forward testing,
+        // allow fills even on trade-only feeds (e.g. Coinbase WS) where an L2 book isn't active.
+        let effective_book_state = if explicit_mark_e9.is_some() {
+            BookState::Live
+        } else {
+            self.book_state
+        };
 
         let req = OrderRequest {
             client_order_id: Uuid::now_v7(),
-            instrument_id: meta.id,
+            instrument_id: inst_id,
             side,
             order_type,
             qty: QtyE9(qty_val),
@@ -576,7 +632,7 @@ impl AvalonRuntime {
         self.oms
             .submit_order_with_mark(
                 req,
-                self.book_state,
+                effective_book_state,
                 false,
                 Some(PriceE9(mark_px)),
                 TimestampNs(now_ns),
@@ -590,7 +646,7 @@ impl AvalonRuntime {
         let mut net_position_e9 = BTreeMap::new();
         for (&inst_id, &qty) in self.oms.positions_snapshot() {
             if qty != 0 {
-                net_position_e9.insert(symbol_name_by_id(inst_id).to_string(), qty.to_string());
+                net_position_e9.insert(self.resolve_symbol_name(inst_id), qty.to_string());
             }
         }
         let orders = self
@@ -611,7 +667,7 @@ impl AvalonRuntime {
                 };
                 PaperOrderTicketDto {
                     order_id: o.client_order_id.to_string(),
-                    symbol: symbol_name_by_id(o.instrument_id.0).to_string(),
+                    symbol: self.resolve_symbol_name(o.instrument_id.0),
                     side: match o.side {
                         OrderSide::Buy => "buy".into(),
                         OrderSide::Sell => "sell".into(),
@@ -1358,6 +1414,7 @@ mod tests {
                     qty_e9: "1000000000".into(),
                     limit_price_e9: None,
                     reduce_only: false,
+                    mark_price_e9: None,
                 },
                 1_000_000
             )
@@ -1374,6 +1431,7 @@ mod tests {
                     qty_e9: "1000000000".into(),
                     limit_price_e9: None,
                     reduce_only: false,
+                    mark_price_e9: None,
                 },
                 2_000_000,
             )
@@ -1398,6 +1456,7 @@ mod tests {
                     qty_e9: "1000000000".into(),
                     limit_price_e9: None,
                     reduce_only: false,
+                    mark_price_e9: None,
                 },
                 3_000_000
             )

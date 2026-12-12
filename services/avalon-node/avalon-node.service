@@ -1,0 +1,18 @@
+[Unit]
+Description=Avalon Node (24/7 Heatmap Collector & Discord Alert Server)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=emrys
+WorkingDirectory=/home/emrys/avalon-node
+ExecStart=/usr/bin/python3 /home/emrys/avalon-node/avalon_node.py
+Restart=always
+RestartSec=3
+Environment=AVALON_NODE_HOST=0.0.0.0
+Environment=AVALON_NODE_PORT=3848
+Environment=AVALON_NODE_DB=/home/emrys/avalon-node/avalon_node.db
+
+[Install]
+WantedBy=multi-user.target
