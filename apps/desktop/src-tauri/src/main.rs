@@ -1,11 +1,14 @@
 #![deny(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod live_desk;
+mod mcpt_server;
+mod pine_sidecar;
+mod research;
 mod updater;
 
 use avalon_app::{
-    AvalonRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto,
-    PaperOrderSubmission,
+    AvalonRuntime, BootConfig, MarketDataStatusDto, PaperAccountSnapshotDto, PaperOrderSubmission,
 };
 use avalon_core::ResolvedSetting;
 use avalon_ipc::{WorkspacePatch, WorkspacePatchResult, WorkspaceState};
@@ -453,12 +456,21 @@ fn kill_switch_cancel_all(
 }
 
 #[tauri::command]
-fn run_study(
+async fn run_study(
     state: State<'_, DesktopState>,
     payload: StudyRunRequest,
 ) -> Result<StudyRunResponse, String> {
-    let rt = state.runtime.lock().expect("runtime lock");
-    rt.run_study(&payload)
+    let pool = state
+        .runtime
+        .lock()
+        .map_err(|err| err.to_string())?
+        .study_pool
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        avalon_studies::evaluate_study_request(&pool, &payload)
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]
@@ -664,6 +676,99 @@ fn window_toggle_maximize(window: tauri::WebviewWindow) -> bool {
     }
 }
 
+fn save_local_file(directory: &std::path::Path, name: &str, content: &[u8]) -> Result<(), String> {
+    std::fs::create_dir_all(directory).map_err(|err| err.to_string())?;
+    let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|err| err.to_string())?;
+    file.write_all(content).map_err(|err| err.to_string())?;
+    file.as_file().sync_all().map_err(|err| err.to_string())?;
+    file.persist(directory.join(name))
+        .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn save_mcp_postmortem(report: String, state: State<'_, DesktopState>) -> Result<(), String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !avalon_mcp::stdio_enabled(&data_dir).map_err(|err| err.to_string())? {
+            return Err(
+                "Enable local MCP in Settings before saving a report for an AI client.".into(),
+            );
+        }
+        save_local_file(
+            &data_dir,
+            avalon_mcp::ANALYSIS_REPORT_FILE,
+            report.as_bytes(),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn replay_pre_entry_orderflow(
+    archive: PathBuf,
+    instrument_id: u32,
+    entries_sec: Vec<i64>,
+    interval_sec: i64,
+    tick_size_e9: String,
+) -> Result<Vec<avalon_replay::analytics::PreEntryOrderflowResult>, String> {
+    if !archive.is_absolute() || archive.extension().and_then(|ext| ext.to_str()) != Some("atvault")
+    {
+        return Err("Enter the absolute path to an .atvault recording.".into());
+    }
+    if !archive.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Err("The .atvault recording could not be opened.".into());
+    }
+    let tick_size = tick_size_e9
+        .parse::<i64>()
+        .map_err(|_| "Invalid tick size.")?;
+    let to_ns = |seconds: i64| {
+        seconds
+            .checked_mul(1_000_000_000)
+            .ok_or("Invalid timestamp.")
+    };
+    let entries_ns = entries_sec
+        .into_iter()
+        .map(to_ns)
+        .collect::<Result<Vec<_>, _>>()?;
+    let interval_ns = to_ns(interval_sec)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        avalon_replay::analytics::pre_entry_orderflow_batch_from_atvault(
+            &archive,
+            avalon_core::InstrumentId(instrument_id),
+            &entries_ns,
+            interval_ns,
+            tick_size,
+            5,
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn local_mcp_settings(
+    state: State<'_, DesktopState>,
+    enabled: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let data_dir = state
+        .data_dir
+        .canonicalize()
+        .map_err(|err| err.to_string())?;
+    let data_dir = data_dir
+        .to_str()
+        .ok_or("Avalon data directory is not valid Unicode.")?;
+    if let Some(enabled) = enabled {
+        avalon_mcp::set_stdio_enabled(&state.data_dir, enabled).map_err(|err| err.to_string())?;
+    }
+    let enabled = avalon_mcp::stdio_enabled(&state.data_dir).map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({
+        "enabled": enabled,
+        "dataDir": data_dir
+    }))
+}
+
 #[tauri::command]
 fn window_close(window: tauri::WebviewWindow) {
     let _ = window.close();
@@ -686,7 +791,9 @@ fn report_ui_ready(state: State<'_, DesktopState>, payload: Option<UiReadyPayloa
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(mcpt_server::McptServerState::default())
         .manage(updater::UpdaterState::default())
+        .manage(research::ResearchState::default())
         .setup(|app| {
             let data_dir = if let Ok(override_dir) = std::env::var("AVALON_DATA_DIR") {
                 PathBuf::from(override_dir)
@@ -768,6 +875,14 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            local_mcp_settings,
+            replay_pre_entry_orderflow,
+            save_mcp_postmortem,
+            research::research_sweep,
+            research::cancel_research_sweep,
+            research::list_research_sweeps,
+            research::read_research_fills,
+            research::research_forward,
             get_boot_config,
             get_workspace_state,
             apply_workspace_patch,
@@ -775,6 +890,11 @@ fn main() {
             submit_paper_order,
             kill_switch_cancel_all,
             run_study,
+            pine_sidecar::pine_sidecar_status,
+            pine_sidecar::configure_pine_sidecar,
+            pine_sidecar::pine_sidecar_evaluate,
+            pine_sidecar::list_pine_scripts,
+            pine_sidecar::save_pine_script,
             get_replay_status,
             control_replay,
             get_settings_cascade,
@@ -797,6 +917,10 @@ fn main() {
             window_toggle_maximize,
             window_close,
             report_ui_ready,
+            live_desk::live_desk_request,
+            mcpt_server::start_mcpt_server,
+            mcpt_server::stop_mcpt_server,
+            mcpt_server::mcpt_server_logs,
             updater::get_app_update_info,
             updater::check_for_app_update,
             updater::get_app_update_progress,
@@ -806,6 +930,11 @@ fn main() {
         .expect("error while building Avalon desktop shell")
         .run(|app_handle, event| match event {
             RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+                if matches!(event, RunEvent::Exit)
+                    && let Err(error) = app_handle.state::<mcpt_server::McptServerState>().stop()
+                {
+                    eprintln!("MCPT shutdown failed: {error}");
+                }
                 let state = app_handle.state::<DesktopState>();
                 if let Some(win) = app_handle.get_webview_window("main") {
                     state.record_window_state(&win, true);
@@ -844,8 +973,7 @@ mod tests {
 
     #[test]
     fn window_state_round_trips_and_rejects_invalid_sizes() {
-        let dir =
-            std::env::temp_dir().join(format!("avalon-winstate-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("avalon-winstate-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
         let saved = SavedWindowState {

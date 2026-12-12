@@ -71,7 +71,7 @@ export function ReplayBar({
   return (
     <Toolbar
       aria-label="Bar replay controls"
-      className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-3 py-1.5 text-xs text-[var(--app-text,#d1d4dc)]"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-3 py-1.5 text-xs text-[var(--app-text,#d1d4dc)]"
     >
       {/* Left: Cut / Date / Playback / Speed */}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -162,7 +162,7 @@ export function ReplayBar({
       </div>
 
       {/* Center: Scrubber & bar info */}
-      <div className="flex min-w-[180px] flex-1 items-center gap-2.5 px-2">
+      <div className="flex min-w-0 flex-[1_1_min(100%,20rem)] flex-wrap items-center gap-x-2.5 gap-y-1 px-2">
         <input
           type="range"
           min={0}
@@ -172,7 +172,7 @@ export function ReplayBar({
           onChange={(e) =>
             onControl({ action: "seek", cursor: Number.parseInt(e.target.value, 10) || 0 })
           }
-          className="h-1 flex-1 cursor-pointer accent-[#2962ff]"
+          className="h-1 min-w-16 flex-[1_1_4rem] cursor-pointer accent-[#2962ff]"
         />
         <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-[var(--app-muted,#787b86)]">
           {currentBarTimeSec
@@ -182,7 +182,7 @@ export function ReplayBar({
       </div>
 
       {/* Right: Quick Backtest Trade buttons + Stats drawer toggle + Close */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {onBuy && onSell && (
           <>
             {onQtyChange && (

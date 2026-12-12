@@ -402,7 +402,7 @@ export async function fetchHistoricalOhlc(
     fetchImpl = globalThis.fetch,
   } = params;
 
-  if (source === "paper_sim") {
+  if (source === "paper_sim" || globalThis.navigator?.onLine === false) {
     return [];
   }
   if (typeof fetchImpl !== "function") {

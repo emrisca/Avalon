@@ -1,3 +1,4 @@
+import type { StudyInputValues, StudyVisualArtifact } from "./study-artifact.js";
 export interface BootConfig {
   /** SV-01 / RT3-02: MUST be false by default for zero-packet offline boot. */
   updates_check_on_startup: boolean;
@@ -71,6 +72,8 @@ export interface StudyRunRequest {
   period?: number | null;
   luau_script?: string | null;
   closes: number[];
+  bar_times?: number[];
+  inputs?: StudyInputValues;
   volumes?: number[];
   buy_volumes?: number[];
   sell_volumes?: number[];
@@ -81,6 +84,7 @@ export interface StudyRunResponse {
   label: string;
   overlay: boolean;
   values: Array<number | null>;
+  artifact?: StudyVisualArtifact;
   memory_pool_reserved_bytes: number;
   memory_pool_peak_bytes?: number;
   memory_pool_cap_bytes: number;

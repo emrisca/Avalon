@@ -1,3 +1,14 @@
+import { StudiesSlot } from "./desks/chart/Studies";
+import {chartSymbol} from "./desks/chart/PaperOverlay";
+import {Inspector,type Snapshot} from "./desks/chart/Inspector";
+import {SYMBOL_CATALOG as terminalCatalog} from "./data/symbols";
+import { Terminal } from "./components/command-palette/Terminal";
+import { LiveDeskView } from "./components/live-desk/LiveDeskView";
+import { CompaqStatusPill } from "./components/live-desk/LiveConnectionControl";
+import { loadLiveConnection, saveLiveUrl, type LiveConnection } from "./components/live-desk/live-client";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { McptStatusPill, QuantLabView } from "./components/quant-lab/QuantLabView";
+import { evaluatePine, pineStudyResponse, type SavedPineScript } from "./lib/pine-sidecar-client";
 import { ComparisonChart, LayoutPicker, initialSelection, layouts, readLayout, type ChartLayout } from "./components/chart-layout";
 import { useAppUpdater } from "./updates/app-updater";
 import { DEFAULT_VWAP } from "./indicators/vwap-settings";
@@ -51,7 +62,7 @@ import {
   type QuickRangePreset,
   applyAppAppearanceToDocument,
   getMarketProviderMeta,
-  getSystemAppAppearance,
+  getAppAppearanceForMode,
   hasStoredAppAppearance,
   isProviderConfigured,
   isValidMarketProviderId,
@@ -84,6 +95,7 @@ import {
   executeMarketOrder,
   findBarIndexAtOrBefore,
   placePendingOrder,
+  replayCursorIndex,
   runStrategyBacktest,
   summarizeBacktest,
   updatePositionBracket,
@@ -422,6 +434,25 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     [providedTransport],
   );
 
+  const [inspection,inspect]=useState<Snapshot[]>();
+  const [workspaceView, setWorkspaceView] = useState("chart-desk");
+  const [mcptCores, setMcptCores] = useState<number | null>(null);
+  const quantActive = workspaceView === "quant-lab";
+  const liveActive = workspaceView === "live-desk";
+  const deskActive = workspaceView === "chart-desk";
+  const [liveConnection, setLiveConnection] = useState(loadLiveConnection);
+  const [liveCount, setLiveCount] = useState<number | null>(null);
+  const [liveStrategy, setLiveStrategy] = useState<{ id: string }>();
+  const openLiveStrategy = useCallback((identifier: string) => {
+    setLiveStrategy({ id: identifier });
+    setWorkspaceView("live-desk");
+  }, []);
+  const connectLive = useCallback((connection: LiveConnection) => {
+    saveLiveUrl(connection.url);
+    setLiveCount(null);
+    setLiveConnection(connection);
+  }, []);
+
   const [bootHydrated, setBootHydrated] = useState(false);
   const [bootConfig, setBootConfig] = useState<BootConfig>(DEFAULT_BOOT_CONFIG);
   const [symbol, setSymbol] = useState<string>("BTC/USD");
@@ -657,12 +688,14 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [replayOpen, setReplayOpen] = useState<boolean>(false);
   const [replayBars, setReplayBars] = useState<readonly HistoricalOhlcBar[]>([]);
   const [replaySourceLabel, setReplaySourceLabel] = useState<string>("Paper Sim");
-  const [replayCursor, setReplayCursor] = useState<number>(0);
+  const [replayCursorTime, setReplayCursorTime] = useState<number | null>(null);
+  const replayCursor = replayCursorIndex(replayBars, replayCursorTime);
+  const replayDatasetRef = useRef<readonly HistoricalOhlcBar[]>([]);
   const [replayCutMode, setReplayCutMode] = useState<boolean>(false);
   const [replayQty, setReplayQty] = useState<number>(0.1);
   const [backtestDrawerOpen, setBacktestDrawerOpen] = useState<boolean>(false);
   const [backtestState, setBacktestState] = useState<BacktestState>(() => createBacktestState());
-  const replayStartCursorRef = useRef<number>(0);
+  const replayStartTimeRef = useRef<number | null>(null);
   const [chartSettings, setChartSettings] = useState<ChartSettings>(loadStoredChartSettings);
   const [chartTemplates, setChartTemplates] = useState<ChartSettingsTemplate[]>(
     loadStoredChartTemplates,
@@ -670,7 +703,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<string>("symbol");
   const [highlightProviderId, setHighlightProviderId] = useState<MarketProviderId | null>(null);
-  const [appAppearance, setAppAppearance] = useState<AppAppearanceSettings>(loadStoredAppAppearance);
+  const [appAppearance, setAppAppearance] = useState<AppAppearanceSettings>(()=>hasStoredAppAppearance()?loadStoredAppAppearance():getAppAppearanceForMode("dark"));
   const appearanceIsExplicitRef = useRef(hasStoredAppAppearance());
   const [providerConfigs, setProviderConfigs] = useState<MarketProviderConfigMap>(
     loadStoredProviderConfigs,
@@ -690,7 +723,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     if (typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("(prefers-color-scheme: light)");
     const syncSystemAppearance = () => {
-      if (!appearanceIsExplicitRef.current) setAppAppearance(getSystemAppAppearance());
+      if (!appearanceIsExplicitRef.current) setAppAppearance(getAppAppearanceForMode("dark"));
     };
     media.addEventListener("change", syncSystemAppearance);
     return () => media.removeEventListener("change", syncSystemAppearance);
@@ -720,6 +753,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     setHighlightProviderId(providerId ?? null);
     setSettingsOpen(true);
   }, []);
+  const [studiesSlot, setStudiesSlot] = useState<HTMLDivElement | null>(null);
   const [indicatorsOpen, setIndicatorsOpen] = useState<boolean>(false);
   const [overlayVisibility, setOverlayVisibility] = useState<OverlayVisibility>({
     footprint: false,
@@ -1633,16 +1667,31 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   }, []);
 
   const handleReplayDatasetChange = useCallback(
-    (bars: readonly HistoricalOhlcBar[], sourceLabel: string) => {
+    (bars: readonly HistoricalOhlcBar[], sourceLabel: string, startingReplay: boolean) => {
+      const previous = replayDatasetRef.current;
+      replayDatasetRef.current = bars;
       setReplayBars(bars);
       setReplaySourceLabel(sourceLabel);
-      setReplayCursor((prev) => {
-        if (bars.length === 0) return 0;
-        if (prev > 0 && prev < bars.length) return prev;
-        const start = Math.max(0, bars.length - Math.min(100, Math.floor(bars.length / 3)));
-        replayStartCursorRef.current = start;
-        return start;
-      });
+      if (startingReplay && replayStartTimeRef.current === null) {
+        replayStartTimeRef.current = bars[replayCursorIndex(bars, null)]?.time ?? null;
+        setReplayCursorTime(replayStartTimeRef.current);
+      }
+      if (previous.length > 0 && bars.length > 0 && previous[0].time !== bars[0].time) {
+        setBacktestState((state) => {
+          if (!state.position && state.equityCurve.length === 0) return state;
+          return {
+            ...state,
+            position: state.position && {
+              ...state.position,
+              entryBarIndex: findBarIndexAtOrBefore(bars, state.position.entryTime),
+            },
+            equityCurve: state.equityCurve.map((point) => ({
+              ...point,
+              barIndex: findBarIndexAtOrBefore(bars, point.time),
+            })),
+          };
+        });
+      }
     },
     [],
   );
@@ -1651,8 +1700,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     (nextIndex: number) => {
       if (replayBars.length === 0) return;
       const clamped = Math.max(0, Math.min(replayBars.length - 1, nextIndex));
-      setReplayCursor(clamped);
       const bar = replayBars[clamped];
+      setReplayCursorTime(bar.time);
       if (bar) {
         setBacktestState((prev) => evaluateReplayBar(prev, bar, clamped));
       }
@@ -1684,8 +1733,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         }
         if (action.action === "reset") {
           setReplayCutMode(false);
-          const resetIdx = Math.max(0, Math.min(replayBars.length - 1, replayStartCursorRef.current));
-          setReplayCursor(resetIdx);
+          const resetIdx = replayCursorIndex(replayBars, replayStartTimeRef.current);
+          setReplayCursorTime(replayBars[resetIdx].time);
           setReplayStatus((prev) => ({ ...prev, playing: false, cursor: resetIdx, bars_sealed: resetIdx + 1 }));
           setBacktestState((prev) => createBacktestState(prev.config));
           return;
@@ -1704,7 +1753,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
             }
             setBacktestState(nextBt);
           }
-          setReplayCursor(target);
+          setReplayCursorTime(replayBars[target].time);
           setReplayStatus((prev) => ({ ...prev, playing: false, cursor: target, bars_sealed: target + 1 }));
           return;
         }
@@ -1720,20 +1769,20 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   const handleReplayStepBack = useCallback(() => {
     if (replayBars.length === 0) return;
     setReplayStatus((prev) => ({ ...prev, playing: false }));
-    setReplayCursor((prev) => Math.max(0, prev - 1));
-  }, [replayBars.length]);
+    setReplayCursorTime(replayBars[Math.max(0, replayCursor - 1)].time);
+  }, [replayBars, replayCursor]);
 
   const handleReplayPickBarIndex = useCallback(
     (barIndex: number) => {
       if (replayBars.length === 0) return;
       const clamped = Math.max(0, Math.min(replayBars.length - 1, barIndex));
-      replayStartCursorRef.current = clamped;
-      setReplayCursor(clamped);
+      replayStartTimeRef.current = replayBars[clamped].time;
+      setReplayCursorTime(replayStartTimeRef.current);
       setReplayCutMode(false);
       setReplayStatus((prev) => ({ ...prev, playing: false, cursor: clamped, bars_sealed: clamped + 1 }));
       setBacktestState((prev) => createBacktestState(prev.config));
     },
-    [replayBars.length],
+    [replayBars],
   );
 
   const handleReplayJumpToDate = useCallback(
@@ -1828,7 +1877,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       const { state } = runStrategyBacktest(replayBars, params, cfg);
       setBacktestState(state);
       const endIdx = replayBars.length - 1;
-      setReplayCursor(endIdx);
+      setReplayCursorTime(replayBars[endIdx].time);
       setReplayStatus((prev) => ({ ...prev, playing: false, cursor: endIdx, bars_sealed: replayBars.length }));
     },
     [replayBars],
@@ -1842,7 +1891,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       }
       setBacktestState(outcome.state);
       const endIdx = replayBars.length - 1;
-      setReplayCursor(endIdx);
+      setReplayCursorTime(replayBars[endIdx].time);
       setReplayStatus((prev) => ({ ...prev, playing: false, cursor: endIdx, bars_sealed: replayBars.length }));
       return { ok: true };
     },
@@ -1859,23 +1908,15 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           : replayStatus.speed === "50x"
             ? 55
             : 16;
-    const id = window.setInterval(() => {
-      setReplayCursor((curr) => {
-        const next = curr + 1;
-        if (next >= replayBars.length) {
-          setReplayStatus((prev) => ({ ...prev, playing: false }));
-          return curr;
-        }
-        const bar = replayBars[next];
-        if (bar) {
-          setBacktestState((prev) => evaluateReplayBar(prev, bar, next));
-        }
-        setReplayStatus((prev) => ({ ...prev, cursor: next, bars_sealed: next + 1 }));
-        return next;
-      });
+    const id = window.setTimeout(() => {
+      if (replayCursor + 1 >= replayBars.length) {
+        setReplayStatus((prev) => ({ ...prev, playing: false }));
+      } else {
+        advanceReplayCursor(replayCursor + 1);
+      }
     }, intervalMs);
-    return () => window.clearInterval(id);
-  }, [replayOpen, replayStatus.playing, replayStatus.speed, replayBars]);
+    return () => window.clearTimeout(id);
+  }, [replayOpen, replayStatus.playing, replayStatus.speed, replayBars.length, replayCursor, advanceReplayCursor]);
 
   const activeReplayBar = replayBars[replayCursor] ?? null;
   const effectiveReplayStatus: ReplayStatusSnapshot = useMemo(
@@ -1944,6 +1985,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         builtin: kind,
         period: latest?.period ?? period,
         closes: extractPriceSource(snap, latest?.source ?? (kind === "vwap" ? "hlc3" : "close")),
+        bar_times: snap.times,
+        inputs: { source: latest?.source ?? (kind === "vwap" ? "hlc3" : "close") },
         volumes: snap.volumes,
         buy_volumes: snap.buyVolumes,
         sell_volumes: snap.sellVolumes,
@@ -1991,6 +2034,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         id,
         luau_script: script,
         closes: extractPriceSource(snap, latest?.source ?? "close"),
+        bar_times: snap.times,
+        inputs: latest?.inputValues,
         volumes: snap.volumes,
         buy_volumes: snap.buyVolumes,
         sell_volumes: snap.sellVolumes,
@@ -2006,7 +2051,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
             [labeled.id]: {
               period: 14,
               source: "close",
-              color: STUDY_COLORS.luau,
+              color: labeled.artifact?.plots[0]?.color ?? STUDY_COLORS.luau,
               lineWidth: 2,
               lineStyle: "solid",
               opacity: 1,
@@ -2036,16 +2081,45 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     study?: StudyRunResponse;
   } | null>(null);
 
+  const pineScope = `${dataSource}/${symbol}/${timeframe}`;
+  const pineScopeRef = useRef(pineScope);
+  pineScopeRef.current = pineScope;
+
+  const runPine = useCallback((script: string, id: string, label: string, inputs?: IndicatorConfig["inputValues"]) =>
+    evaluatePine(transport, script, id, label, symbol, timeframe, seriesSnapshotRef.current,
+      Number(getSymbolMeta(symbol).tickSizeE9) / 1e9, inputs), [transport, symbol, timeframe]);
+
+  const handleRunPineStudy = useCallback(async ({ name, source }: SavedPineScript) => {
+    const id = `pine:${name}`;
+    const latest = loadLatestStudySettings(`custom:${id}`);
+    const artifact = await runPine(source, id, latest?.label ?? name, latest?.inputValues);
+    if (pineScopeRef.current !== pineScope) throw new Error("The chart changed during the Pine run.");
+    const result = pineStudyResponse(artifact);
+    const config: IndicatorConfig = {
+      period: 14, source: "close", color: artifact.plots[0]?.color ?? STUDY_COLORS.luau,
+      lineWidth: 2, lineStyle: "solid", opacity: 1, showPriceLabel: true, showPriceLine: false,
+      visibility: { ...DEFAULT_TIMEFRAME_VISIBILITY },
+      ...latest,
+      id, builtin: null, label: artifact.meta.title, pineScript: source, pineScope,
+    };
+    lastStudyInputs.current.set(id, config);
+    setActiveStudies(prev => [...prev.filter(study => study.id !== id), result]);
+    setStudyConfigs(prev => ({ ...prev, [id]: config }));
+  }, [runPine, pineScope]);
+
   const applyStudyConfig = useCallback(
     (nextCfg: IndicatorConfig, mode: "preview" | "commit") => {
       if (mode === "commit") {
-        saveLatestStudySettings(nextCfg);
+        const { inputDescriptors: _inputs, artifactPlots: _plots, ...persisted } = nextCfg;
+        saveLatestStudySettings(persisted);
         setStudyPreview(null);
         setStudyConfigs((prev) => ({ ...prev, [nextCfg.id]: nextCfg }));
         studySnapshotRef.current = null;
       } else {
         setStudyPreview(nextCfg);
       }
+      // Pine applies calculation changes on OK so fast input edits never queue subprocesses.
+      if (nextCfg.pineScript && mode === "preview") return;
       const last = lastStudyInputs.current.get(nextCfg.id);
       lastStudyInputs.current.set(nextCfg.id, nextCfg);
       if (
@@ -2053,7 +2127,9 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         last.period === nextCfg.period &&
         last.source === nextCfg.source &&
         last.builtin === nextCfg.builtin &&
-        last.luauScript === nextCfg.luauScript
+        last.luauScript === nextCfg.luauScript &&
+        last.pineScript === nextCfg.pineScript &&
+        last.inputValues === nextCfg.inputValues
       ) {
         if (last.label !== nextCfg.label) {
           setActiveStudies((prev) =>
@@ -2065,13 +2141,29 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       const revision = (studyRevision.current.get(nextCfg.id) ?? 0) + 1;
       studyRevision.current.set(nextCfg.id, revision);
       setStudyError(null);
+      if (nextCfg.pineScript) {
+        void runPine(nextCfg.pineScript, nextCfg.id, nextCfg.label, nextCfg.inputValues)
+          .then(artifact => {
+            if (studyRevision.current.get(nextCfg.id) !== revision || pineScopeRef.current !== pineScope) return;
+            setActiveStudies(prev => prev.map(study => study.id === nextCfg.id ? pineStudyResponse(artifact) : study));
+            setStudyConfigs(prev => ({ ...prev, [nextCfg.id]: { ...nextCfg, pineScope } }));
+          }).catch(err => {
+            if (studyRevision.current.get(nextCfg.id) === revision) {
+              lastStudyInputs.current.delete(nextCfg.id);
+              setStudyError(err instanceof Error ? err.message : String(err));
+            }
+          });
+        return;
+      }
       const snap = seriesSnapshotRef.current;
       const sourceSeries = extractPriceSource(snap, nextCfg.source);
       const req: StudyRunRequest = nextCfg.luauScript
         ? {
             id: nextCfg.id,
             luau_script: nextCfg.luauScript,
+            inputs: nextCfg.inputValues,
             closes: sourceSeries,
+            bar_times: snap.times,
             volumes: snap.volumes,
             buy_volumes: snap.buyVolumes,
             sell_volumes: snap.sellVolumes,
@@ -2079,8 +2171,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         : {
             id: nextCfg.id,
             builtin: nextCfg.builtin ?? "sma",
+            inputs: { source: nextCfg.source },
             period: nextCfg.period,
             closes: sourceSeries,
+            bar_times: snap.times,
             volumes: snap.volumes,
             buy_volumes: snap.buyVolumes,
             sell_volumes: snap.sellVolumes,
@@ -2101,7 +2195,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           }
         });
     },
-    [transport],
+    [transport, runPine, pineScope],
   );
 
   const handlePreviewStudyConfig = useCallback(
@@ -2157,8 +2251,9 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
   const editingStudyConfig = useMemo<IndicatorConfig | null>(() => {
     if (!editingStudyId) return null;
-    if (studyConfigs[editingStudyId]) return studyConfigs[editingStudyId];
     const st = activeStudies.find((s) => s.id === editingStudyId);
+    const configured = studyConfigs[editingStudyId];
+    if (configured) return { ...configured, inputDescriptors: st?.artifact?.inputs, artifactPlots: st?.artifact?.plots.map(({ id, title, color }) => ({ id, title, color })) };
     if (!st) return null;
     const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
     const parsedPeriod = Number.parseInt(st.id.split("-")[1] ?? "14", 10);
@@ -2204,6 +2299,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     const configs = studyConfigsRef.current;
     for (const st of studies) {
       const cfg = configs[st.id];
+      if (cfg?.pineScript) continue;
       const revision = studyRevision.current.get(st.id);
       const sourceSeries = extractPriceSource(snap, cfg?.source ?? "close");
       const kindPrefix = st.id.split("-")[0] as BuiltinStudyKind;
@@ -2212,7 +2308,9 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         ? {
             id: st.id,
             luau_script: cfg.luauScript,
+            inputs: cfg.inputValues,
             closes: sourceSeries,
+            bar_times: snap.times,
             volumes: snap.volumes,
             buy_volumes: snap.buyVolumes,
             sell_volumes: snap.sellVolumes,
@@ -2220,8 +2318,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         : {
             id: st.id,
             builtin: cfg?.builtin ?? kindPrefix,
+            inputs: { source: cfg?.source ?? "close" },
             period: cfg?.period ?? (Number.isFinite(parsedPeriod) ? parsedPeriod : 14),
             closes: sourceSeries,
+            bar_times: snap.times,
             volumes: snap.volumes,
             buy_volumes: snap.buyVolumes,
             sell_volumes: snap.sellVolumes,
@@ -2290,6 +2390,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   // TradingView-style type-anywhere symbol search: typing any letter or digit on the chart
   // immediately opens the Symbol Search popup pre-filled with what you started typing.
   useEffect(() => {
+    if (!deskActive) return;
     const onGlobalType = (e: KeyboardEvent) => {
       if (layoutMode === "focus" && activePane !== 1) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2313,7 +2414,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     };
     window.addEventListener("keydown", onGlobalType);
     return () => window.removeEventListener("keydown", onGlobalType);
-  }, [symbolSearchOpen, settingsOpen, indicatorsOpen, editingStudyId, layoutMode, activePane]);
+  }, [symbolSearchOpen, settingsOpen, indicatorsOpen, editingStudyId, layoutMode, activePane, deskActive]);
 
   const handleSelectSymbolWithProvider = useCallback(
     (nextSym: string, providerId: MarketProviderId) => {
@@ -2399,7 +2500,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
   const studyOverlays = useMemo<StudyOverlaySeries[]>(
     () =>
-      activeStudies.map((s) => {
+      activeStudies.filter(st => !effectiveStudyConfigs[st.id]?.pineScript || effectiveStudyConfigs[st.id]?.pineScope === pineScope).map((s) => {
         const cfg = effectiveStudyConfigs[s.id];
         return {
           id: s.id,
@@ -2410,6 +2511,8 @@ export function App({ transport: providedTransport, launchComplete = true }: App
             STUDY_COLORS[s.id.split("-")[0]] ??
             (s.id.startsWith("luau") ? STUDY_COLORS.luau : "#38bdf8"),
           values: s.values,
+          artifact: s.artifact,
+          plotStyles: cfg?.plotStyles,
           lineWidth: cfg?.lineWidth ?? 2,
           lineStyle: cfg?.lineStyle ?? "solid",
           opacity: cfg?.opacity ?? 1,
@@ -2418,12 +2521,12 @@ export function App({ transport: providedTransport, launchComplete = true }: App
           visibility: cfg?.visibility,
           vwap: s.id.startsWith("vwap-") || cfg?.builtin === "vwap" ? cfg?.vwap ?? DEFAULT_VWAP : undefined,
           source: cfg?.source,
-          precision: cfg?.precision,
+          precision: cfg?.precision ?? s.artifact?.meta.precision ?? undefined,
           showStatusValue: cfg?.showStatusValue,
           showStatusInputs: cfg?.showStatusInputs,
         };
       }),
-    [activeStudies, effectiveStudyConfigs],
+    [activeStudies, effectiveStudyConfigs, pineScope],
   );
 
   const resolvedChartTabs = useMemo<ChartTabItem[]>(
@@ -2749,6 +2852,15 @@ export function App({ transport: providedTransport, launchComplete = true }: App
     [objectTreeIndicators],
   );
 
+  useEffect(()=>{
+    function show(e:Event){
+      const data=(e as CustomEvent<Snapshot[]|{paper:{symbol:string}}>).detail;
+      setWorkspaceView("chart-desk");
+      if(Array.isArray(data))inspect(data);else{inspect(undefined);handleSymbolChange(chartSymbol(data.paper.symbol))}
+    }
+    window.addEventListener("inspect-chart",show);
+    return ()=>window.removeEventListener("inspect-chart",show)
+  },[handleSymbolChange]);
   const activeAlertSourceLabels = useMemo(
     () => objectTreeIndicators.map((it) => it.label),
     [objectTreeIndicators],
@@ -2791,10 +2903,22 @@ export function App({ transport: providedTransport, launchComplete = true }: App
   );
 
   return (
-    <div
-      className={`flex h-screen w-screen flex-col overflow-hidden bg-[var(--app-chrome-bg,#131722)] text-[#d1d4dc] ${isResizingRightDrawer ? "select-none cursor-col-resize" : ""}`}
+    <StudiesSlot.Provider value={studiesSlot}>
+    <Tabs
+      value={workspaceView}
+      onValueChange={value => { if (value) setWorkspaceView(value); }}
+      className={`avalon-workspace-tabs flex h-screen w-screen flex-col overflow-hidden bg-[var(--app-chrome-bg,#131722)] text-[#d1d4dc] ${isResizingRightDrawer ? "select-none cursor-col-resize" : ""}`}
     >
       <ChromeToolbar
+        studiesControl={<div className="shrink-0" ref={setStudiesSlot} />}
+        workspaceSwitcher={<TabsList aria-label="Workspace" className="avalon-workspace-switcher">
+          <TabsTab value="chart-desk">Chart Desk</TabsTab>
+          <TabsTab value="quant-lab">Quant Lab</TabsTab>
+          <TabsTab value="live-desk">Live Desk</TabsTab>
+        </TabsList>}
+        chartControlsHidden={!deskActive}
+        workspaceStatus={quantActive ? <McptStatusPill cores={mcptCores} /> : liveActive
+          ? <CompaqStatusPill count={liveCount} connection={liveConnection} onConnect={connectLive} /> : undefined}
         layoutControl={<LayoutPicker value={layoutMode === "focus" ? chartLayout : "single"} onChange={selectLayout} />}
         symbol={formatDisplaySymbol(focusedSelection.symbol)}
         timeframe={focusedSelection.timeframe}
@@ -2832,7 +2956,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         onSaveChartTemplate={handleSaveChartTemplate}
         onDeleteChartTemplate={handleDeleteChartTemplate}
         onApplyChartDefaults={handleApplyChartDefaults}
-        settingsOpen={settingsOpen}
+        settingsOpen={deskActive && settingsOpen}
         onSettingsOpenChange={(open) => {
           setSettingsOpen(open);
           if (!open) {
@@ -2842,20 +2966,13 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         }}
         replayOpen={replayOpen}
         onToggleReplay={() => {
-          setReplayOpen((prev) => {
-            const next = !prev;
-            if (next && replayBars.length > 0) {
-              const start = Math.max(0, replayBars.length - Math.min(100, Math.floor(replayBars.length / 3)));
-              replayStartCursorRef.current = start;
-              setReplayCursor(start);
-              setReplayCutMode(false);
-              setReplayStatus((s) => ({ ...s, playing: false, cursor: start, bars_sealed: start + 1 }));
-            } else if (!next) {
-              setReplayCutMode(false);
-              setReplayStatus((s) => ({ ...s, playing: false }));
-            }
-            return next;
-          });
+          if (!replayOpen) {
+            replayStartTimeRef.current = null;
+            setReplayCursorTime(null);
+          }
+          setReplayCutMode(false);
+          setReplayStatus((status) => ({ ...status, playing: false }));
+          setReplayOpen(!replayOpen);
         }}
         studiesActiveCount={
           activeStudies.length +
@@ -2906,7 +3023,9 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         activeProviderTag={getMarketProviderMeta(activeProviderId).shortTag}
       />
 
-      <main className="flex min-h-0 flex-1 overflow-hidden">
+      <TabsPanel value="chart-desk" keepMounted className="avalon-workspace-panel relative">
+        {deskActive&&inspection&&<Inspector charts={inspection} close={()=>inspect(undefined)}/>}
+      <main className={`flex flex-1 overflow-hidden ${replayOpen && backtestDrawerOpen ? "min-h-[min(12rem,35dvh)]" : "min-h-0"}`}>
         {layoutMode === "focus" ? (
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <LeftDrawingRail
@@ -2942,7 +3061,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
               >
                 {rows * columns > 1 && activePane === 1 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 border-2 border-[var(--app-accent,#58667e)]" />}
                 <ChartPanel
-                keyboardActive={activePane === 1}
+                keyboardActive={deskActive && activePane === 1}
                 transport={transport}
                 symbol={symbol}
                 timeframe={timeframe}
@@ -2977,7 +3096,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                 onLivePriceSample={handleLivePriceSample}
                 chartSettings={chartSettings}
                 replayOpen={replayOpen}
-                replayCutoffIndex={replayOpen && replayBars.length > 0 ? replayCursor : null}
+                replayCutoffTime={replayCursorTime}
                 replayCutMode={replayOpen && replayCutMode}
                 onReplayPickBarIndex={handleReplayPickBarIndex}
                 onReplayDatasetChange={handleReplayDatasetChange}
@@ -3046,7 +3165,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   onFocusCapture={() => setActivePane(pane)} onPointerDownCapture={() => setActivePane(pane)}
                   className="relative min-h-0 min-w-0 overflow-hidden">
                   {activePane === pane && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 border-2 border-[var(--app-accent,#58667e)]" />}
-                  <ComparisonChart pane={pane} active={pane === activePane} settings={chartSettings}
+                  <ComparisonChart pane={pane} active={deskActive && pane === activePane} settings={chartSettings}
                     drawingProps={{
                       activeTool: comparisonTools[pane] ?? "cursor",
                       onSelectTool: (tool) => setComparisonTools((prev) => ({ ...prev, [pane]: tool })),
@@ -3338,8 +3457,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                         />
                       ) : (
                         <DomLadderPanel
+                          key={`${dataSource}/${symbol}`}
                           transport={transport}
                           symbol={symbol}
+                          tickSizeE9={tickSizeE9}
                           compactDensity={compactDensity}
                         />
                       )}
@@ -3411,6 +3532,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
               title: `${symbol} · ${timeframe} Chart`,
               render: () => (
                 <ChartPanel
+                  keyboardActive={deskActive}
                   transport={transport}
                   symbol={symbol}
                   timeframe={timeframe}
@@ -3441,7 +3563,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
                   onLivePriceSample={handleLivePriceSample}
                   chartSettings={chartSettings}
                   replayOpen={replayOpen}
-                  replayCutoffIndex={replayOpen && replayBars.length > 0 ? replayCursor : null}
+                  replayCutoffTime={replayCursorTime}
                   replayCutMode={replayOpen && replayCutMode}
                   onReplayPickBarIndex={handleReplayPickBarIndex}
                   onReplayDatasetChange={handleReplayDatasetChange}
@@ -3510,8 +3632,10 @@ export function App({ transport: providedTransport, launchComplete = true }: App
               title: "DOM Ladder & Tape",
               render: () => (
                 <DomLadderPanel
+                  key={`${dataSource}/${symbol}`}
                   transport={transport}
                   symbol={symbol}
+                  tickSizeE9={tickSizeE9}
                   compactDensity={compactDensity}
                 />
               ),
@@ -3557,10 +3681,12 @@ export function App({ transport: providedTransport, launchComplete = true }: App
 
       {replayOpen && backtestDrawerOpen && (
         <BacktestPanel
+          tickSizeE9={tickSizeE9}
           symbol={symbol}
           timeframe={timeframe}
           sourceLabel={replaySourceLabel}
           barCount={replayBars.length}
+          bars={replayBars}
           state={backtestState}
           summary={backtestSummary}
           onResetAccount={handleReplayResetAccount}
@@ -3600,7 +3726,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       )}
 
       <IndicatorsDialog
-        open={indicatorsOpen}
+        open={deskActive && indicatorsOpen}
         onOpenChange={setIndicatorsOpen}
         activeStudies={activeStudies}
         studyError={studyError}
@@ -3618,12 +3744,13 @@ export function App({ transport: providedTransport, launchComplete = true }: App
         onRunBuiltinStudy={handleRunBuiltinStudy}
         onRemoveStudy={handleRemoveStudy}
         onRunLuauStudy={handleRunLuauStudy}
+        pine={isTauriRuntime() ? { transport, onRun: handleRunPineStudy } : undefined}
         onClearStudies={handleClearStudies}
         onToggleLayer={handleToggleOverlayLayer}
       />
 
       <IndicatorSettingsDialog
-        open={editingStudyId !== null}
+        open={deskActive && editingStudyId !== null}
         config={editingStudyConfig}
         onOpenChange={(open) => {
           if (!open) {
@@ -3637,7 +3764,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       />
 
       <SymbolSearchDialog
-        open={symbolSearchOpen}
+        open={deskActive && symbolSearchOpen}
         initialQuery={symbolSearchQuery}
         mode={symbolSearchMode}
         watchlistSymbols={watchlistItems.map((it) => it.symbol)}
@@ -3649,7 +3776,7 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       />
 
       <AlertDialog
-        open={alertDialogState.open}
+        open={deskActive && alertDialogState.open}
         mode={alertDialogState.mode}
         initialAlert={alertDialogState.alert}
         availableSymbols={watchlistItems.map((it) => it.symbol)}
@@ -3692,7 +3819,17 @@ export function App({ transport: providedTransport, launchComplete = true }: App
       />
 
       {layoutMode !== "focus" && statusBarNode}
-
-    </div>
+      </TabsPanel>
+      <TabsPanel value="quant-lab" keepMounted className="avalon-workspace-panel">
+        <QuantLabView active={quantActive} transport={transport} onStatus={setMcptCores} live={liveConnection}
+          onOpenLiveDesk={openLiveStrategy} />
+      </TabsPanel>
+      <TabsPanel value="live-desk" keepMounted className="avalon-workspace-panel">
+        <LiveDeskView active={liveActive} connection={liveConnection} transport={transport}
+          onConnect={connectLive} onStatus={setLiveCount} focusStrategy={liveStrategy} />
+      </TabsPanel>
+      <Terminal day={appAppearance.mode==="light"} theme={day=>handleAppAppearanceChange(getAppAppearanceForMode(day?"light":"dark"))} switchDesk={setWorkspaceView} symbols={[...new Set([...terminalCatalog.map(item=>item.symbol),...watchlistItems.map(item=>item.symbol)])]} jump={handleSymbolChange} studies={()=>setIndicatorsOpen(true)} connection={liveConnection} transport={transport}/>
+    </Tabs>
+    </StudiesSlot.Provider>
   );
 }

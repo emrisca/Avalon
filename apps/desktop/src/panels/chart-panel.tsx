@@ -1,6 +1,10 @@
+import {PaperOverlay} from "../desks/chart/PaperOverlay";
+import {Studies} from "../desks/chart/Studies";
+import { finiteStudySample, type StudyVisualArtifact } from "@avalon/ipc-client";
+import { StudyArtifactLayer, studyPlotPoints } from "../render/study-artifact-renderer";
 import { futureGridOffsets } from "../render/future-grid";
 import type { CursorStyle } from "../components/left-drawing-rail";
-import type { BacktestMarker, BacktestPosition } from "../replay/backtest-engine";
+import { replayCursorIndex, type BacktestMarker, type BacktestPosition } from "../replay/backtest-engine";
 import { calculateVwap, type VwapSettings } from "../indicators/vwap-settings";
 import {
   createDefaultAlertDraft,
@@ -13,7 +17,7 @@ import type {
   DataWindowSnapshot,
 } from "../components/object-tree-panel";
 import { DEFAULT_VOLUME } from "../indicators/volume-settings";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AreaSeries,
@@ -106,7 +110,7 @@ import {
 } from "../data/candle-history";
 import {
   mergeCachedAndFreshBars,
-  readCachedCandleHistory,
+  readCachedCandleHistoryOrResample,
   writeCachedCandleHistory,
   type CachedCandleBar,
 } from "../data/candle-history-cache";
@@ -248,6 +252,8 @@ export interface StudyOverlaySeries {
   showStatusValue?: boolean;
   showStatusInputs?: boolean;
   values: Array<number | null>;
+  artifact?: StudyVisualArtifact;
+  plotStyles?: IndicatorConfig["plotStyles"];
   lineWidth?: 1 | 2 | 3 | 4;
   lineStyle?: IndicatorLineStyle;
   opacity?: number;
@@ -343,10 +349,10 @@ export interface ChartPanelProps {
   /** Live Chart Settings + Templates + Context Menu actions */
   chartSettings?: ChartSettings;
   replayOpen?: boolean;
-  replayCutoffIndex?: number | null;
+  replayCutoffTime?: number | null;
   replayCutMode?: boolean;
   onReplayPickBarIndex?: (barIndex: number) => void;
-  onReplayDatasetChange?: (bars: readonly HistoricalOhlcBar[], sourceLabel: string) => void;
+  onReplayDatasetChange?: (bars: readonly HistoricalOhlcBar[], sourceLabel: string, startingReplay: boolean) => void;
   replayMarkers?: readonly BacktestMarker[];
   replayPosition?: BacktestPosition | null;
   chartTemplates?: readonly ChartSettingsTemplate[];
@@ -2115,7 +2121,7 @@ export function ChartPanel({
   onLivePriceSample,
   chartSettings,
   replayOpen = false,
-  replayCutoffIndex = null,
+  replayCutoffTime = null,
   replayCutMode = false,
   onReplayPickBarIndex,
   onReplayDatasetChange,
@@ -2164,8 +2170,8 @@ export function ChartPanel({
   cursorStyleRef.current = cursorStyle;
   const replayOpenRef = useRef(replayOpen);
   replayOpenRef.current = replayOpen;
-  const replayCutoffIndexRef = useRef(replayCutoffIndex);
-  replayCutoffIndexRef.current = replayCutoffIndex;
+  const replayCutoffTimeRef = useRef(replayCutoffTime);
+  replayCutoffTimeRef.current = replayCutoffTime;
   const replayCutModeRef = useRef(replayCutMode);
   replayCutModeRef.current = replayCutMode;
   const onReplayPickBarIndexRef = useRef(onReplayPickBarIndex);
@@ -2193,7 +2199,7 @@ export function ChartPanel({
 
   useEffect(() => {
     applyReplayCutoffRef.current?.();
-  }, [replayOpen, replayCutoffIndex]);
+  }, [replayOpen, replayCutoffTime]);
 
   useEffect(() => {
     requestOverlayRedrawRef.current?.();
@@ -2684,6 +2690,9 @@ export function ChartPanel({
   const vwapBandSeriesRef = useRef(new Map<string, ISeriesApi<"Line">>());
   const vwapFillsRef = useRef<VwapFill[]>([]);
   const volumeHistoryRef = useRef<readonly HistogramData<UTCTimestamp>[]>([]);
+  const studyLayersRef = useRef(new Map<string, StudyArtifactLayer>());
+  const studyCandleColorsRef = useRef(new Map<number, string>());
+  const refreshStudyCandleColorsRef = useRef<(() => void) | null>(null);
   const studyLineSeriesRef = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
   const studyPanesRef = useRef<Map<string, IPaneApi<Time>>>(new Map());
   const priceLinesRef = useRef<IPriceLine[]>([]);
@@ -3598,17 +3607,18 @@ export function ChartPanel({
       return "Paper Sim";
     };
 
-    const notifyReplayDataset = () => {
-      if (!onReplayDatasetChangeRef.current) return;
-      const bars: HistoricalOhlcBar[] = fullCandles.map((c, idx) => ({
-        time: Number(c.time),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: fullVolumes[idx]?.value ?? 0,
-      }));
-      onReplayDatasetChangeRef.current(bars, getSourceLabel());
+    const fullHistory = (): HistoricalOhlcBar[] => fullCandles.map((c, idx) => ({
+      time: Number(c.time),
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: fullVolumes[idx]?.value ?? 0,
+    }));
+
+    const notifyReplayDataset = (startingReplay = false) => {
+      const notify = onReplayDatasetChangeRef.current;
+      if (notify) notify(fullHistory(), getSourceLabel(), startingReplay);
     };
 
     const volumeColor = (bar: CandlestickData<UTCTimestamp>, previous?: CandlestickData<UTCTimestamp>) => {
@@ -3711,6 +3721,12 @@ export function ChartPanel({
       }
     };
     let activePnfColumns: PointAndFigureColumn[] = [];
+    const withStudyColor = (bar: CandlestickData<UTCTimestamp>) => {
+      const color = studyCandleColorsRef.current.get(Number(bar.time));
+      return color ? { ...bar, color, borderColor: color, wickColor: color } : bar;
+    };
+    const studyTint = (bars: readonly CandlestickData<UTCTimestamp>[]) =>
+      studyCandleColorsRef.current.size ? bars.map(withStudyColor) : [...bars];
     const applyMainSeriesData = (
       bars: readonly CandlestickData<UTCTimestamp>[],
       vols: readonly HistogramData<UTCTimestamp>[],
@@ -3749,20 +3765,20 @@ export function ChartPanel({
           })),
         );
       } else if (barType === "bars") {
-        (candleSeries as ISeriesApi<"Bar">).setData([...bars]);
+        (candleSeries as ISeriesApi<"Bar">).setData(studyTint(bars));
       } else if (barType === "heikin_ashi") {
-        (candleSeries as ISeriesApi<"Candlestick">).setData(transformHeikinAshi(bars));
+        (candleSeries as ISeriesApi<"Candlestick">).setData(studyTint(transformHeikinAshi(bars)));
       } else if (barType === "renko") {
-        (candleSeries as ISeriesApi<"Candlestick">).setData(transformRenko(bars));
+        (candleSeries as ISeriesApi<"Candlestick">).setData(studyTint(transformRenko(bars)));
       } else if (barType === "line_break") {
-        (candleSeries as ISeriesApi<"Candlestick">).setData(transformLineBreak(bars));
+        (candleSeries as ISeriesApi<"Candlestick">).setData(studyTint(transformLineBreak(bars)));
       } else if (barType === "range") {
-        (candleSeries as ISeriesApi<"Candlestick">).setData(transformRangeBars(bars));
+        (candleSeries as ISeriesApi<"Candlestick">).setData(studyTint(transformRangeBars(bars)));
       } else if (barType === "high_low") {
-        (candleSeries as ISeriesApi<"Candlestick">).setData(transformHighLow(bars));
+        (candleSeries as ISeriesApi<"Candlestick">).setData(studyTint(transformHighLow(bars)));
       } else if (barType === "volume_candles") {
         (candleSeries as ISeriesApi<"Candlestick">).setData(
-          buildVolumeWeightedCandles(bars, vols, cfg.symbol.bodyUpColor, cfg.symbol.bodyDownColor),
+          studyTint(buildVolumeWeightedCandles(bars, vols, cfg.symbol.bodyUpColor, cfg.symbol.bodyDownColor)),
         );
       } else if (barType === "point_and_figure") {
         activePnfColumns = transformPointAndFigure(bars);
@@ -3776,10 +3792,11 @@ export function ChartPanel({
           })),
         );
       } else {
-        (candleSeries as ISeriesApi<"Candlestick">).setData([...bars]);
+        (candleSeries as ISeriesApi<"Candlestick">).setData(studyTint(bars));
       }
     };
 
+    refreshStudyCandleColorsRef.current = () => applyMainSeriesData(activeCandles, activeVolumes);
     applyMainSeriesData(activeCandles, activeVolumes);
     refreshVolume();
     publishSeriesSnapshot();
@@ -3989,27 +4006,35 @@ export function ChartPanel({
     candleSeries.attachPrimitive(primitive);
 
     let wasReplaying = false;
+    const showCandlesThrough = (count: number) => {
+      activeCandles = fullCandles.slice(0, count);
+      activeVolumes = fullVolumes.slice(0, count);
+      activeBuyVolumes = fullBuyVolumes.slice(0, count);
+      activeSellVolumes = fullSellVolumes.slice(0, count);
+    };
+
     const applyReplayCutoff = () => {
       if (fullCandles.length === 0) return;
-      const isReplaying = replayOpenRef.current;
-      const cutoff = replayCutoffIndexRef.current;
-      if (isReplaying && typeof cutoff === "number" && Number.isFinite(cutoff)) {
+      if (replayOpenRef.current) {
+        const startingReplay = !wasReplaying;
         wasReplaying = true;
-        const endIdx = Math.max(0, Math.min(fullCandles.length - 1, Math.floor(cutoff)));
-        activeCandles = fullCandles.slice(0, endIdx + 1);
-        activeVolumes = fullVolumes.slice(0, endIdx + 1);
-        activeBuyVolumes = fullBuyVolumes.slice(0, endIdx + 1);
-        activeSellVolumes = fullSellVolumes.slice(0, endIdx + 1);
+        showCandlesThrough(replayCursorIndex(fullCandles, replayCutoffTimeRef.current) + 1);
+        if (startingReplay) notifyReplayDataset(true);
         const lastBar = activeCandles[activeCandles.length - 1];
         const lastVol = activeVolumes[activeVolumes.length - 1]?.value;
-        if (lastBar) {
-          activeBarTimeSec = Number(lastBar.time);
-          if (ohlcRef.current) ohlcRef.current.textContent = formatOhlc(lastBar, lastVol);
-          updateVolLegend(lastBar, lastVol);
-        }
+        activeBarTimeSec = Number(lastBar.time);
+        if (ohlcRef.current) ohlcRef.current.textContent = formatOhlc(lastBar, lastVol);
+        updateVolLegend(lastBar, lastVol);
         applyMainSeriesData(activeCandles, activeVolumes);
         refreshVolume();
         publishSeriesSnapshot();
+        const range = chart.timeScale().getVisibleLogicalRange();
+        const cursor = activeCandles.length - 1;
+        if (range && (cursor < range.from || cursor > range.to)) {
+          const width = Math.max(1, range.to - range.from);
+          const right = cursor + Math.min(12, width / 8);
+          chart.timeScale().setVisibleLogicalRange({ from: right - width, to: right });
+        }
         primitive.requestUpdate();
         onSeriesUpdatedRef.current?.();
         return;
@@ -4130,7 +4155,6 @@ export function ChartPanel({
       }
     };
     applyReplayCutoffRef.current = applyReplayCutoff;
-    notifyReplayDataset();
 
     // Real historical OHLCV backfill when the user has explicitly opted into a live exchange feed.
     // Strictly skipped in `paper_sim` mode (SV-01 zero network calls at boot).
@@ -4156,22 +4180,14 @@ export function ChartPanel({
     const barSecStep = Math.max(60, timeframeToSeconds(timeframe));
 
     const scheduleCachePersist = () => {
-      if (dataSource === "paper_sim" || activeCandles.length < 2) return;
+      if (dataSource === "paper_sim" || fullCandles.length < 2) return;
       if (cachePersistTimer !== null) {
         clearTimeout(cachePersistTimer);
       }
       cachePersistTimer = setTimeout(() => {
         cachePersistTimer = null;
         if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
-        const barsToSave: CachedCandleBar[] = activeCandles.map((c, idx) => ({
-          time: Number(c.time),
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          volume: activeVolumes[idx]?.value ?? 0,
-        }));
-        void writeCachedCandleHistory(dataSource, symbol, timeframe, barsToSave);
+        void writeCachedCandleHistory(dataSource, symbol, timeframe, fullHistory());
       }, 600);
     };
 
@@ -4253,11 +4269,12 @@ export function ChartPanel({
       olderBuy: number[],
       olderSell: number[],
     ) => {
+      const visibleCount = activeCandles.length;
       const merged = prependOlderHistoryBars({
-        existingCandles: activeCandles,
-        existingVolumes: activeVolumes,
-        existingBuyVolumes: activeBuyVolumes,
-        existingSellVolumes: activeSellVolumes,
+        existingCandles: fullCandles,
+        existingVolumes: fullVolumes,
+        existingBuyVolumes: fullBuyVolumes,
+        existingSellVolumes: fullSellVolumes,
         incomingCandles: olderCandles,
         incomingVolumes: olderVolumes,
         incomingBuyVolumes: olderBuy,
@@ -4281,10 +4298,8 @@ export function ChartPanel({
       fullVolumes = merged.volumes;
       fullBuyVolumes = merged.buyVolumes;
       fullSellVolumes = merged.sellVolumes;
-      activeCandles = merged.candles;
-      activeVolumes = merged.volumes;
-      activeBuyVolumes = merged.buyVolumes;
-      activeSellVolumes = merged.sellVolumes;
+      // Backfill extends the timeline while preserving the replay boundary.
+      showCandlesThrough(replayOpenRef.current ? visibleCount + merged.addedCount : fullCandles.length);
       notifyReplayDataset();
       applyMainSeriesData(activeCandles, activeVolumes);
       refreshVolume();
@@ -4312,7 +4327,7 @@ export function ChartPanel({
             logicalRange: range,
             loading: loadingOlderHistory,
             exhausted: olderHistoryExhausted,
-            activeBarCount: activeCandles.length,
+            activeBarCount: fullCandles.length,
             maxBars: historyLimit,
             triggerThreshold,
           })
@@ -4322,17 +4337,17 @@ export function ChartPanel({
       } else if (
         loadingOlderHistory ||
         olderHistoryExhausted ||
-        activeCandles.length <= 0 ||
-        activeCandles.length >= historyLimit
+        fullCandles.length <= 0 ||
+        fullCandles.length >= historyLimit
       ) {
         return;
       }
 
-      const remaining = historyLimit - activeCandles.length;
+      const remaining = historyLimit - fullCandles.length;
 
       if (dataSource === "paper_sim") {
         loadingOlderHistory = true;
-        const older = generateOlderSimCandles(symbol, timeframe, activeCandles[0], Math.min(500, remaining));
+        const older = generateOlderSimCandles(symbol, timeframe, fullCandles[0], Math.min(500, remaining));
         const added = prependOlderBars(older.candles, older.volumes, older.buyVolumes, older.sellVolumes);
         loadingOlderHistory = false;
         if (added > 0 && !backfillAbort.signal.aborted && historyGenRef.current === historyGen) {
@@ -4342,7 +4357,7 @@ export function ChartPanel({
               logicalRange: updatedRange,
               loading: false,
               exhausted: olderHistoryExhausted,
-              activeBarCount: activeCandles.length,
+              activeBarCount: fullCandles.length,
               maxBars: historyLimit,
               triggerThreshold: computeHistoryTriggerThreshold(updatedRange),
             })
@@ -4359,13 +4374,13 @@ export function ChartPanel({
         return;
       }
 
-      if ((dataSource === "vest_ws" || dataSource === "coinbase_ws") && historicalLoaded) {
+      if ((dataSource === "vest_ws" || dataSource === "coinbase_ws") && historicalLoaded && navigator.onLine) {
         if (silent) {
           loadingOlderHistory = true;
         } else {
           setOlderHistoryLoadingState(true);
         }
-        const oldestTime = Number(activeCandles[0].time);
+        const oldestTime = Number(fullCandles[0].time);
         let addedThisPage = 0;
 
         const applyOlderPage = (bars: { time: number; open: number; high: number; low: number; close: number; volume: number }[]) => {
@@ -4480,7 +4495,7 @@ export function ChartPanel({
                 logicalRange: currentRange,
                 loading: false,
                 exhausted: olderHistoryExhausted,
-                activeBarCount: activeCandles.length,
+                activeBarCount: fullCandles.length,
                 maxBars: historyLimit,
                 triggerThreshold: computeHistoryTriggerThreshold(currentRange),
               });
@@ -4492,7 +4507,7 @@ export function ChartPanel({
                     requestOlderHistoryPage(chart.timeScale().getVisibleLogicalRange());
                   }
                 }, 180);
-              } else if (silent && prewarmPagesRemaining > 0 && activeCandles.length < 3_000) {
+              } else if (silent && prewarmPagesRemaining > 0 && fullCandles.length < 3_000) {
                 prewarmPagesRemaining -= 1;
                 if (historyPrewarmTimer !== null) clearTimeout(historyPrewarmTimer);
                 historyPrewarmTimer = setTimeout(() => {
@@ -4755,29 +4770,30 @@ export function ChartPanel({
         options: { markHistoricalLoaded: boolean },
       ) => {
         if (!bars || bars.length < 2) return;
-        const existingTimes = new Set(activeCandles.map((bar) => Number(bar.time)));
+        const existingTimes = new Set(fullCandles.map((bar) => Number(bar.time)));
+        const replaying = replayOpenRef.current;
+        const startingReplay = replaying && !wasReplaying;
+        const cutoffTime = replaying && wasReplaying
+          ? activeCandles.at(-1)?.time ?? replayCutoffTimeRef.current
+          : replayCutoffTimeRef.current;
         fadeHistory(bars.map((bar) => Number(bar.time)).filter((time) => !existingTimes.has(time)));
-        activeCandles = bars.map((c) => ({
+        fullCandles = bars.map((c) => ({
           time: c.time as UTCTimestamp,
           open: c.open,
           high: c.high,
           low: c.low,
           close: c.close,
         }));
-        activeVolumes = bars.map((c) => ({
+        fullVolumes = bars.map((c) => ({
           time: c.time as UTCTimestamp,
           value: c.volume,
           color: c.close >= c.open ? "rgba(130, 142, 165, 0.24)" : "rgba(95, 103, 122, 0.2)",
         }));
-        activeBuyVolumes = bars.map((c) => c.volume * (c.close >= c.open ? 0.62 : 0.38));
-        activeSellVolumes = bars.map((c, idx) =>
-          Math.max(0, c.volume - activeBuyVolumes[idx]),
-        );
-        fullCandles = [...activeCandles];
-        fullVolumes = [...activeVolumes];
-        fullBuyVolumes = [...activeBuyVolumes];
-        fullSellVolumes = [...activeSellVolumes];
-        notifyReplayDataset();
+        fullBuyVolumes = bars.map((c) => c.volume * (c.close >= c.open ? 0.62 : 0.38));
+        fullSellVolumes = bars.map((c, idx) => Math.max(0, c.volume - fullBuyVolumes[idx]));
+        showCandlesThrough(replaying ? replayCursorIndex(fullCandles, cutoffTime) + 1 : fullCandles.length);
+        wasReplaying = replaying;
+        notifyReplayDataset(startingReplay);
         if (options.markHistoricalLoaded) {
           historicalLoaded = true;
         }
@@ -4812,8 +4828,8 @@ export function ChartPanel({
       };
 
       // 1) Read local IndexedDB history cache in parallel for instant deep history on reopen/switch
-      const cachePromise = readCachedCandleHistory(dataSource, symbol, timeframe)
-        .then((cached) => {
+      const cachePromise = readCachedCandleHistoryOrResample(dataSource, symbol, timeframe)
+        .then(({ bars: cached }) => {
           cachedBarsResolved = cached;
           if (
             !liveBackfillApplied &&
@@ -4841,12 +4857,16 @@ export function ChartPanel({
         cachePromise,
       ])
         .then(([{ bars, primaryExhausted, stitch }, cached]) => {
-          if (!bars || bars.length < 2 || backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+          if (backfillAbort.signal.aborted || historyGenRef.current !== historyGen) return;
+          if (bars.length < 2) {
+            historicalLoaded = cached.length >= 2;
+            return;
+          }
           liveBackfillApplied = true;
           vestHistoryExhausted = dataSource === "vest_ws" && primaryExhausted;
           historyStitch = stitch;
 
-          const cachedToMerge = cached.length > 0 ? cached : cachedBarsResolved;
+          const cachedToMerge = mergeCachedAndFreshBars(cached, fullHistory(), historyLimit);
           const mergedBars =
             cachedToMerge.length > 0
               ? mergeCachedAndFreshBars(cachedToMerge, bars, historyLimit)
@@ -4884,7 +4904,6 @@ export function ChartPanel({
         if (pendingBar && pendingVol && !replayOpenRef.current) {
           const res = applyBarHysteresis(activeCandles, pendingBar, hasPagedHistory);
           activeCandles = res.bars;
-          fullCandles = activeCandles;
           activeBarTimeSec = Number(pendingBar.time);
           if (!res.trimmed) {
             if (
@@ -4895,7 +4914,7 @@ export function ChartPanel({
               barType === "session_vp" ||
               barType === "bars"
             ) {
-              (candleSeries as ISeriesApi<"Candlestick">).update(pendingBar);
+              (candleSeries as ISeriesApi<"Candlestick">).update(withStudyColor(pendingBar));
             } else if (
               barType === "line" ||
               barType === "line_markers" ||
@@ -4947,6 +4966,11 @@ export function ChartPanel({
             );
             refreshVolume();
           }
+
+          fullCandles = activeCandles;
+          fullVolumes = activeVolumes;
+          fullBuyVolumes = activeBuyVolumes;
+          fullSellVolumes = activeSellVolumes;
 
           const volumeCfg = volumeConfigRef.current;
           if (volumeCfg.volume?.showAverage && activeVolumes.length >= volumeCfg.period) {
@@ -5107,7 +5131,26 @@ export function ChartPanel({
       return rawPrice;
     };
 
+    let following=false;
+    function followPeer(event:Event){
+      const {source,time}=(event as CustomEvent).detail;
+      if(source===chart||!el?.getClientRects().length)return;
+      following=true;
+      try{
+        let left=0,right=activeCandles.length;
+        while(left<right){
+          const mid=(left+right)>>>1;
+          if(activeCandles[mid]!.time<=time)left=mid+1;
+          else right=mid;
+        }
+        const nearest=time&&activeCandles[left-1];
+        if(nearest&&time-nearest.time<timeframeToSeconds(timeframe))chart.setCrosshairPosition(nearest.close,nearest.time,candleSeries);
+        else chart.clearCrosshairPosition();
+      }finally{following=false}
+    }
+    window.addEventListener("avalon-crosshair",followPeer);
     chart.subscribeCrosshairMove((param) => {
+      if(!following&&param.sourceEvent)window.dispatchEvent(new CustomEvent("avalon-crosshair",{detail:{source:chart,time:param.time}}));
       const rawHovered = param.seriesData.get(candleSeries) as
         | CandlestickData<UTCTimestamp>
         | LineData<UTCTimestamp>
@@ -6445,6 +6488,8 @@ export function ChartPanel({
     });
     ro.observe(el);
 
+    if (replayOpenRef.current && fullCandles.length > 0) applyReplayCutoff();
+    else notifyReplayDataset();
     scheduleFlush();
 
     return () => {
@@ -6470,6 +6515,7 @@ export function ChartPanel({
       unsub();
       ro.disconnect();
       requestOverlayRedrawRef.current = null;
+      applyReplayCutoffRef.current = null;
       syncCrosshairMagnetRef.current = null;
       tpoRef.current = null;
       el.removeEventListener("pointerdown", onHostPointerDownCapture, { capture: true });
@@ -6490,6 +6536,9 @@ export function ChartPanel({
       candleSeries.detachPrimitive(primitive);
       priceLinesRef.current = [];
       alertPriceLinesRef.current.clear();
+      studyLayersRef.current.clear();
+      studyCandleColorsRef.current.clear();
+      refreshStudyCandleColorsRef.current = null;
       studyLineSeriesRef.current.clear();
       vwapBandSeriesRef.current.clear();
       vwapFillsRef.current = [];
@@ -6502,6 +6551,7 @@ export function ChartPanel({
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleVisibleRangeWithAlerts);
       syncAlertBadgePositionsRef.current = () => {};
       emitDataWindowRef.current = () => {};
+      window.removeEventListener("avalon-crosshair",followPeer);
       chart.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6511,10 +6561,14 @@ export function ChartPanel({
     const chart = chartApiRef.current;
     if (!chart) return;
     const map = studyLineSeriesRef.current;
+    const layers = studyLayersRef.current;
+    const barColors = new Map<number, string>();
     const paneMap = studyPanesRef.current;
-    const wanted = new Set(studyOverlays.map((s) => s.id));
+    const wanted = new Map(studyOverlays.map(s => [s.id, s.overlay !== false]));
     for (const [id, series] of map.entries()) {
-      if (!wanted.has(id)) {
+      if (!wanted.has(id) || wanted.get(id) === paneMap.has(id)) {
+        layers.get(id)?.dispose();
+        layers.delete(id);
         try {
           chart.removeSeries(series);
         } catch {
@@ -6525,7 +6579,7 @@ export function ChartPanel({
         if (oscPane) {
           try {
             const idx = oscPane.paneIndex();
-            if (idx > 0) chart.removePane(idx);
+            if (idx > 0 && chart.panes()[idx] === oscPane) chart.removePane(idx);
           } catch {
             // Pane already removed
           }
@@ -6562,7 +6616,7 @@ export function ChartPanel({
             lastValueVisible: true,
             priceScaleId: "right",
           });
-          if (st.id.startsWith("wilder_rsi")) {
+          if (!st.artifact && st.id.startsWith("wilder_rsi")) {
             series.createPriceLine({
               price: 70,
               color: "rgba(148, 163, 184, 0.35)",
@@ -6620,36 +6674,64 @@ export function ChartPanel({
           }
         }
       }
+      const artifact = st.artifact?.version === 1 ? st.artifact : undefined;
+      const artifactTimes = artifact?.barTimes?.length ? artifact.barTimes as UTCTimestamp[] : times;
+      const primary = artifact?.plots[0];
+      const primaryStyle = primary ? st.plotStyles?.[primary.id] : undefined;
+      const primaryShown = primaryStyle?.visible !== false;
+      const color = hexWithOpacity(primaryStyle?.color ?? st.color, st.opacity ?? 1);
       const lwcLineStyle =
-        st.lineStyle === "dashed"
-          ? LineStyle.Dashed
-          : st.lineStyle === "dotted"
-            ? LineStyle.Dotted
-            : LineStyle.Solid;
+        st.lineStyle === "dashed" ? LineStyle.Dashed
+          : st.lineStyle === "dotted" ? LineStyle.Dotted : LineStyle.Solid;
       series.applyOptions({
-        color: hexWithOpacity(st.color, st.opacity ?? 1),
+        color,
         lineWidth: st.lineWidth ?? 2,
         lineStyle: lwcLineStyle,
-        priceLineVisible: st.showPriceLine ?? false,
+        lineVisible: primaryShown && (!primary || primary.kind === "line"),
+        priceLineVisible: primaryShown && (st.showPriceLine ?? false),
         visible: visible && vwap?.showLine !== false,
         ...(isOverlay ? { priceScaleId: scale } : {}),
         priceFormat: st.precision === undefined ? { type: "price" } : { type: "price", precision: st.precision, minMove: 10 ** -st.precision },
-        lastValueVisible:
-          (st.showPriceLabel ?? true) &&
-          effectiveSettings.scales.indicatorsLabel === "value",
+        lastValueVisible: primaryShown && (st.showPriceLabel ?? true) && effectiveSettings.scales.indicatorsLabel === "value",
       });
-      const values = vwapValues ? vwapValues.map((point) => point?.value ?? null) : st.values;
-      const n = Math.min(plotTimes.length, values.length);
-      const pts: LineData<UTCTimestamp>[] = [];
-      for (let i = 0; i < n; i++) {
-        const v = values[i];
-        if (v !== null && Number.isFinite(v)) {
-          pts.push({ time: plotTimes[i], value: v });
+      if (artifact) {
+        const withDecorations = artifact.plots.length > 1 || artifact.plots.some(plot =>
+          (plot.kind !== "line" && !vwap) || plot.markers?.length)
+          || artifact.hlines.length || artifact.fillBands.length || artifact.drawings.length || artifact.tables.length;
+        if (withDecorations) {
+          let layer = layers.get(st.id);
+          if (!layer) {
+            layer = new StudyArtifactLayer(chart, series as ISeriesApi<SeriesType>);
+            layers.set(st.id, layer);
+          }
+          layer.update({
+            artifact, times: artifactTimes, paneIndex: paneMap.get(st.id)?.paneIndex() ?? 0,
+            color, scale: isOverlay ? scale : "right", visible, plotStyles: st.plotStyles,
+          });
+        } else {
+          layers.get(st.id)?.dispose();
+          layers.delete(st.id);
         }
+        if (visible) {
+          artifact.barColors.forEach((color, i) => {
+            if (color && artifactTimes[i] !== undefined) barColors.set(artifactTimes[i], color);
+          });
+        }
+      } else {
+        layers.get(st.id)?.dispose();
+        layers.delete(st.id);
       }
-      const lastNonNull = [...values].reverse().find((v): v is number => v !== null && Number.isFinite(v));
-      if (lastNonNull !== undefined) {
-        latestMap.set(st.id, lastNonNull);
+
+      const values = vwapValues ? vwapValues.map(point => point?.value ?? null) : primary?.values ?? st.values;
+      const pts = primary && !vwapValues
+        ? studyPlotPoints(primary, artifactTimes)
+        : studyPlotPoints({ id: "main", kind: "line", title: st.label, values }, plotTimes);
+      for (let i = values.length - 1; i >= 0; i--) {
+        const latest = finiteStudySample(values[i]);
+        if (latest !== null) {
+          latestMap.set(st.id, latest);
+          break;
+        }
       }
       series.setData(pts);
     }
@@ -6658,6 +6740,11 @@ export function ChartPanel({
         chart.removeSeries(line);
         bandSeries.delete(key);
       }
+    }
+    const previousColors = studyCandleColorsRef.current;
+    if (previousColors.size !== barColors.size || [...barColors].some(([time, color]) => previousColors.get(time) !== color)) {
+      studyCandleColorsRef.current = barColors;
+      refreshStudyCandleColorsRef.current?.();
     }
     vwapFillsRef.current = fills;
     requestOverlayRedrawRef.current?.();
@@ -6773,7 +6860,7 @@ export function ChartPanel({
     showToast("Chart view reset");
   };
 
-  const clampBarCoords = (x: number, y: number): { x: number; y: number } => {
+  const clampBarCoords = useCallback((x: number, y: number): { x: number; y: number } => {
     const container = floatingBarHost ?? chartContainerRef.current;
     const bar = floatingBarRef.current;
     const cw = container?.clientWidth ?? 960;
@@ -6784,16 +6871,28 @@ export function ChartPanel({
       x: Math.max(8, Math.min(Math.max(8, cw - bw - 8), Math.round(x))),
       y: Math.max(8, Math.min(Math.max(8, ch - bh - 8), Math.round(y))),
     };
-  };
+  }, [floatingBarHost]);
 
+  const hasPositionedFavorites = floatingBarPos !== null;
   useEffect(() => {
-    if (!floatingBarPos) return;
-    const onResize = () => {
-      setFloatingBarPos((curr) => (curr ? clampBarCoords(curr.x, curr.y) : null));
+    const container = floatingBarHost ?? chartContainerRef.current;
+    const bar = floatingBarRef.current;
+    if (!hasPositionedFavorites || !showFloatingBar || !container || !bar) return;
+
+    const keepBarInChart = () => {
+      setFloatingBarPos((current) => {
+        if (!current) return current;
+        const next = clampBarCoords(current.x, current.y);
+        return next.x === current.x && next.y === current.y ? current : next;
+      });
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [floatingBarPos !== null]);
+    keepBarInChart();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(keepBarInChart);
+    observer.observe(container);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [clampBarCoords, floatingBarHost, hasPositionedFavorites, showFloatingBar]);
 
   useEffect(() => {
     if (pendingTextAnnotation) {
@@ -6897,23 +6996,25 @@ export function ChartPanel({
   const floatingBarContent = () => (
     <div ref={floatingBarRef} role="toolbar" aria-label="Favorite drawing tools"
       style={floatingBarPos ? { left: `${floatingBarPos.x}px`, top: `${floatingBarPos.y}px` } : undefined}
-      className={`absolute ${floatingBarHost ? "z-[60]" : "z-25"} flex items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d] px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] select-none ${floatingBarPos ? "" : "bottom-9 left-1/2 -translate-x-1/2"}`}>
+      className={`absolute ${floatingBarHost ? "z-[60]" : "z-25"} flex max-w-[calc(100%_-_1rem)] items-center gap-0.5 rounded-xl border border-[#2a2e39] bg-[#1e222d] px-1.5 py-1 shadow-[0_12px_32px_rgba(0,0,0,0.62)] select-none ${floatingBarPos ? "" : "bottom-9 left-1/2 -translate-x-1/2"}`}>
       <button type="button" aria-label="Drag favorites toolbar" title="Drag to move toolbar (or use Arrow keys)"
         onPointerDown={handleBarGripPointerDown} onPointerMove={handleBarGripPointerMove} onPointerUp={handleBarGripPointerUp}
         onPointerCancel={handleBarGripPointerUp} onKeyDown={handleBarGripKeyDown}
-        className={`mr-0.5 flex h-7 w-5 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-sky-400 ${isDraggingBar ? "cursor-grabbing text-[#e6e8ee]" : "cursor-grab text-[#62697a] hover:text-[#b2b8c7]"}`}>
+        className={`mr-0.5 flex h-7 w-5 shrink-0 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-sky-400 ${isDraggingBar ? "cursor-grabbing text-[#e6e8ee]" : "cursor-grab text-[#62697a] hover:text-[#b2b8c7]"}`}>
         <svg aria-hidden="true" viewBox="0 0 12 16" className="h-3.5 w-2.5" fill="currentColor"><circle cx="3.5" cy="3" r="1.1" /><circle cx="8.5" cy="3" r="1.1" /><circle cx="3.5" cy="8" r="1.1" /><circle cx="8.5" cy="8" r="1.1" /><circle cx="3.5" cy="13" r="1.1" /><circle cx="8.5" cy="13" r="1.1" /></svg>
       </button>
-      {activeFavorites.map((toolKind) => {
-        const meta = getDrawingToolMeta(toolKind);
-        const active = (floatingBarTool ?? activeTool) === toolKind;
-        return <button key={toolKind} type="button" title={meta.shortcut ? `${meta.label} (${meta.shortcut})` : meta.label}
-          aria-label={`Quick select ${meta.label}`} aria-pressed={active}
-          onClick={() => (onFloatingBarSelectTool ?? setActiveTool)(active ? "cursor" : toolKind)}
-          className={active ? "flex h-7 w-7 items-center justify-center rounded-md bg-[#2962ff]/18 text-[#2962ff] focus-visible:outline-2 focus-visible:outline-sky-400" : "flex h-7 w-7 items-center justify-center rounded-md text-[#b8becd] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"}>
-          <DrawingToolIcon kind={toolKind} className="h-[17px] w-[17px]" />
-        </button>;
-      })}
+      <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto px-0.5 [scrollbar-width:none]">
+        {activeFavorites.map((toolKind) => {
+          const meta = getDrawingToolMeta(toolKind);
+          const active = (floatingBarTool ?? activeTool) === toolKind;
+          return <button key={toolKind} type="button" title={meta.shortcut ? `${meta.label} (${meta.shortcut})` : meta.label}
+            aria-label={`Quick select ${meta.label}`} aria-pressed={active}
+            onClick={() => (onFloatingBarSelectTool ?? setActiveTool)(active ? "cursor" : toolKind)}
+            className={active ? "flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#2962ff]/18 text-[#2962ff] focus-visible:outline-2 focus-visible:outline-sky-400" : "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#b8becd] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"}>
+            <DrawingToolIcon kind={toolKind} className="h-[17px] w-[17px]" />
+          </button>;
+        })}
+      </div>
     </div>
   );
 
@@ -6922,6 +7023,7 @@ export function ChartPanel({
       style={{ backgroundColor: "#0d1016" }}
       className="relative flex h-full w-full flex-col"
     >
+      <Studies active={keyboardActive} chart={chartApiRef} bars={latestCandlesRef} volumes={volumeHistoryRef}/>
       {showInlineToolbar && (
         <ChartOverlayToolbar
           visibility={visibility}
@@ -6945,6 +7047,7 @@ export function ChartPanel({
         className="relative flex-1 overflow-hidden"
         onContextMenu={handleChartContextMenu}
       >
+        {paneId===1&&<PaperOverlay symbol={symbol} chart={chartApiRef} series={candleSeriesRef} candles={latestCandlesRef}/>}
         {/* Optional Replay / Always Clean-Room Watermark */}
         {showWatermark && (
           <div

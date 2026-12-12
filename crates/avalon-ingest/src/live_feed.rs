@@ -632,7 +632,8 @@ async fn run_live_feed_loop(
         let subs = build_subscribe_messages(&cfg);
         let mut sub_failed = false;
         for msg in subs {
-            let send_res = timeout(Duration::from_secs(5), ws.send(Message::Text(msg.into()))).await;
+            let send_res =
+                timeout(Duration::from_secs(5), ws.send(Message::Text(msg.into()))).await;
             match send_res {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => {
@@ -2375,7 +2376,12 @@ mod tests {
         handle.stop();
         println!(
             "VEST_LIVE_5S_SMOKE connected={} trades={trades} l2={l2s} ohlc={ohlcs} bid={sample_bid} ask={sample_ask} parse_errs={} drops={} state={:?} err={:?} statuses={:?}",
-            st.connected, st.parse_errors, st.dropped_events, st.book_state, st.last_error, statuses
+            st.connected,
+            st.parse_errors,
+            st.dropped_events,
+            st.book_state,
+            st.last_error,
+            statuses
         );
         assert!(l2s > 0 || trades > 0, "expected live Vest Markets events");
     }

@@ -98,6 +98,7 @@ export function LeftDrawingRail({
 }: LeftDrawingRailProps) {
   const railRef = useRef<HTMLElement | null>(null);
   const slotRefs = useRef<Partial<Record<ToolSlotId, HTMLDivElement | null>>>({});
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
   const [flyoutTop, setFlyoutTop] = useState<number>(6);
   const [openSlot, setOpenSlot] = useState<ToolSlotId | "cursor" | null>(null);
@@ -152,17 +153,33 @@ export function LeftDrawingRail({
 
   useLayoutEffect(() => {
     if (!openSlot) return;
-    const railEl = railRef.current;
-    const slotEl = openSlot === "cursor" ? cursorSlotRef.current : slotRefs.current[openSlot];
-    if (!railEl || !slotEl) return;
-    const railRect = railEl.getBoundingClientRect();
-    const slotRect = slotEl.getBoundingClientRect();
-    const desiredTop = Math.round(slotRect.top - railRect.top);
-    const flyoutH = flyoutRef.current?.offsetHeight ?? 0;
-    const maxBottom = Math.max(railRect.height, window.innerHeight - railRect.top) - 12;
-    const clampedTop =
-      flyoutH > 0 ? Math.max(6, Math.min(desiredTop, maxBottom - flyoutH)) : Math.max(6, desiredTop);
-    setFlyoutTop(clampedTop);
+    const rail = railRef.current;
+    const scroll = scrollRef.current;
+    const slot = openSlot === "cursor" ? cursorSlotRef.current : slotRefs.current[openSlot];
+    const flyout = flyoutRef.current;
+    if (!rail || !scroll || !slot || !flyout) return;
+
+    const updatePosition = () => {
+      const railTop = rail.getBoundingClientRect().top;
+      const slotRect = slot.getBoundingClientRect();
+      const scrollRect = scroll.getBoundingClientRect();
+      if (scrollRect.height > 0 && (slotRect.bottom <= scrollRect.top || slotRect.top >= scrollRect.bottom)) {
+        setOpenSlot(null);
+        return;
+      }
+      const top = Math.min(slotRect.top, window.innerHeight - flyout.offsetHeight - 12) - railTop;
+      setFlyoutTop(Math.max(6, Math.round(top)));
+    };
+
+    updatePosition();
+    scroll.addEventListener("scroll", updatePosition, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(updatePosition);
+    observer?.observe(rail);
+    observer?.observe(flyout);
+    return () => {
+      scroll.removeEventListener("scroll", updatePosition);
+      observer?.disconnect();
+    };
   }, [openSlot]);
 
   const handleSelectFromDrawer = (kind: PlacedDrawingKind, slotId: ToolSlotId) => {
@@ -175,9 +192,9 @@ export function LeftDrawingRail({
     <aside
       ref={railRef}
       aria-label="Chart drawing tools"
-      className="relative z-30 flex w-[52px] shrink-0 flex-col items-center justify-between border-r border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] py-2 select-none"
+      className="relative z-30 flex min-h-0 w-[52px] shrink-0 flex-col items-center justify-between border-r border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] py-2 select-none"
     >
-      <div className="flex w-full flex-col items-center gap-1">
+      <div ref={scrollRef} className="flex min-h-0 w-full flex-col items-center gap-1 overflow-y-auto overscroll-contain px-0.5 [&>*]:shrink-0 [scrollbar-width:none]">
         {/* Top Crosshair / Cursor with Flyout (Cross, Dot, Arrow, Eraser) */}
         <div
           ref={cursorSlotRef}
@@ -217,8 +234,8 @@ export function LeftDrawingRail({
             }}
             className={
               openSlot === "cursor"
-                ? "absolute -right-[4px] top-1/2 z-10 flex h-[34px] w-[15px] -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-[var(--app-border,#323848)] bg-[var(--app-surface-bg,#262b38)] text-white opacity-100 shadow-sm focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-                : "absolute -right-[4px] top-1/2 z-10 flex h-[34px] w-[15px] -translate-y-1/2 items-center justify-center rounded-r-md text-[#868e9e] opacity-45 transition-all hover:border hover:border-l-0 hover:border-[var(--app-border,#323848)] hover:bg-[var(--app-surface-bg,#252a36)] hover:text-white group-hover:bg-[var(--app-surface-bg,#202531)] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                ? "absolute right-0 top-1/2 z-10 flex h-[34px] w-3 -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-[var(--app-border,#323848)] bg-[var(--app-surface-bg,#262b38)] text-white opacity-100 shadow-sm focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                : "absolute right-0 top-1/2 z-10 flex h-[34px] w-3 -translate-y-1/2 items-center justify-center rounded-r-md text-[#868e9e] opacity-45 transition-all hover:border hover:border-l-0 hover:border-[var(--app-border,#323848)] hover:bg-[var(--app-surface-bg,#252a36)] hover:text-white group-hover:bg-[var(--app-surface-bg,#202531)] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
             }
           >
             <svg
@@ -290,8 +307,8 @@ export function LeftDrawingRail({
                 }}
                 className={
                   isDrawerOpen
-                    ? "absolute -right-[4px] top-1/2 z-10 flex h-[34px] w-[15px] -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-[var(--app-border,#323848)] bg-[var(--app-surface-bg,#262b38)] text-white opacity-100 shadow-sm focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-                    : "absolute -right-[4px] top-1/2 z-10 flex h-[34px] w-[15px] -translate-y-1/2 items-center justify-center rounded-r-md text-[#868e9e] opacity-45 transition-all hover:border hover:border-l-0 hover:border-[var(--app-border,#323848)] hover:bg-[var(--app-surface-bg,#252a36)] hover:text-white group-hover:bg-[var(--app-surface-bg,#202531)] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                    ? "absolute right-0 top-1/2 z-10 flex h-[34px] w-3 -translate-y-1/2 items-center justify-center rounded-r-md border border-l-0 border-[var(--app-border,#323848)] bg-[var(--app-surface-bg,#262b38)] text-white opacity-100 shadow-sm focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+                    : "absolute right-0 top-1/2 z-10 flex h-[34px] w-3 -translate-y-1/2 items-center justify-center rounded-r-md text-[#868e9e] opacity-45 transition-all hover:border hover:border-l-0 hover:border-[var(--app-border,#323848)] hover:bg-[var(--app-surface-bg,#252a36)] hover:text-white group-hover:bg-[var(--app-surface-bg,#202531)] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
                 }
               >
                 <svg
@@ -516,8 +533,8 @@ export function LeftDrawingRail({
         onClick={onToggleFloatingBar}
         className={
           showFloatingBar
-            ? "flex h-[38px] w-[38px] items-center justify-center rounded-md bg-[#2962ff]/20 text-[#5b9cf6] hover:bg-[#2962ff]/30 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
-            : "flex h-[38px] w-[38px] items-center justify-center rounded-md text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+            ? "flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-md bg-[#2962ff]/20 text-[#5b9cf6] hover:bg-[#2962ff]/30 focus-visible:outline-2 focus-visible:outline-[#2962ff]"
+            : "flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-md text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-[#2962ff]"
         }
       >
         <svg

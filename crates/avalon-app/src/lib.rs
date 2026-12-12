@@ -189,7 +189,7 @@ pub struct AvalonRuntime {
     pub tpo: TpoProfile,
     pub batcher: FrameBatcher,
     pub sim: SyntheticSimProvider,
-    pub study_pool: GlobalStudyMemoryPool,
+    pub study_pool: std::sync::Arc<GlobalStudyMemoryPool>,
     pub replay: ReplaySession,
     pub oms: LocalPaperOms,
     pub book_state: BookState,
@@ -246,7 +246,7 @@ impl AvalonRuntime {
                 500_000_000,
                 1_732_500_000_000_000_000,
             ),
-            study_pool: GlobalStudyMemoryPool::default(),
+            study_pool: std::sync::Arc::default(),
             replay,
             oms,
             book_state: BookState::Live,
@@ -1212,6 +1212,8 @@ mod tests {
         // Studies, Replay determinism, Settings cascade
         let study = rt
             .run_study(&StudyRunRequest {
+                bar_times: vec![],
+                inputs: Default::default(),
                 id: "sma-3".into(),
                 builtin: Some(BuiltinStudyKind::Sma),
                 period: Some(3),

@@ -10,7 +10,7 @@
  */
 
 import type { LiveL2BookLevel, LiveTradeRecord } from "@avalon/ipc-client";
-import { unpackTradeFlags } from "@avalon/ipc-client";
+import { formatFixedE9, unpackTradeFlags } from "@avalon/ipc-client";
 
 export type DomPullStackWindowSec = 0 | 10 | 30 | 60;
 
@@ -69,6 +69,58 @@ export function saveDomLadderSettings(settings: DomLadderSettings): void {
   }
 }
 
+export const DOM_TICK_GROUPS = [1, 2, 5, 10, 25] as const;
+export type DomTickGroup = (typeof DOM_TICK_GROUPS)[number];
+
+export function loadDomTickGroup(symbol: string): DomTickGroup {
+  try {
+    const saved = Number(localStorage.getItem(`avalon.domTickGroup.${symbol}`));
+    return DOM_TICK_GROUPS.find(group => group === saved) ?? 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveDomTickGroup(symbol: string, group: DomTickGroup): void {
+  try {
+    localStorage.setItem(`avalon.domTickGroup.${symbol}`, String(group));
+  } catch {
+    // The active grouping still works when storage is unavailable.
+  }
+}
+
+export function domBucket(priceE9: bigint, stepE9: bigint): bigint {
+  return stepE9 > 0n ? (priceE9 / stepE9) * stepE9 : priceE9;
+}
+
+export interface DomLevel {
+  priceE9: bigint;
+  qtyE9: bigint;
+  orderCount: number | null;
+}
+
+export function aggregateDomLevelsByTickGroup(
+  levels: readonly LiveL2BookLevel[], stepE9: bigint, side: "bid" | "ask",
+): DomLevel[] {
+  const buckets = new Map<bigint, DomLevel>();
+  for (const level of levels) {
+    if (level.priceE9 <= 0n || level.qtyE9 <= 0n) continue;
+    const priceE9 = domBucket(level.priceE9, stepE9);
+    const count = level.orderCount > 0 ? level.orderCount : null;
+    const entry = buckets.get(priceE9);
+    if (entry) {
+      entry.qtyE9 += level.qtyE9;
+      entry.orderCount = entry.orderCount === null || count === null ? null : entry.orderCount + count;
+    } else {
+      buckets.set(priceE9, { priceE9, qtyE9: level.qtyE9, orderCount: count });
+    }
+  }
+  return [...buckets.values()].sort((a, b) => {
+    const order = a.priceE9 < b.priceE9 ? -1 : a.priceE9 > b.priceE9 ? 1 : 0;
+    return side === "bid" ? -order : order;
+  });
+}
+
 export interface SessionVolumeAtPrice {
   buyE9: bigint;
   sellE9: bigint;
@@ -89,6 +141,10 @@ export class DomPullingStackingTracker {
   private readonly bidCurrent = new Map<bigint, bigint>();
   private readonly askCurrent = new Map<bigint, bigint>();
   private readonly sessionVolume = new Map<bigint, SessionVolumeAtPrice>();
+  private groupedVolume: {
+    stepE9: bigint; levels: Map<bigint, SessionVolumeAtPrice>;
+    maxE9: bigint; pocE9: bigint | null;
+  } | null = null;
   private maxSessionVolE9 = 0n;
   private pocPriceE9: bigint | null = null;
   private lastTradePriceE9: bigint | null = null;
@@ -100,6 +156,7 @@ export class DomPullingStackingTracker {
     this.bidCurrent.clear();
     this.askCurrent.clear();
     this.sessionVolume.clear();
+    this.groupedVolume = null;
     this.maxSessionVolE9 = 0n;
     this.pocPriceE9 = null;
     this.lastTradePriceE9 = null;
@@ -237,26 +294,65 @@ export class DomPullingStackingTracker {
       this.lastTradePriceE9 = t.priceE9;
       this.lastTradeSide = isBuy ? 1 : isSell ? 2 : 0;
 
-      let entry = this.sessionVolume.get(t.priceE9);
-      if (!entry) {
-        entry = { buyE9: 0n, sellE9: 0n, totalE9: 0n };
-        this.sessionVolume.set(t.priceE9, entry);
-      }
-      if (isBuy) {
-        entry.buyE9 += t.qtyE9;
-      } else if (isSell) {
-        entry.sellE9 += t.qtyE9;
-      } else {
-        const half = t.qtyE9 / 2n;
-        entry.buyE9 += half;
-        entry.sellE9 += t.qtyE9 - half;
-      }
-      entry.totalE9 += t.qtyE9;
+      const buyE9 = isBuy ? t.qtyE9 : isSell ? 0n : t.qtyE9 / 2n;
+      const volume = { buyE9, sellE9: t.qtyE9 - buyE9, totalE9: t.qtyE9 };
+      const entry = this.addVolumeAt(this.sessionVolume, t.priceE9, volume);
+      if (this.groupedVolume) this.addGroupedVolume(t.priceE9, volume);
       if (entry.totalE9 > this.maxSessionVolE9) {
         this.maxSessionVolE9 = entry.totalE9;
         this.pocPriceE9 = t.priceE9;
       }
     }
+  }
+
+  public groupedDeltas(
+    side: "bid" | "ask", stepE9: bigint, nowMs: number, windowSec: DomPullStackWindowSec,
+  ): Map<bigint, bigint> {
+    const result = new Map<bigint, bigint>();
+    const levels = side === "bid" ? this.bidHistory : this.askHistory;
+    for (const price of levels.keys()) {
+      const delta = this.getPullStackDeltaE9(side, price, nowMs, windowSec);
+      if (delta === 0n) continue;
+      const bucket = domBucket(price, stepE9);
+      result.set(bucket, (result.get(bucket) ?? 0n) + delta);
+    }
+    return result;
+  }
+
+  private addVolumeAt(levels: Map<bigint, SessionVolumeAtPrice>, price: bigint, volume: SessionVolumeAtPrice): SessionVolumeAtPrice {
+    const entry = levels.get(price);
+    if (!entry) {
+      const added = { ...volume };
+      levels.set(price, added);
+      return added;
+    }
+    entry.buyE9 += volume.buyE9;
+    entry.sellE9 += volume.sellE9;
+    entry.totalE9 += volume.totalE9;
+    return entry;
+  }
+
+  private addGroupedVolume(price: bigint, volume: SessionVolumeAtPrice): void {
+    const group = this.groupedVolume;
+    if (!group) return;
+    const bucket = domBucket(price, group.stepE9);
+    const entry = this.addVolumeAt(group.levels, bucket, volume);
+    if (entry.totalE9 > group.maxE9) {
+      group.maxE9 = entry.totalE9;
+      group.pocE9 = bucket;
+    }
+  }
+
+  public sessionVolumeView(stepE9: bigint) {
+    if (stepE9 === 0n) {
+      this.groupedVolume = null;
+      return { levels: this.sessionVolume, maxE9: this.maxSessionVolE9, pocE9: this.pocPriceE9 };
+    }
+    if (this.groupedVolume?.stepE9 !== stepE9) {
+      this.groupedVolume = { stepE9, levels: new Map(), maxE9: 0n, pocE9: null };
+      for (const [price, volume] of this.sessionVolume) this.addGroupedVolume(price, volume);
+    }
+    return this.groupedVolume;
   }
 
   public getSessionVolume(priceE9: bigint): SessionVolumeAtPrice | null {
@@ -288,8 +384,8 @@ export interface BookImbalance {
 }
 
 export function computeBookImbalance(
-  bids: readonly LiveL2BookLevel[],
-  asks: readonly LiveL2BookLevel[],
+  bids: readonly Pick<LiveL2BookLevel, "qtyE9">[],
+  asks: readonly Pick<LiveL2BookLevel, "qtyE9">[],
 ): BookImbalance {
   let bidTotalE9 = 0n;
   for (let i = 0; i < bids.length; i++) {
@@ -330,4 +426,76 @@ export function formatSignedPullStack(deltaE9: bigint): string {
     formatted = formatted.replace(/\.?0+$/, "");
   }
   return `${neg ? "-" : "+"}${formatted}`;
+}
+
+export interface DomBookRow {
+  price: string;
+  bidOrders: number | null;
+  bidSize: string;
+  bidPS: string;
+  askPS: string;
+  askSize: string;
+  askOrders: number | null;
+  sessionVolume: string;
+  cumulativeBid: string | null;
+  cumulativeAsk: string | null;
+}
+
+export interface DomBookSnapshot {
+  symbol: string;
+  tickGroup: number;
+  capturedAt: string;
+  rows: DomBookRow[];
+}
+
+export function exactDomDecimal(valueE9: bigint): string {
+  return formatFixedE9(valueE9, 9).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+export function makeBookRows(
+  bids: readonly DomLevel[], asks: readonly DomLevel[], tracker: DomPullingStackingTracker,
+  stepE9: bigint, now: number, window: DomPullStackWindowSec,
+): DomBookRow[] {
+  const bidDeltas = tracker.groupedDeltas("bid", stepE9, now, window);
+  const askDeltas = tracker.groupedDeltas("ask", stepE9, now, window);
+  const volume = tracker.sessionVolumeView(stepE9).levels;
+  const rows = new Map<bigint, DomBookRow>();
+  const rowAt = (price: bigint) => {
+    let row = rows.get(price);
+    if (!row) {
+      row = {
+        price: exactDomDecimal(price), bidOrders: null, bidSize: "0",
+        bidPS: exactDomDecimal(bidDeltas.get(price) ?? 0n),
+        askPS: exactDomDecimal(askDeltas.get(price) ?? 0n),
+        askSize: "0", askOrders: null,
+        sessionVolume: exactDomDecimal(volume.get(price)?.totalE9 ?? 0n),
+        cumulativeBid: null, cumulativeAsk: null,
+      };
+      rows.set(price, row);
+    }
+    return row;
+  };
+  let cumulative = 0n;
+  for (const bid of bids) {
+    const row = rowAt(bid.priceE9);
+    cumulative += bid.qtyE9;
+    row.bidSize = exactDomDecimal(bid.qtyE9);
+    row.bidOrders = bid.orderCount;
+    row.cumulativeBid = exactDomDecimal(cumulative);
+  }
+  cumulative = 0n;
+  for (const ask of asks) {
+    const row = rowAt(ask.priceE9);
+    cumulative += ask.qtyE9;
+    row.askSize = exactDomDecimal(ask.qtyE9);
+    row.askOrders = ask.orderCount;
+    row.cumulativeAsk = exactDomDecimal(cumulative);
+  }
+  for (const [price, delta] of bidDeltas) if (delta !== 0n) rowAt(price);
+  for (const [price, delta] of askDeltas) if (delta !== 0n) rowAt(price);
+  return [...rows.entries()].sort(([a, first], [b, second]) => {
+    const firstCleared = first.bidSize === "0" && first.askSize === "0";
+    const secondCleared = second.bidSize === "0" && second.askSize === "0";
+    return Number(firstCleared) - Number(secondCleared) || (a > b ? -1 : a < b ? 1 : 0);
+  }).map(([, row]) => row);
 }

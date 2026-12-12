@@ -656,3 +656,9 @@ export function findBarIndexAtOrBefore(bars: readonly { time: number }[], target
   }
   return lo;
 }
+
+/** Resolve the selected timestamp against the full timeline, including newly loaded history. */
+export function replayCursorIndex(bars: readonly { time: number }[], time: number | null): number {
+  if (time !== null) return findBarIndexAtOrBefore(bars, time);
+  return Math.max(0, bars.length - Math.max(1, Math.min(100, Math.floor(bars.length / 3))));
+}

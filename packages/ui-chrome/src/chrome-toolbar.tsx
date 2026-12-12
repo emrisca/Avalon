@@ -55,6 +55,10 @@ export interface ChartTabItem {
 }
 
 export interface ChromeToolbarProps {
+  workspaceSwitcher?: React.ReactNode;
+  workspaceStatus?: React.ReactNode;
+  chartControlsHidden?: boolean;
+  studiesControl?: React.ReactNode;
   layoutControl?: React.ReactNode;
   symbol: string;
   timeframe: string;
@@ -271,6 +275,10 @@ const FEED_OPTIONS: ReadonlyArray<{ id: MarketDataFeedId; label: string; desc: s
  * Zero duplicate controls, zero debug badges, consistent #131722 / #2a2e39 / #2962ff tokens.
  */
 export function ChromeToolbar({
+  workspaceSwitcher,
+  workspaceStatus,
+  chartControlsHidden = false,
+  studiesControl,
   layoutControl,
   symbol,
   timeframe,
@@ -497,7 +505,7 @@ export function ChromeToolbar({
     chartTabs && chartTabs.length > 0
       ? chartTabs
       : [{ id: "tab-default", symbol, timeframe }];
-  const showTabStrip = isTauriDesktop || resolvedTabs.length > 1;
+  const showTabStrip = isTauriDesktop || resolvedTabs.length > 1 || !!workspaceSwitcher;
   const resolvedActiveTabId = activeTabId ?? resolvedTabs[0]?.id ?? "tab-default";
 
   const handleToggleFullscreen = () => {
@@ -548,7 +556,8 @@ export function ChromeToolbar({
             isWindowsDesktop ? "pr-0" : "pr-2"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          {workspaceSwitcher}
+          <div className={chartControlsHidden ? "hidden" : "flex min-w-0 items-center gap-1 overflow-x-auto"}>
             {resolvedTabs.map((tab) => {
               const isActive = tab.id === resolvedActiveTabId;
               const isUp = typeof tab.changePct === "number" ? tab.changePct >= 0 : true;
@@ -626,6 +635,7 @@ export function ChromeToolbar({
             onDoubleClick={isTauriDesktop ? handleWindowToggleMaximize : undefined}
             className="h-full min-w-[48px] flex-1"
           />
+          {workspaceStatus}
           {/* Native-style integrated Windows Minimize / Maximize / Close controls */}
           {isWindowsDesktop && (
             <div className="flex h-full shrink-0 items-center">
@@ -674,12 +684,12 @@ export function ChromeToolbar({
         </div>
       )}
 
-      {/* Primary TradingView-style Single Toolbar (40px) */}
-      <div className="flex h-10 items-center justify-between gap-2 border-b border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-2">
+      {/* Primary chart toolbar */}
+      <div className={chartControlsHidden ? "hidden" : "flex min-h-10 items-center justify-between gap-2 border-b border-[var(--app-border,#2a2e39)] bg-[var(--app-chrome-bg,#131722)] px-2 py-[3px]"}>
         {/* Left Cluster: Symbol, Timeframes, Candles, Indicators, Alert, Replay, Undo/Redo */}
         <Toolbar
           aria-label="Primary chart controls"
-          className="flex min-w-0 items-center gap-0.5"
+          className="relative flex min-w-0 flex-wrap items-center gap-0.5"
         >
           {/* Symbol Search Trigger */}
           <Dialog
@@ -823,7 +833,7 @@ export function ChromeToolbar({
           <ToolbarSeparator className="mx-1.5 h-5 w-px bg-[#2a2e39]" />
 
           {/* Timeframe Strip (Favorited + Active Timeframes, plus Custom Interval & Favorites Menu) */}
-          <div className="relative flex items-center gap-0.5">
+          <div className="relative flex min-w-0 flex-wrap items-center gap-0.5">
             {visibleBarTimeframes.map((tf) => {
               const active = timeframe === tf;
               return (
@@ -867,7 +877,7 @@ export function ChromeToolbar({
                 role="menu"
                 aria-label="All chart timeframes"
                 style={{ maxHeight: "calc(100vh - 84px)" }}
-                className="absolute left-0 top-9 z-50 flex w-[244px] flex-col overflow-hidden rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] shadow-[0_20px_56px_rgba(0,0,0,0.75)]"
+                className="absolute left-0 top-full z-50 mt-2 flex w-[244px] flex-col overflow-hidden rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] shadow-[0_20px_56px_rgba(0,0,0,0.75)]"
               >
                 {/* + Add custom interval... */}
                 <div className="shrink-0 border-b border-[var(--app-border,#262a34)] p-1.5">
@@ -1145,13 +1155,15 @@ export function ChromeToolbar({
             <svg aria-hidden="true" viewBox="0 0 18 18" className="h-4 w-4 text-[#787b86]" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path d="M3 13 7 8.5l3 2.5 5-6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span>Indicators</span>
+            <span className="hidden min-[1100px]:inline">Indicators</span>
             {studiesActiveCount > 0 && (
               <span className="rounded bg-[#2962ff]/18 px-1.5 text-[10px] font-semibold tabular-nums text-[#2962ff]">
                 {studiesActiveCount}
               </span>
             )}
           </ToolbarButton>
+
+          {studiesControl}
 
           {/* Alert Button */}
           <ToolbarButton
@@ -1164,7 +1176,7 @@ export function ChromeToolbar({
               <circle cx="9" cy="9.8" r="5" />
               <path d="M9 7.2v2.8l1.8 1.2M4.3 4.8 6 3.3M13.7 4.8 12 3.3" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span className="hidden sm:inline">Alert</span>
+            <span className="hidden min-[1100px]:inline">Alert</span>
             {alertsCount > 0 && (
               <span className="rounded bg-[#2962ff]/18 px-1.5 text-[10px] font-semibold tabular-nums text-[#2962ff]">
                 {alertsCount}
@@ -1187,7 +1199,7 @@ export function ChromeToolbar({
             <svg aria-hidden="true" viewBox="0 0 18 18" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path d="M8.5 5.2 4.5 9l4 3.8M13.5 5.2 9.5 9l4 3.8" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <span className="hidden sm:inline">Replay</span>
+            <span className="hidden min-[1100px]:inline">Replay</span>
           </ToolbarButton>
 
           <ToolbarSeparator className="mx-1.5 h-5 w-px bg-[#2a2e39]" />

@@ -13,13 +13,17 @@ tauri-build = { version = "2", features = [] }
 avalon-app = { path = "../../../crates/avalon-app" }
 avalon-core = { path = "../../../crates/avalon-core" }
 avalon-ingest = { path = "../../../crates/avalon-ingest" }
+avalon-mcp = { path = "../../../crates/avalon-mcp" }
+avalon-oms = { path = "../../../crates/avalon-oms" }
 avalon-ipc = { path = "../../../crates/avalon-ipc" }
 avalon-replay = { path = "../../../crates/avalon-replay" }
 avalon-studies = { path = "../../../crates/avalon-studies" }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "raw_value"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
+tempfile = "3.27.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWindow", "NSButton", "NSControl", "NSView", "NSResponder"] }

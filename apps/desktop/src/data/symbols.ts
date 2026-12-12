@@ -915,7 +915,7 @@ export const DEFAULT_WATCHLIST_KEYS: readonly string[] = [
   "ES1!",
   "GC1!",
   "CL1!",
-  "VIX",
+  "VIX", "EUR/USD", "GBP/USD", "SPY", "NVDA", "TSLA", "AAPL", "META",
 ];
 
 /** Default watchlist symbol metadata list (backwards-compatible export). */

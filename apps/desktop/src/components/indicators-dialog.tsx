@@ -1,6 +1,9 @@
+import { PineScriptPanel } from "./pine-script-panel";
+import type { TransportAdapter } from "@avalon/ipc-client";
+import type { SavedPineScript } from "../lib/pine-sidecar-client";
 import { useEffect, useMemo, useState } from "react";
 import type { BuiltinStudyKind, StudyRunResponse } from "@avalon/ipc-client";
-import { useDraggableDialog } from "@avalon/ui-chrome";
+import { UiButton, useDraggableDialog } from "@avalon/ui-chrome";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -41,10 +44,11 @@ export interface IndicatorsDialogProps {
   onRemoveStudy: (id: string) => void;
   onRunLuauStudy: (script: string, id?: string, name?: string) => void;
   onClearStudies: () => void;
+  pine?: { transport: TransportAdapter; onRun: (script: SavedPineScript) => Promise<void> };
   onToggleLayer: (layer: keyof IndicatorLayerState) => void;
 }
 
-type IndicatorCategory = "favorites" | "my_scripts" | "technicals" | "fundamentals";
+type IndicatorCategory = "favorites" | "my_scripts" | "pine" | "technicals" | "fundamentals";
 
 interface CatalogEntry {
   id: string;
@@ -312,6 +316,7 @@ export function IndicatorsDialog({
   onRunLuauStudy,
   onClearStudies,
   onToggleLayer,
+  pine,
 }: IndicatorsDialogProps) {
   const [activeTab, setActiveTab] = useState<IndicatorCategory>("favorites");
   const [query, setQuery] = useState("");
@@ -563,6 +568,8 @@ export function IndicatorsDialog({
               </svg>
               <span>My scripts</span>
             </TabsTab>
+
+            {pine && <TabsTab value="pine" className={sidebarTabCls}>Pine Script</TabsTab>}
 
             <div className="px-2.5 pb-1.5 pt-4 text-[10px] font-semibold uppercase tracking-wider text-[#787e8d]">
               Built-in
@@ -862,6 +869,10 @@ export function IndicatorsDialog({
               </div>
             </TabsPanel>
 
+            {pine && <TabsPanel value="pine" className="min-h-0 flex-1 overflow-y-auto">
+              {open && activeTab === "pine" && <PineScriptPanel transport={pine.transport} onRun={pine.onRun} />}
+            </TabsPanel>}
+
             {/* Fundamentals (Honest Local / Microstructure Notice) */}
             <TabsPanel value="fundamentals" className="min-h-0 flex-1 overflow-y-auto p-5">
               <div className="rounded-lg border border-[#262a36] bg-[#111319] p-4">
@@ -914,10 +925,10 @@ export function IndicatorsDialog({
         </Tabs>
 
         {/* Bottom Status Footer */}
-        <div className="flex h-11 shrink-0 items-center justify-between border-t border-[#23262f] bg-[#12141b] px-5 text-[12px]">
-          <div className="flex items-center gap-3 text-[#8b92a3]">
+        <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border,#23262f)] bg-[var(--app-panel-bg,#12141b)] px-5 py-1.5 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[var(--app-text,#d1d4dc)]">
             <span>
-              <span className="font-mono text-[#e6e8ee]">{totalActiveCount}</span> active on chart
+              <span className="font-mono text-[var(--app-text-strong,#e6e8ee)]">{totalActiveCount}</span> active on chart
             </span>
             {activeStudies.length > 0 && (
               <button
@@ -929,12 +940,9 @@ export function IndicatorsDialog({
               </button>
             )}
           </div>
-          <Button
-            onClick={() => onOpenChange(false)}
-            className="h-7 rounded-md bg-[#2b2f3a] px-3.5 text-xs font-medium text-[#f1f3f8] hover:bg-[#383d4b] focus-visible:outline-2 focus-visible:outline-white/50"
-          >
+          <UiButton variant="secondary" size="sm" onClick={() => onOpenChange(false)}>
             Done
-          </Button>
+          </UiButton>
         </div>
       </DialogContent>
     </Dialog>

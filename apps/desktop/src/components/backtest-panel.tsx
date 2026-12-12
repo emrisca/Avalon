@@ -1,3 +1,6 @@
+import { ReplayAnalytics } from "./replay-analytics";
+import { StrategyResearch } from "./strategy-research";
+import { isTauriRuntime, type HistoricalOhlcBar } from "@avalon/ipc-client";
 import { useState } from "react";
 import { UiButton, UiSelect } from "@avalon/ui-chrome";
 import { formatDisplaySymbol } from "../data/symbols";
@@ -27,10 +30,12 @@ function loadSavedScript(): string {
 }
 
 export interface BacktestPanelProps {
+  tickSizeE9: bigint;
   symbol: string;
   timeframe: string;
   sourceLabel: string;
   barCount: number;
+  bars: readonly HistoricalOhlcBar[];
   state: BacktestState;
   summary: BacktestSummary;
   onResetAccount: (config?: Partial<BacktestConfig>) => void;
@@ -40,7 +45,7 @@ export interface BacktestPanelProps {
   onClose: () => void;
 }
 
-type DrawerTab = "overview" | "trades" | "strategy" | "script";
+type DrawerTab = "overview" | "trades" | "strategy" | "script" | "research" | "analysis";
 
 function formatUsd(val: number, signed = false): string {
   const abs = Math.abs(val).toLocaleString("en-US", {
@@ -99,10 +104,12 @@ function EquityCurveSvg({ points, initialCapital }: { points: BacktestState["equ
 }
 
 export function BacktestPanel({
+  tickSizeE9,
   symbol,
   timeframe,
   sourceLabel,
   barCount,
+  bars,
   state,
   summary,
   onResetAccount,
@@ -134,24 +141,26 @@ export function BacktestPanel({
   return (
     <section
       aria-label="Market Replay & Backtest Performance"
-      className="border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-xs text-[var(--app-text,#d1d4dc)]"
+      className="flex min-h-0 flex-col border-t border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] text-xs text-[var(--app-text,#d1d4dc)]"
     >
       {/* Header + Tabs */}
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--app-border,#2a2e39)] px-3 py-1.5">
-        <div className="flex items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--app-border,#2a2e39)] px-3 py-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="font-semibold text-[var(--app-text-strong,#ffffff)]">
             Strategy &amp; Replay Tester
           </span>
           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[var(--app-muted,#9aa1b2)]">
             {formatDisplaySymbol(symbol)} · {timeframe} · {sourceLabel} ({barCount} bars)
           </span>
-          <div className="ml-2 flex items-center gap-1" role="tablist" aria-label="Backtest sections">
+          <div className="flex min-w-0 flex-wrap items-center gap-1" role="tablist" aria-label="Backtest sections">
             {(
               [
                 ["overview", "Overview"],
                 ["trades", `Trades (${summary.totalTrades})`],
                 ["strategy", "Auto Backtest"],
                 ["script", "Script"],
+                ["analysis", "Analysis"],
+                ...(isTauriRuntime() ? [["research", "Research"] as const] : []),
               ] as const
             ).map(([id, label]) => (
               <button
@@ -171,7 +180,7 @@ export function BacktestPanel({
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <UiButton
             variant="ghost"
             onClick={() => onResetAccount({ initialCapital: capital, feeBps })}
@@ -191,7 +200,7 @@ export function BacktestPanel({
       </div>
 
       {/* Body */}
-      <div className="max-h-56 overflow-y-auto px-3 py-2.5">
+      <div className={`min-h-0 overflow-y-auto px-3 py-2.5 ${(tab === "research" || tab === "analysis") ? "max-h-[min(30rem,58vh)]" : "max-h-56"}`}>
         {tab === "overview" && (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(280px,1fr)]">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -369,6 +378,14 @@ export function BacktestPanel({
               </tbody>
             </table>
           )
+        )}
+
+        {tab === "analysis" && <ReplayAnalytics key={JSON.stringify([symbol, timeframe, sourceLabel])}
+          tickSizeE9={tickSizeE9} trades={state.trades} bars={bars}
+          timeframe={timeframe} symbol={symbol} source={sourceLabel} />}
+        {tab === "research" && (
+          <StrategyResearch key={[symbol, timeframe, sourceLabel].join("/")}
+            bars={bars} timeframe={timeframe} symbol={symbol} source={sourceLabel} />
         )}
 
         {tab === "strategy" && (

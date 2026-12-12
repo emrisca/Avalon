@@ -1,0 +1,20 @@
+[package]
+name = "avalon-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Local read-only Model Context Protocol (MCP) server for Avalon (stdio + opt-in 127.0.0.1 HTTP, disabled by default; WP-5)."
+
+[lints]
+workspace = true
+
+[dependencies]
+avalon-core.workspace = true
+avalon-ingest.workspace = true
+avalon-orderflow.workspace = true
+avalon-replay.workspace = true
+avalon-storage.workspace = true
+avalon-studies.workspace = true
+serde.workspace = true
+serde_json.workspace = true

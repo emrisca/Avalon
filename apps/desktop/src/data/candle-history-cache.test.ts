@@ -3,6 +3,7 @@ import {
   makeCandleCacheKey,
   mergeCachedAndFreshBars,
   readCachedCandleHistory,
+  resampleCachedCandleBars,
   writeCachedCandleHistory,
   type CachedCandleBar,
 } from "./candle-history-cache";
@@ -43,5 +44,20 @@ describe("candle-history-cache", () => {
     await expect(
       readCachedCandleHistory("coinbase_ws", "BTCUSDT", "15m"),
     ).resolves.toEqual([]);
+  });
+
+  it("resamples 1m bars into 5m bars with exact OHLC and volume conservation", () => {
+    const base = 1_700_000_100; // divisible by 300? 1700000100 / 300 = 5666667 exact
+    const bars: CachedCandleBar[] = [
+      { time: base, open: 100, high: 105, low: 98, close: 102, volume: 1.5 },
+      { time: base + 60, open: 102, high: 108, low: 101, close: 107, volume: 2.25 },
+      { time: base + 120, open: 107, high: 107, low: 95, close: 99, volume: 3.25 },
+      { time: base + 300, open: 99, high: 110, low: 99, close: 109, volume: 4.0 },
+    ];
+    const out = resampleCachedCandleBars(bars, 300);
+    expect(out).toEqual([
+      { time: base, open: 100, high: 108, low: 95, close: 99, volume: 7 },
+      { time: base + 300, open: 99, high: 110, low: 99, close: 109, volume: 4 },
+    ]);
   });
 });

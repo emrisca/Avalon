@@ -299,6 +299,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "avalon-mcp"
+version = "0.1.0"
+dependencies = [
+ "avalon-core",
+ "avalon-ingest",
+ "avalon-orderflow",
+ "avalon-replay",
+ "avalon-storage",
+ "avalon-studies",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "avalon-oms"
 version = "0.1.0"
 dependencies = [
@@ -322,10 +336,14 @@ name = "avalon-replay"
 version = "0.1.0"
 dependencies = [
  "avalon-core",
+ "avalon-ipc",
+ "avalon-oms",
  "avalon-orderflow",
  "avalon-storage",
  "serde",
+ "serde_json",
  "sha2",
+ "uuid",
 ]
 
 [[package]]
@@ -337,6 +355,7 @@ dependencies = [
  "crc32fast",
  "parquet",
  "rusqlite",
+ "serde",
  "thiserror",
  "zstd",
 ]
@@ -348,6 +367,7 @@ dependencies = [
  "avalon-core",
  "mlua",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -558,6 +578,17 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
+name = "erased-serde"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
+dependencies = [
+ "serde",
+ "serde_core",
+ "typeid",
+]
 
 [[package]]
 name = "fallible-iterator"
@@ -912,12 +943,15 @@ checksum = "b9d9ed6deb2d17dbd89b71140f7fb8c6a3e5d897cd1bbc82ffaec1658bed6983"
 dependencies = [
  "bstr",
  "either",
+ "erased-serde",
  "libc",
  "maybe-dangling",
  "mlua-sys",
  "num-traits",
  "parking_lot",
  "rustc-hash",
+ "serde",
+ "serde-value",
 ]
 
 [[package]]
@@ -976,6 +1010,15 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "ordered-float"
+version = "2.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "parking_lot"
@@ -1251,6 +1294,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde-value"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
+dependencies = [
+ "ordered-float",
+ "serde",
+]
+
+[[package]]
 name = "serde_core"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1475,6 +1528,12 @@ name = "twox-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
+
+[[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
 name = "typenum"

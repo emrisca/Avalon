@@ -183,6 +183,48 @@ export function ChartSettingsDialog({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveTemplateName, setSaveTemplateName] = useState("");
   const [overwriteTarget, setOverwriteTarget] = useState<ChartSettingsTemplate | null>(null);
+  const desktop = typeof window === "undefined" ? undefined : window.__TAURI_INTERNALS__;
+  const [mcpSettings, setMcpSettings] = useState<{ enabled: boolean; dataDir: string } | null>(null);
+  const [mcpPending, setMcpPending] = useState(false);
+  const [mcpNotice, setMcpNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || activeTab !== "mcp" || !desktop) return;
+    let current = true;
+    setMcpPending(true);
+    setMcpNotice(null);
+    void desktop.invoke<{ enabled: boolean; dataDir: string }>("local_mcp_settings")
+      .then((value) => { if (current) setMcpSettings(value); })
+      .catch(() => {
+        if (current) {
+          setMcpSettings(null);
+          setMcpNotice("Could not load local MCP settings.");
+        }
+      })
+      .finally(() => { if (current) setMcpPending(false); });
+    return () => { current = false; };
+  }, [activeTab, desktop, open]);
+
+  async function setLocalMcpEnabled(enabled: boolean) {
+    if (!desktop || mcpPending) return;
+    setMcpPending(true);
+    setMcpNotice(null);
+    try {
+      setMcpSettings(await desktop.invoke<{ enabled: boolean; dataDir: string }>(
+        "local_mcp_settings", { enabled },
+      ));
+    } catch {
+      setMcpNotice("Could not change local MCP access.");
+    } finally {
+      setMcpPending(false);
+    }
+  }
+
+  const mcpSnippet = mcpSettings && JSON.stringify({
+    mcpServers: {
+      avalon: { command: "avalon-mcp", args: ["--data-dir", mcpSettings.dataDir] },
+    },
+  }, null, 2);
 
   useEffect(() => {
     if (open) {
@@ -465,6 +507,13 @@ export function ChartSettingsDialog({
                 <path d="M9 2.5 14.5 4.8v4c0 3.3-2.3 5.7-5.5 6.8-3.2-1.1-5.5-3.5-5.5-6.8v-4L9 2.5Z" strokeLinejoin="round" />
               </svg>
               <span>Safety &amp; Offline Boot</span>
+            </TabsTab>
+            <TabsTab value="mcp" className={tabCls}>
+              <svg aria-hidden="true" viewBox="0 0 18 18" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <rect x="3" y="4" width="12" height="10" rx="2" />
+                <path d="M6.5 8.5 8 10l-1.5 1.5M9.8 11.5h2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span>AI / Local MCP</span>
             </TabsTab>
           </TabsList>
 
@@ -2147,6 +2196,58 @@ export function ChartSettingsDialog({
                 <span className="text-[#9aa1b2]">network.offlineMode</span>
                 <span className="text-emerald-400">{String(bootConfig.offline_mode)}</span>
               </div>
+            </TabsPanel>
+
+            <TabsPanel value="mcp" className="space-y-3">
+              <p className="text-xs text-[var(--app-text,#d1d4dc)]">
+                Connect a local AI client over stdio to read saved research and market data or evaluate studies.
+              </p>
+              <UiSettingRow
+                labelId="avalon-mcp-enable-label"
+                label="Enable local avalon-mcp"
+                description={desktop ? "Applies immediately and is off by default." : "Available in the Avalon desktop app."}
+                control={
+                  <UiSwitch
+                    aria-labelledby="avalon-mcp-enable-label"
+                    checked={mcpSettings?.enabled ?? false}
+                    disabled={!mcpSettings || mcpPending}
+                    onCheckedChange={setLocalMcpEnabled}
+                  />
+                }
+              />
+              {mcpSnippet && (
+                <div className="space-y-2 rounded-lg border border-[var(--app-border,#2a2e39)] bg-[var(--app-panel-bg,#11141c)] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--app-text-strong,#f4f4f5)]">
+                      MCP client config
+                    </span>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={!mcpSettings?.enabled || mcpPending}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(mcpSnippet);
+                          setMcpNotice("Copied MCP config JSON.");
+                        } catch {
+                          setMcpNotice("Could not write to clipboard.");
+                        }
+                      }}
+                    >
+                      Copy MCP config
+                    </UiButton>
+                  </div>
+                  <p className="text-xs text-[var(--app-text,#d1d4dc)]">
+                    Install avalon-mcp where your client can find it, or enter the full path to the executable in the command field.
+                  </p>
+                  <pre className="overflow-x-auto rounded-md border border-[var(--app-border,#2a2e39)] bg-[var(--app-surface-bg,#16181f)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--app-text,#d1d4dc)]">
+                    {mcpSnippet}
+                  </pre>
+                </div>
+              )}
+              {mcpNotice && (
+                <p role="status" className="text-xs text-[var(--app-text,#d1d4dc)]">{mcpNotice}</p>
+              )}
             </TabsPanel>
           </div>
         </Tabs>

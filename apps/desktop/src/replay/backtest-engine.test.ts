@@ -7,6 +7,7 @@ import {
   executeMarketOrder,
   findBarIndexAtOrBefore,
   placePendingOrder,
+  replayCursorIndex,
   runStrategyBacktest,
   summarizeBacktest,
 } from "./backtest-engine";
@@ -16,6 +17,20 @@ function bar(time: number, open: number, high: number, low: number, close: numbe
 }
 
 describe("Market Replay & Backtest Engine", () => {
+  it("keeps the replay date anchored when earlier candles shift every index", () => {
+    const initial = [{ time: 300 }, { time: 400 }, { time: 500 }];
+    const selected = initial[0].time;
+    const latest = initial[initial.length - 1].time;
+    const extended = [{ time: 100 }, { time: 200 }, ...initial];
+
+    expect(replayCursorIndex(initial, selected)).toBe(0);
+    expect(replayCursorIndex(extended, selected)).toBe(2);
+    expect(extended[replayCursorIndex(extended, selected)].time).toBe(selected);
+    expect(replayCursorIndex(extended, 0)).toBe(0);
+    expect(replayCursorIndex(extended, latest)).toBe(extended.length - 1);
+    expect(replayCursorIndex([{ time: 100 }], null)).toBe(0);
+  });
+
   it("executes long/short market orders, computes exact fees & PnL, and reverses positions", () => {
     let state = createBacktestState({ initialCapital: 10_000, feeBps: 10, defaultQty: 1 });
     // Buy 1 @ 100 (entry fee = 0.10)

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment,useMemo, useState } from "react";
 import {
   getMarketProviderMeta,
   isProviderConfigured,
@@ -74,9 +74,10 @@ export function WatchlistPanel({
   const [sortMode, setSortMode] = useState<"default" | "pct_desc" | "pct_asc" | "flagged">("default");
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const category=(s:string)=>s.endsWith("!")?"Futures":/^(EUR|GBP|AUD|USD|JPY|NZD|CAD|CHF)\//.test(s)?"FX":s.includes("/")?"Crypto":"Equities & indices";
   const sortedItems = useMemo(() => {
     const arr = [...items];
-    if (sortMode === "default") return arr;
+    if (sortMode === "default") return arr.sort((a,b)=>category(a.symbol).localeCompare(category(b.symbol)));
     if (sortMode === "flagged") {
       return arr.sort((a, b) => Number(Boolean(b.flag)) - Number(Boolean(a.flag)));
     }
@@ -209,7 +210,7 @@ export function WatchlistPanel({
 
       {/* Rows */}
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
-        {sortedItems.map((entry) => {
+        {sortedItems.map((entry,index) => {
           const item = getSymbolMeta(entry.symbol);
           const prov = getMarketProviderMeta(entry.providerId);
           const provReady = isProviderConfigured(entry.providerId, providerConfigs);
@@ -224,8 +225,9 @@ export function WatchlistPanel({
           const flagHex = entry.flag ? FLAG_COLORS[entry.flag] : null;
 
           return (
+            <Fragment key={item.symbol}>
+            {sortMode==="default"&&(!index||category(sortedItems[index-1]!.symbol)!==category(item.symbol))&&<div style={{padding:"7px 12px",fontSize:10,letterSpacing:1,textTransform:"uppercase",color:"var(--app-muted)"}}>{category(item.symbol)}</div>}
             <div
-              key={item.symbol}
               data-watchlist-row
               className={
                 active
@@ -312,7 +314,7 @@ export function WatchlistPanel({
                   </svg>
                 </button>
               )}
-            </div>
+            </div></Fragment>
           );
         })}
       </div>

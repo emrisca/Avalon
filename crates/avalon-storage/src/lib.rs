@@ -1,6 +1,7 @@
 pub mod atvault;
 pub mod catalog;
 pub mod parquet_vault;
+pub mod resample;
 
 pub use atvault::{
     ATVAULT_MAGIC, AtVaultBlockReader, MAX_BLOCK_COMP_BYTES, MAX_BLOCK_TICKS, StorageError,
@@ -8,6 +9,10 @@ pub use atvault::{
 };
 pub use catalog::{CatalogDb, PartitionEntry};
 pub use parquet_vault::{read_parquet_range, write_parquet_atomic};
+pub use resample::{
+    OhlcBarE9, parse_timeframe_ns, resample_ohlc_bars, resample_parquet_bars,
+    resample_ticks_to_bars,
+};
 
 #[cfg(test)]
 mod tests {
@@ -43,8 +48,7 @@ mod tests {
 
     #[test]
     fn atvault_and_parquet_lossless_roundtrip() {
-        let dir =
-            std::env::temp_dir().join(format!("avalon-storage-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("avalon-storage-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 

@@ -59,6 +59,8 @@ fn study_engine_runs_builtin_and_sandboxed_luau_cleanly() {
     let builtin_res = evaluate_study_request(
         &pool,
         &StudyRunRequest {
+            bar_times: vec![],
+            inputs: Default::default(),
             id: "sma-3".into(),
             builtin: Some(BuiltinStudyKind::Sma),
             period: Some(3),
@@ -78,6 +80,8 @@ fn study_engine_runs_builtin_and_sandboxed_luau_cleanly() {
     let luau_res = evaluate_study_request(
         &pool,
         &StudyRunRequest {
+            bar_times: vec![],
+            inputs: Default::default(),
             id: "custom-mid".into(),
             builtin: None,
             period: None,
@@ -106,6 +110,8 @@ fn luau_ta_helpers_match_native_studies_and_preserve_warmup() {
         ("rsi", BuiltinStudyKind::WilderRsi),
     ] {
         let mut req = StudyRunRequest {
+            bar_times: vec![],
+            inputs: Default::default(),
             id: name.into(),
             builtin: Some(kind),
             period: Some(3),
@@ -195,4 +201,76 @@ fn repeated_native_ta_calls_exhaust_budget_and_release_reservation() {
         .unwrap();
     assert_eq!(recovered[1], 42.0);
     assert_eq!(pool.reserved_bytes(), 0);
+}
+
+#[test]
+fn study_numbers_round_trip_special_samples() {
+    use avalon_studies::artifact::{STUDY_GAP_I64, StudyValue};
+    let samples = [
+        StudyValue::Gap,
+        StudyValue::Number(f64::NAN),
+        StudyValue::Number(f64::INFINITY),
+        StudyValue::Number(f64::NEG_INFINITY),
+        StudyValue::Number(42.5),
+    ];
+    let json = serde_json::to_string(&samples).unwrap();
+    assert_eq!(
+        json,
+        r#"[null,"__AVALON_NAN__","__AVALON_POS_INF__","__AVALON_NEG_INF__",42.5]"#
+    );
+    let decoded: [StudyValue; 5] = serde_json::from_str(&json).unwrap();
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), json);
+    assert_eq!(
+        decoded.map(StudyValue::finite),
+        [None, None, None, None, Some(42.5)]
+    );
+    assert_eq!(
+        serde_json::from_str::<StudyValue>(r#""__AVALON_NA__""#).unwrap(),
+        StudyValue::Gap
+    );
+    assert_eq!(STUDY_GAP_I64, i64::MIN);
+}
+
+#[test]
+fn luau_visual_table_publishes_typed_outputs_and_inputs() {
+    use avalon_studies::artifact::{InputValue, StudyRuntime};
+    let enhanced = r##"
+        local length = inputs.length or 2
+        return {
+            version = 1, meta = { id = "internal", title = "Twice", overlay = true, runtime = "native" },
+            inputs = {{ id = "length", label = "Length", kind = "int", default = 2, min = 1, max = 10 }},
+            plots = {
+                { id = "main", title = "Twice", kind = "line", values = { close[1] * length, "__AVALON_NA__" } },
+                { id = "vol", title = "Activity", kind = "histogram", values = { 1, 2 } }
+            },
+            hlines = {{ id = "zero", price = 0, title = "Zero", color = "#787b86", style = "dotted", width = 1 }},
+            fillBands = {{ plotA = "main", plotB = "zero", color = "#2962ff", opacity = 0.2 }},
+            barColors = { "#2962ff", "#f59e0b" }
+        }
+    "##;
+    let response = evaluate_study_request(
+        &GlobalStudyMemoryPool::default(),
+        &StudyRunRequest {
+            id: "host-id".into(),
+            builtin: None,
+            period: None,
+            luau_script: Some(enhanced.into()),
+            closes: vec![3.0, 5.0],
+            bar_times: vec![120, 180],
+            inputs: [("length".into(), InputValue::Number(4.0))].into(),
+            volumes: vec![],
+            buy_volumes: vec![],
+            sell_volumes: vec![],
+        },
+    )
+    .unwrap();
+    assert_eq!(response.values, vec![Some(12.0), None]);
+    assert_eq!(response.artifact.meta.id, "host-id");
+    assert_eq!(response.artifact.meta.runtime, StudyRuntime::Luau);
+    assert_eq!(response.artifact.bar_times, vec![120, 180]);
+    assert_eq!(response.artifact.plots.len(), 2);
+    assert_eq!(
+        response.artifact.fill_bands[0].plot_b.as_deref(),
+        Some("zero")
+    );
 }

@@ -1,3 +1,5 @@
+import { timeframeToSeconds } from "@avalon/ipc-client";
+
 export interface CachedCandleBar {
   time: number;
   open: number;
@@ -5,6 +7,50 @@ export interface CachedCandleBar {
   low: number;
   close: number;
   volume: number;
+}
+
+const RESAMPLE_BASE_TIMEFRAMES: readonly [string, number][] = [
+  ["1m", 60],
+  ["5m", 300],
+  ["15m", 900],
+  ["1h", 3_600],
+];
+
+/**
+ * Resample ascending base OHLCV bars into a larger target interval (in seconds)
+ * with exact OHLC rules (`first(open)`, `max(high)`, `min(low)`, `last(close)`, `sum(volume)`).
+ */
+export function resampleCachedCandleBars(
+  bars: readonly CachedCandleBar[],
+  targetSeconds: number,
+  sessionOffsetSeconds = 0,
+): CachedCandleBar[] {
+  if (!Number.isFinite(targetSeconds) || targetSeconds <= 0 || bars.length === 0) {
+    return [];
+  }
+  const out: CachedCandleBar[] = [];
+  for (const bar of bars) {
+    if (!Number.isFinite(bar.time) || !Number.isFinite(bar.close)) continue;
+    const shifted = bar.time - sessionOffsetSeconds;
+    const bucket = Math.floor(shifted / targetSeconds) * targetSeconds + sessionOffsetSeconds;
+    const last = out[out.length - 1];
+    if (last && last.time === bucket) {
+      if (bar.high > last.high) last.high = bar.high;
+      if (bar.low < last.low) last.low = bar.low;
+      last.close = bar.close;
+      last.volume = Math.round((last.volume + bar.volume) * 1e9) / 1e9;
+    } else {
+      out.push({
+        time: bucket,
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        volume: bar.volume,
+      });
+    }
+  }
+  return out;
 }
 
 interface CachedSeriesRecord {
@@ -107,6 +153,30 @@ export async function readCachedCandleHistory(
       resolve([]);
     }
   });
+}
+
+export async function readCachedCandleHistoryOrResample(
+  source: string,
+  symbol: string,
+  timeframe: string,
+): Promise<{ bars: CachedCandleBar[]; resampledFrom: string | null }> {
+  const direct = await readCachedCandleHistory(source, symbol, timeframe);
+  if (direct.length > 0 || !/^(?:[1-9]\d*[mhD]|D|1?W)$/.test(timeframe)) {
+    return { bars: direct, resampledFrom: null };
+  }
+  const targetSeconds = timeframeToSeconds(timeframe);
+  const weekOffset = timeframe === "W" || timeframe === "1W" ? -3 * 86_400 : 0;
+  for (const [baseTf, baseSec] of RESAMPLE_BASE_TIMEFRAMES) {
+    if (baseSec >= targetSeconds || targetSeconds % baseSec !== 0) continue;
+    const baseBars = await readCachedCandleHistory(source, symbol, baseTf);
+    if (baseBars.length > 0) {
+      return {
+        bars: resampleCachedCandleBars(baseBars, targetSeconds, weekOffset),
+        resampledFrom: baseTf,
+      };
+    }
+  }
+  return { bars: [], resampledFrom: null };
 }
 
 export async function writeCachedCandleHistory(

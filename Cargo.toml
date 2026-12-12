@@ -9,6 +9,7 @@ members = [
     "crates/avalon-studies",
     "crates/avalon-replay",
     "crates/avalon-oms",
+    "crates/avalon-mcp",
     "crates/avalon-app",
     "crates/avalon-docgen",
 ]

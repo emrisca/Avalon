@@ -1,6 +1,9 @@
 pub mod classifier;
+pub mod continuous_futures;
 pub mod dispatcher;
+pub mod edgar;
 pub mod email_alert;
+pub mod fred;
 pub mod live_feed;
 pub mod parsers;
 pub mod phone_alert;
@@ -8,13 +11,25 @@ pub mod vest_rest;
 pub mod ws_client;
 
 pub use classifier::SideClassifier;
+pub use continuous_futures::{
+    ContinuousRollRule, ContinuousSymbolSpec, ContractBar, ContractSegment, RollAdjustmentMode,
+    RollMarker, parse_continuous_symbol, stitch_continuous_futures,
+};
 pub use dispatcher::{
     CoreEventDispatcher, DEFAULT_RING_CAP, ProviderIngress, ProviderRing, SyntheticSimProvider,
+};
+pub use edgar::{
+    DEFAULT_EDGAR_FORMS, EDGAR_SUBMISSIONS_BASE, EDGAR_USER_AGENT, EdgarFiling,
+    fetch_edgar_filings, format_cik_10, parse_edgar_submissions_json,
 };
 pub use email_alert::{
     AlertEmailConfig, AlertEmailPayload, AlertEmailSendResult, EmailProviderKind,
     RESEND_EMAILS_URL, dispatch_alert_email, format_alert_email, load_alert_email_config,
     save_alert_email_config,
+};
+pub use fred::{
+    FRED_CSV_BASE_URL, FRED_PROVENANCE_LABEL, FredObservation, FredSeriesResult, fred_cache_path,
+    load_or_fetch_fred_series, parse_fred_csv, parse_fred_symbol,
 };
 pub use live_feed::{
     COINBASE_ADV_TRADE_WS_URL, DEFAULT_LIVE_EVENT_CAP, FeedSource, KRAKEN_WS_V2_URL,

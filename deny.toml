@@ -26,6 +26,8 @@ wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
     { name = "openssl-sys", reason = "Use rustls (ring) instead of OpenSSL" },
+    { name = "pinets", reason = "Pine engines ship independently of Avalon" },
+    { name = "pine-runner", reason = "Pine engines ship independently of Avalon" },
 ]
 
 [sources]

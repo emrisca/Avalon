@@ -15,5 +15,6 @@ arrow.workspace = true
 crc32fast.workspace = true
 parquet.workspace = true
 rusqlite.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 zstd.workspace = true

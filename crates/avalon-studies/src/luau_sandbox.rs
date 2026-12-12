@@ -1,4 +1,5 @@
-use mlua::{Lua, MetaMethod, UserData, UserDataMethods, VmState};
+use crate::artifact::{InputValue, StudyInputs, StudyVisualArtifact};
+use mlua::{Lua, LuaSerdeExt, MetaMethod, UserData, UserDataMethods, VmState};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use thiserror::Error;
@@ -107,6 +108,11 @@ pub struct LuauStudyRunner {
     max_instructions: usize,
 }
 
+pub(crate) enum LuauStudyOutput {
+    Series(Vec<f64>),
+    Artifact(Box<StudyVisualArtifact>),
+}
+
 impl LuauStudyRunner {
     pub fn new(
         per_study_mem_bytes: usize,
@@ -159,6 +165,22 @@ impl LuauStudyRunner {
         script: &str,
         closes: &[f64],
     ) -> Result<Vec<f64>, StudySandboxError> {
+        match self.eval_study(pool, reserve_bytes, script, closes, &StudyInputs::new())? {
+            LuauStudyOutput::Series(values) => Ok(values),
+            LuauStudyOutput::Artifact(_) => {
+                Err(mlua::Error::runtime("expected a numeric series").into())
+            }
+        }
+    }
+
+    pub(crate) fn eval_study(
+        &self,
+        pool: &GlobalStudyMemoryPool,
+        reserve_bytes: usize,
+        script: &str,
+        closes: &[f64],
+        values: &StudyInputs,
+    ) -> Result<LuauStudyOutput, StudySandboxError> {
         // Strict 1:1 accounting: reserve the EXACT VM cap (never allow VM cap > reserved pool bytes; RTSD-07)
         let effective_cap = reserve_bytes
             .min(self.vm_cap_bytes)
@@ -220,12 +242,39 @@ impl LuauStudyRunner {
         globals.set("close_bytes", self.lua.create_string(&raw_bytes)?)?;
         globals.set("close_len", closes.len())?;
 
-        let result: mlua::Table = self.lua.load(script).eval()?;
-        let mut out = Vec::with_capacity(closes.len());
-        for i in 1..=closes.len() {
-            let val: f64 = result.raw_get(i).unwrap_or(f64::NAN);
-            out.push(val);
+        let inputs = self.lua.create_table()?;
+        for (key, value) in values {
+            match value {
+                InputValue::Bool(value) => inputs.set(key.as_str(), *value)?,
+                InputValue::Number(value) => inputs.set(key.as_str(), *value)?,
+                InputValue::Text(value) => inputs.set(key.as_str(), value.as_str())?,
+            }
         }
-        Ok(out)
+        inputs.set_readonly(true);
+        globals.set("inputs", inputs)?;
+
+        match self.lua.load(script).eval::<mlua::Value>()? {
+            mlua::Value::Table(result) if result.raw_get::<Option<u8>>("version")?.is_some() => {
+                let artifact: StudyVisualArtifact =
+                    self.lua.from_value(mlua::Value::Table(result))?;
+                Ok(LuauStudyOutput::Artifact(Box::new(artifact)))
+            }
+            mlua::Value::Table(result) => {
+                let out = (1..=closes.len())
+                    .map(|i| result.raw_get(i).unwrap_or(f64::NAN))
+                    .collect();
+                Ok(LuauStudyOutput::Series(out))
+            }
+            mlua::Value::String(json) => {
+                let artifact: StudyVisualArtifact =
+                    serde_json::from_str(&json.to_str()?).map_err(|e| {
+                        mlua::Error::runtime(format!("Invalid Luau study artifact: {e}"))
+                    })?;
+                Ok(LuauStudyOutput::Artifact(Box::new(artifact)))
+            }
+            _ => Err(
+                mlua::Error::runtime("study must return a numeric table or artifact JSON").into(),
+            ),
+        }
     }
 }

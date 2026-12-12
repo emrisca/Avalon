@@ -1,3 +1,4 @@
+import { legacyStudyArtifact, type StudyInputDescriptor } from "./study-artifact.js";
 import {
   BIT_BUY_IMBAL,
   BIT_POC,
@@ -880,7 +881,23 @@ export class OfflineSimTransportAdapter implements TransportAdapter {
 
       case "run_study": {
         const req = payload as unknown as StudyRunRequest;
-        return this.evalOfflineStudy(req) as TRes;
+        const result = this.evalOfflineStudy(req);
+        const inputs: StudyInputDescriptor[] = [];
+        if (!req.luau_script && (req.builtin === "sma" || req.builtin === "ema" || req.builtin === "wilder_rsi")) {
+          inputs.push({ id: "period", label: "Length", kind: "int", default: req.period ?? 14, min: 1, max: 500, step: 1 });
+        }
+        if (inputs.length || req.builtin === "vwap") {
+          inputs.push({ id: "source", label: "Source", kind: "source", default: req.builtin === "vwap" ? "hlc3" : "close",
+            options: ["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"] });
+        }
+        const artifact = legacyStudyArtifact(result.id, result.label, result.overlay, result.values,
+          req.luau_script ? "luau" : "native", req.bar_times, inputs);
+        if (req.builtin === "wilder_rsi" && !req.luau_script) {
+          artifact.hlines = [70, 30].map(price => ({
+            id: `rsi-${price}`, price, title: String(price), color: "rgba(148, 163, 184, 0.35)", style: "dashed", width: 1,
+          }));
+        }
+        return { ...result, artifact } as TRes;
       }
 
       case "get_replay_status":

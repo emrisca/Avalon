@@ -1,3 +1,4 @@
+pub mod artifact;
 pub mod builtins;
 pub mod luau_sandbox;
 
@@ -7,6 +8,11 @@ pub use luau_sandbox::{
     LuauStudyRunner, PER_STUDY_DEFAULT_CAP_BYTES, PoolReservation, StudySandboxError,
 };
 
+use artifact::{
+    InputKind, InputValue, LinePattern, PlotKind, StudyHline, StudyInput, StudyInputs, StudyMeta,
+    StudyPlot, StudyRuntime, StudyValue, StudyVisualArtifact,
+};
+use luau_sandbox::LuauStudyOutput;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +34,10 @@ pub struct StudyRunRequest {
     pub luau_script: Option<String>,
     pub closes: Vec<f64>,
     #[serde(default)]
+    pub bar_times: Vec<i64>,
+    #[serde(default)]
+    pub inputs: StudyInputs,
+    #[serde(default)]
     pub volumes: Vec<f64>,
     #[serde(default)]
     pub buy_volumes: Vec<f64>,
@@ -42,37 +52,159 @@ pub struct StudyRunResponse {
     pub overlay: bool,
     /// `None` encodes warm-up NaN values cleanly over JSON.
     pub values: Vec<Option<f64>>,
+    pub artifact: StudyVisualArtifact,
     pub memory_pool_reserved_bytes: usize,
     pub memory_pool_peak_bytes: usize,
     pub memory_pool_cap_bytes: usize,
 }
 
-fn sanitize_series(raw: Vec<f64>) -> Vec<Option<f64>> {
-    raw.into_iter()
-        .map(|v| if v.is_finite() { Some(v) } else { None })
-        .collect()
+fn series_artifact(
+    req: &StudyRunRequest,
+    label: String,
+    overlay: bool,
+    runtime: StudyRuntime,
+    raw: Vec<f64>,
+    inputs: Vec<StudyInput>,
+) -> StudyVisualArtifact {
+    let mut artifact = StudyVisualArtifact::new(
+        StudyMeta {
+            id: req.id.clone(),
+            title: label.clone(),
+            short_title: None,
+            overlay,
+            precision: None,
+            runtime,
+        },
+        req.bar_times.clone(),
+    );
+    artifact.inputs = inputs;
+    artifact.plots.push(StudyPlot {
+        id: "main".to_owned(),
+        title: label,
+        kind: PlotKind::Line,
+        color: None,
+        values: raw.into_iter().map(StudyValue::Number).collect(),
+        colors: vec![],
+        markers: vec![],
+    });
+    artifact
+}
+
+fn study_response(
+    pool: &GlobalStudyMemoryPool,
+    req: &StudyRunRequest,
+    artifact: StudyVisualArtifact,
+) -> Result<StudyRunResponse, String> {
+    artifact.validate(
+        req.closes
+            .len()
+            .max(req.buy_volumes.len().min(req.sell_volumes.len())),
+    )?;
+    let values = artifact.plots.first().map_or_else(Vec::new, |plot| {
+        plot.values.iter().map(|value| value.finite()).collect()
+    });
+    Ok(StudyRunResponse {
+        id: req.id.clone(),
+        label: artifact.meta.title.clone(),
+        overlay: artifact.meta.overlay,
+        values,
+        artifact,
+        memory_pool_reserved_bytes: pool.reserved_bytes(),
+        memory_pool_peak_bytes: pool.peak_reserved_bytes(),
+        memory_pool_cap_bytes: GLOBAL_STUDY_MEMORY_CAP_BYTES,
+    })
+}
+
+fn native_inputs(
+    kind: &BuiltinStudyKind,
+    period: usize,
+    supplied: &StudyInputs,
+) -> Vec<StudyInput> {
+    let has_period = matches!(
+        kind,
+        BuiltinStudyKind::Sma | BuiltinStudyKind::Ema | BuiltinStudyKind::WilderRsi
+    );
+    let mut inputs = Vec::new();
+    if has_period {
+        inputs.push(StudyInput {
+            id: "period".into(),
+            label: "Length".into(),
+            kind: InputKind::Int,
+            default: InputValue::Number(period as f64),
+            group: None,
+            tooltip: None,
+            min: Some(1.0),
+            max: Some(500.0),
+            step: Some(1.0),
+            options: vec![],
+        });
+    }
+    if has_period || *kind == BuiltinStudyKind::Vwap {
+        let options: Vec<String> = ["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let default = if *kind == BuiltinStudyKind::Vwap {
+            "hlc3"
+        } else {
+            "close"
+        };
+        let selected = match supplied.get("source") {
+            Some(InputValue::Text(source)) if options.contains(source) => source.as_str(),
+            _ => default,
+        };
+        inputs.push(StudyInput {
+            id: "source".into(),
+            label: "Source".into(),
+            kind: InputKind::Source,
+            default: InputValue::Text(selected.to_owned()),
+            group: None,
+            tooltip: None,
+            min: None,
+            max: None,
+            step: None,
+            options: options.into_iter().map(InputValue::Text).collect(),
+        });
+    }
+    inputs
 }
 
 pub fn evaluate_study_request(
     pool: &GlobalStudyMemoryPool,
     req: &StudyRunRequest,
 ) -> Result<StudyRunResponse, String> {
+    if !req.bar_times.is_empty()
+        && (req.bar_times.len() != req.closes.len()
+            || req.bar_times.windows(2).any(|pair| pair[0] >= pair[1]))
+    {
+        return Err("Study bar times must match closes and be strictly ascending".into());
+    }
     if let Some(script) = &req.luau_script {
         let cap = PER_STUDY_DEFAULT_CAP_BYTES;
         let runner =
             LuauStudyRunner::new(cap, DEFAULT_INSTRUCTION_BUDGET).map_err(|e| e.to_string())?;
-        let raw = runner
-            .eval_study_series(pool, cap, script, &req.closes)
+        let result = runner
+            .eval_study(pool, cap, script, &req.closes, &req.inputs)
             .map_err(|e| e.to_string())?;
-        return Ok(StudyRunResponse {
-            id: req.id.clone(),
-            label: format!("Luau ({})", req.id),
-            overlay: true,
-            values: sanitize_series(raw),
-            memory_pool_reserved_bytes: pool.reserved_bytes(),
-            memory_pool_peak_bytes: pool.peak_reserved_bytes(),
-            memory_pool_cap_bytes: GLOBAL_STUDY_MEMORY_CAP_BYTES,
-        });
+        let artifact = match result {
+            LuauStudyOutput::Series(raw) => series_artifact(
+                req,
+                format!("Luau ({})", req.id),
+                true,
+                StudyRuntime::Luau,
+                raw,
+                vec![],
+            ),
+            LuauStudyOutput::Artifact(mut artifact) => {
+                artifact.meta.id = req.id.clone();
+                artifact.meta.runtime = StudyRuntime::Luau;
+                if artifact.bar_times.is_empty() {
+                    artifact.bar_times = req.bar_times.clone();
+                }
+                *artifact
+            }
+        };
+        return study_response(pool, req, artifact);
     }
 
     let kind = req
@@ -81,7 +213,7 @@ pub fn evaluate_study_request(
         .ok_or_else(|| "either builtin or luau_script must be provided".to_string())?;
     let period = req.period.unwrap_or(14).clamp(1, 500);
 
-    let (label, overlay, raw) = match kind {
+    let (label, overlay, raw) = match &kind {
         BuiltinStudyKind::Sma => (format!("SMA({period})"), true, sma(&req.closes, period)),
         BuiltinStudyKind::Ema => (format!("EMA({period})"), true, ema(&req.closes, period)),
         BuiltinStudyKind::WilderRsi => (
@@ -109,15 +241,28 @@ pub fn evaluate_study_request(
         ),
     };
 
-    Ok(StudyRunResponse {
-        id: req.id.clone(),
+    let mut artifact = series_artifact(
+        req,
         label,
         overlay,
-        values: sanitize_series(raw),
-        memory_pool_reserved_bytes: pool.reserved_bytes(),
-        memory_pool_peak_bytes: pool.peak_reserved_bytes(),
-        memory_pool_cap_bytes: GLOBAL_STUDY_MEMORY_CAP_BYTES,
-    })
+        StudyRuntime::Native,
+        raw,
+        native_inputs(&kind, period, &req.inputs),
+    );
+    if kind == BuiltinStudyKind::WilderRsi {
+        artifact.hlines = [70, 30]
+            .into_iter()
+            .map(|value| StudyHline {
+                id: format!("rsi-{value}"),
+                price: StudyValue::Number(value.into()),
+                title: value.to_string(),
+                color: "rgba(148, 163, 184, 0.35)".into(),
+                style: LinePattern::Dashed,
+                width: 1,
+            })
+            .collect();
+    }
+    study_response(pool, req, artifact)
 }
 
 #[cfg(test)]

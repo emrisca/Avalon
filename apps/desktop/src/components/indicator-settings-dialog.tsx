@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { BuiltinStudyKind } from "@avalon/ipc-client";
-import { Button } from "@ui-sdk/react/button";
+import { useEffect, useId, useRef, useState } from "react";
+import type { BuiltinStudyKind, StudyInputDescriptor, StudyInputValue, StudyInputValues, StudyPlot } from "@avalon/ipc-client";
 import {
   Dialog,
   DialogBackdrop,
@@ -12,7 +11,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { DEFAULT_VWAP, type VwapSettings } from "../indicators/vwap-settings";
 import { DEFAULT_VOLUME, type VolumeSettings } from "../indicators/volume-settings";
-import { ColorPickerButton, colorWithOpacity, UiInput, UiSelect, UiSwitch, useDraggableDialog } from "@avalon/ui-chrome";
+import { ColorPickerButton, colorWithOpacity, UiButton, UiInput, UiSelect, UiSettingRow, UiSwitch, useDraggableDialog } from "@avalon/ui-chrome";
 
 export type IndicatorLineStyle = "solid" | "dashed" | "dotted";
 export type IndicatorPriceSource = "close" | "open" | "high" | "low" | "hl2" | "hlc3" | "ohlc4";
@@ -45,6 +44,8 @@ export interface IndicatorConfig {
   period: number;
   source: IndicatorPriceSource;
   luauScript?: string | null;
+  pineScript?: string;
+  pineScope?: string;
   color: string;
   lineWidth: 1 | 2 | 3 | 4;
   lineStyle: IndicatorLineStyle;
@@ -57,6 +58,10 @@ export interface IndicatorConfig {
   precision?: number;
   showStatusValue?: boolean;
   showStatusInputs?: boolean;
+  inputDescriptors?: readonly StudyInputDescriptor[];
+  inputValues?: StudyInputValues;
+  artifactPlots?: readonly Pick<StudyPlot, "id" | "title" | "color">[];
+  plotStyles?: Record<string, { visible?: boolean; color?: string }>;
 }
 
 export const INDICATOR_PRESET_COLORS = [
@@ -179,6 +184,8 @@ function IndicatorSettingsEditor({
   const toggle = (label: string, checked: boolean, change: (value: boolean) => void) =>
     row(label, <UiSwitch aria-label={label} checked={checked} onCheckedChange={change} />);
 
+  const controlId = useId();
+  const descriptors = draft.inputDescriptors ?? [];
   const usesPeriod =
     !!volume || draft.builtin === "sma" || draft.builtin === "ema" || draft.builtin === "wilder_rsi";
   const usesSource =
@@ -202,7 +209,7 @@ function IndicatorSettingsEditor({
     if (onResetDefaults) {
       const def = onResetDefaults(draft.id);
       if (def) {
-        setDraft(def);
+        setDraft({ ...def, inputDescriptors: draft.inputDescriptors, artifactPlots: draft.artifactPlots });
         return;
       }
     }
@@ -295,7 +302,47 @@ function IndicatorSettingsEditor({
               />
             </div>
 
-            {usesPeriod && (
+            {descriptors.map(input => {
+              const builtInPeriod = Boolean(draft.builtin && input.id === "period");
+              const builtInSource = Boolean(draft.builtin && input.id === "source");
+              const value = builtInPeriod ? draft.period : builtInSource ? draft.source : draft.inputValues?.[input.id] ?? input.default;
+              const change = (next: StudyInputValue) => {
+                if (builtInPeriod && typeof next === "number") setDraft({ ...draft, period: next });
+                else if (builtInSource && typeof next === "string") setDraft({ ...draft, source: next as IndicatorPriceSource });
+                else setDraft({ ...draft, inputValues: { ...draft.inputValues, [input.id]: next } });
+              };
+              const prettyOption = (option: StudyInputValue) => builtInSource && typeof option === "string"
+                ? option.startsWith("ohlc") || option.startsWith("hl") ? option.toUpperCase()
+                  : option[0].toUpperCase() + option.slice(1)
+                : String(option);
+              return <UiSettingRow key={input.id} labelId={`${controlId}-input-${input.id}`} label={input.group ? `${input.group} · ${input.label}` : input.label} description={input.tooltip ?? undefined}
+                control={input.kind === "bool" ? <UiSwitch aria-label={input.label} checked={value === true}
+                  onCheckedChange={change} /> : input.kind === "color" ? (
+                    <ColorPickerButton ariaLabel={input.label} value={String(value)} onChange={change} />
+                  ) : input.options?.length ? (
+                    <UiSelect aria-label={input.label} className="after:content-none!" value={String(value)}
+                      onChange={event => {
+                        const option = input.options?.find(option => String(option) === event.target.value);
+                        if (option !== undefined) change(option);
+                      }}>
+                      {input.options.map(option => <option key={String(option)} value={String(option)}>{prettyOption(option)}</option>)}
+                    </UiSelect>
+                  ) : input.kind === "int" || input.kind === "float" ? (
+                    <UiInput aria-label={input.label} className="max-w-28" type="number"
+                      min={input.min ?? undefined} max={input.max ?? undefined}
+                      step={input.step ?? (input.kind === "int" ? 1 : "any")} value={String(value)}
+                      onChange={event => {
+                        if (!event.target.value) return;
+                        const parsed = Number(event.target.value);
+                        if (!Number.isFinite(parsed)) return;
+                        const bounded = Math.max(input.min ?? -Infinity, Math.min(input.max ?? Infinity, parsed));
+                        change(input.kind === "int" ? Math.trunc(bounded) : bounded);
+                      }} />
+                  ) : <UiInput aria-label={input.label} className="max-w-44" value={String(value)}
+                    onChange={event => change(event.target.value)} />} />;
+            })}
+
+            {usesPeriod && !descriptors.some(input => input.id === "period") && (
               <div className="grid grid-cols-[132px_minmax(0,1fr)] items-center gap-3">
                 <label htmlFor="ind-period" className="text-[#d1d4dc]">
                   {volume ? "MA Length" : "Length"}
@@ -339,7 +386,7 @@ function IndicatorSettingsEditor({
               {toggle("Wait for timeframe closes", vwap.waitForClose, (waitForClose) => patchVwap({ waitForClose }))}
             </>}
 
-            {usesSource && (
+            {usesSource && !descriptors.some(input => input.id === "source") && (
               <div className="grid grid-cols-[132px_minmax(0,1fr)] items-center gap-3">
                 <label htmlFor="ind-source" className="text-[#d1d4dc]">
                   Source
@@ -378,7 +425,7 @@ function IndicatorSettingsEditor({
               </div>
             )}
 
-            {!usesPeriod && !usesSource && !draft.luauScript && (
+            {!usesPeriod && !usesSource && !descriptors.length && !draft.luauScript && (
               <p className="text-[12px] text-[#787b86]">No configurable inputs for this study.</p>
             )}
           </TabsPanel>
@@ -407,6 +454,18 @@ function IndicatorSettingsEditor({
                 <option value="">Default</option>{[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n}</option>)}
               </UiSelect>)}
               {toggle("Values in status line", draft.showStatusValue !== false, (showStatusValue) => setDraft({ ...draft, showStatusValue }))}
+              {(draft.artifactPlots?.length ?? 0) > 1 && draft.artifactPlots?.map(plot => {
+                const selected = draft.plotStyles?.[plot.id];
+                const patch = (style: { visible?: boolean; color?: string }) => setDraft({
+                  ...draft, plotStyles: { ...draft.plotStyles, [plot.id]: { ...selected, ...style } },
+                });
+                return <UiSettingRow key={plot.id} labelId={`${controlId}-plot-${plot.id}`} label={plot.title} control={<div className="flex items-center gap-2">
+                  <UiSwitch aria-label={`Show ${plot.title}`} checked={selected?.visible !== false}
+                    onCheckedChange={visible => patch({ visible })} />
+                  <ColorPickerButton ariaLabel={`${plot.title} color`}
+                    value={selected?.color ?? plot.color ?? draft.color} onChange={color => patch({ color })} />
+                </div>} />;
+              })}
               {toggle("Inputs in status line", draft.showStatusInputs !== false, (showStatusInputs) => setDraft({ ...draft, showStatusInputs }))}
             </>}
             <div className="grid grid-cols-[132px_minmax(0,1fr)] items-center gap-3">
@@ -516,29 +575,11 @@ function IndicatorSettingsEditor({
           </TabsPanel>
         </Tabs>
 
-        <div className="flex shrink-0 items-center justify-between border-t border-[#2a2e39] px-5 py-3.5">
-          <Button
-            type="button"
-            onClick={handleReset}
-            className="h-8 rounded-md border border-[#363a45] bg-transparent px-3 text-[12px] font-medium text-[#d1d4dc] transition-colors hover:bg-white/[0.06] hover:text-white"
-          >
-            Defaults
-          </Button>
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--app-border)] px-5 py-3.5">
+          <UiButton onClick={handleReset}>Defaults</UiButton>
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              onClick={() => dismiss(false)}
-              className="h-8 rounded-md border border-[#363a45] bg-transparent px-4 text-[13px] font-medium text-[#d1d4dc] transition-colors hover:bg-white/[0.06] hover:text-white"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSave}
-              className="h-8 rounded-md bg-[#ededed] px-4 text-[13px] font-semibold text-[#0d0f12] transition-colors hover:bg-white"
-            >
-              OK
-            </Button>
+            <UiButton onClick={() => dismiss(false)}>Cancel</UiButton>
+            <UiButton variant="default" onClick={handleSave}>OK</UiButton>
           </div>
         </div>
       </DialogContent>

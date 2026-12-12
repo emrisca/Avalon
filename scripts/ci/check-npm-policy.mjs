@@ -18,6 +18,8 @@ const BANNED_PACKAGES = new Set([
   "@dockview/enterprise",
   "charting_library",
   "hqchart",
+  "pinets",
+  "@quantpad/pine-runner",
 ]);
 
 function walkPackageJsons(dir, out = []) {
@@ -76,7 +78,7 @@ if (!fs.existsSync(lockPath)) {
 } else {
   const lockText = fs.readFileSync(lockPath, "utf8");
   for (const banned of BANNED_PACKAGES) {
-    const re = new RegExp(`(^|[\s'"/])${banned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(@|:|'|"|\s|$)`, "m");
+    const re = new RegExp(`(^|[\\s'"/])${banned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(@|:|'|"|\\s|$)`, "m");
     if (re.test(lockText)) {
       console.error(`FAIL [SC-02]: Banned package "${banned}" referenced in pnpm-lock.yaml`);
       failures++;

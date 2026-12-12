@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   decodeFrameHeader,
   decodeLiveL2BookBatch,
@@ -11,19 +11,33 @@ import {
   type TransportAdapter,
 } from "@avalon/ipc-client";
 import {
+  aggregateDomLevelsByTickGroup,
   computeBookImbalance,
+  DOM_TICK_GROUPS,
+  domBucket,
+  exactDomDecimal,
+  makeBookRows,
+  type DomBookSnapshot,
+  loadDomTickGroup,
+  saveDomTickGroup,
   DomPullingStackingTracker,
   formatDomQty,
   formatSignedPullStack,
   loadDomLadderSettings,
   saveDomLadderSettings,
   type DomLadderSettings,
+  type DomTickGroup,
+  type DomLevel,
   type DomPullStackWindowSec,
 } from "../render/dom-pulling-stacking";
+
+import { UiButton, UiSelect } from "@avalon/ui-chrome";
+const DomBookDialog = lazy(() => import("../components/dom-book-dialog"));
 
 export interface DomLadderPanelProps {
   transport: TransportAdapter;
   symbol: string;
+  tickSizeE9: bigint;
   compactDensity?: boolean;
 }
 
@@ -42,6 +56,7 @@ function windowLabel(sec: DomPullStackWindowSec): string {
 export function DomLadderPanel({
   transport,
   symbol,
+  tickSizeE9,
   compactDensity = true,
 }: DomLadderPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -49,11 +64,18 @@ export function DomLadderPanel({
   const compactRef = useRef<boolean>(compactDensity);
   compactRef.current = compactDensity;
 
+  const [groupSetting, setGroupSetting] = useState(() => ({ symbol, value: loadDomTickGroup(symbol) }));
+  const group = groupSetting.symbol === symbol ? groupSetting.value : loadDomTickGroup(symbol);
+  const groupRef = useRef(group);
+  groupRef.current = group;
+  const [snapshot, setSnapshot] = useState<DomBookSnapshot | null>(null);
+  const snapshotRef = useRef<() => DomBookSnapshot>(() => ({ symbol, tickGroup: group, capturedAt: new Date().toISOString(), rows: [] }));
+
   const [settings, setSettings] = useState<DomLadderSettings>(() => loadDomLadderSettings());
   const settingsRef = useRef<DomLadderSettings>(settings);
   settingsRef.current = settings;
 
-  const trackerRef = useRef<DomPullingStackingTracker>(new DomPullingStackingTracker());
+  const [tracker] = useState(() => new DomPullingStackingTracker());
   const repaintRef = useRef<() => void>(() => {});
 
   const updateSettings = (patch: Partial<DomLadderSettings>) => {
@@ -73,13 +95,13 @@ export function DomLadderPanel({
   };
 
   const handleReset = () => {
-    trackerRef.current.resetPullingStacking(Date.now());
+    tracker.resetPullingStacking(Date.now());
     repaintRef.current();
   };
 
   useEffect(() => {
     repaintRef.current();
-  }, [compactDensity]);
+  }, [compactDensity, group]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -89,12 +111,32 @@ export function DomLadderPanel({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    trackerRef.current.resetAll();
+    tracker.resetAll();
     let asks: LiveL2BookLevel[] = [];
     let bids: LiveL2BookLevel[] = [];
     const tape: LiveTradeRecord[] = [];
     let dirty = true;
     let rafId = 0;
+
+    const groupedBook = () => {
+      const group = groupRef.current;
+      const stepE9 = group === 1 ? 0n : tickSizeE9 * BigInt(group);
+      if (!cached || cached.rawBids !== bids || cached.rawAsks !== asks || cached.stepE9 !== stepE9) {
+        cached = { rawBids: bids, rawAsks: asks, stepE9,
+          bids: aggregateDomLevelsByTickGroup(bids, stepE9, "bid"),
+          asks: aggregateDomLevelsByTickGroup(asks, stepE9, "ask") };
+      }
+      return cached;
+    };
+    let cached: { rawBids: LiveL2BookLevel[]; rawAsks: LiveL2BookLevel[]; stepE9: bigint; bids: DomLevel[]; asks: DomLevel[] } | undefined;
+    snapshotRef.current = () => {
+      const book = groupedBook();
+      const now = Date.now();
+      return {
+        symbol, tickGroup: groupRef.current, capturedAt: new Date(now).toISOString(),
+        rows: makeBookRows(book.bids, book.asks, tracker, book.stepE9, now, settingsRef.current.pullStackWindowSec),
+      };
+    };
 
     const paint = () => {
       rafId = 0;
@@ -112,7 +154,6 @@ export function DomLadderPanel({
       }
 
       const cfg = settingsRef.current;
-      const tracker = trackerRef.current;
       const nowMs = Date.now();
       const light = document.documentElement.dataset.theme === "light";
 
@@ -183,8 +224,14 @@ export function DomLadderPanel({
         12,
         Math.max(4, Math.floor((h - colHeaderH - spreadH - tapeReserve) / (rowH * 2))),
       );
-      const topAsks = asks.slice(0, visibleSide).reverse();
-      const topBids = bids.slice(0, visibleSide);
+      const book = groupedBook();
+      const topAsks = book.asks.slice(0, visibleSide).reverse();
+      const topBids = book.bids.slice(0, visibleSide);
+      const askPrices = new Set(topAsks.map(level => level.priceE9));
+      const groupDeltas = showPS && book.stepE9 > 0n ? {
+        ask: tracker.groupedDeltas("ask", book.stepE9, nowMs, cfg.pullStackWindowSec),
+        bid: tracker.groupedDeltas("bid", book.stepE9, nowMs, cfg.pullStackWindowSec),
+      } : undefined;
 
       let maxQty = 1n;
       for (const l of topAsks) {
@@ -193,9 +240,11 @@ export function DomLadderPanel({
       for (const l of topBids) {
         if (l.qtyE9 > maxQty) maxQty = l.qtyE9;
       }
-      const maxSessVol = tracker.getMaxSessionVolumeE9();
-      const pocPrice = tracker.getPocPriceE9();
-      const lastTradePrice = tracker.getLastTradePriceE9();
+      const volume = showVol ? tracker.sessionVolumeView(book.stepE9) : undefined;
+      const maxSessVol = volume?.maxE9 ?? 0n;
+      const pocPrice = volume?.pocE9;
+      const lastTrade = tracker.getLastTradePriceE9();
+      const lastTradePrice = lastTrade === null ? null : domBucket(lastTrade, book.stepE9);
       const lastTradeSide = tracker.getLastTradeSide();
 
       const ladderTopY = colHeaderH + 2;
@@ -210,7 +259,7 @@ export function DomLadderPanel({
 
       const drawSessionVolCell = (priceE9: bigint, rowY: number) => {
         if (!showVol) return;
-        const sv = tracker.getSessionVolume(priceE9);
+        const sv = volume?.levels.get(priceE9);
         if (!sv || sv.totalE9 <= 0n || maxSessVol <= 0n) return;
         const barMaxW = Math.max(4, volW - 4);
         const totalW = Math.max(2, Number((sv.totalE9 * BigInt(barMaxW)) / maxSessVol));
@@ -250,7 +299,28 @@ export function DomLadderPanel({
         }
         ctx.textAlign = "center";
         ctx.fillStyle = isLast ? (light ? "#0f172a" : "#ffffff") : sideColor;
-        ctx.fillText(formatFixedE9(priceE9, 2), xPrice + priceW / 2, rowY + rowH / 2);
+        ctx.fillText(exactDomDecimal(priceE9), xPrice + priceW / 2, rowY + rowH / 2);
+      };
+
+      const drawQuantity = (level: DomLevel, x: number, rowY: number, columnWidth: number) => {
+        const text = formatDomQty(level.qtyE9);
+        const badge = level.orderCount === null ? "" : ` (${level.orderCount})`;
+        const isRight = ctx.textAlign === "right";
+        const y = rowY + rowH / 2;
+        const quantityFont = ctx.font;
+        ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const badgeWidth = Math.min(ctx.measureText(badge).width, Math.floor(columnWidth * 0.53));
+        ctx.font = quantityFont;
+        if (!badge) {
+          ctx.fillText(text, x, y, columnWidth - 8);
+          return;
+        }
+        const textWidth = Math.min(ctx.measureText(text).width, columnWidth - badgeWidth - 8);
+        ctx.fillText(text, isRight ? x - badgeWidth : x, y, textWidth);
+        ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = light ? "#52525b" : "#a1a1aa";
+        ctx.fillText(badge, isRight ? x : x + textWidth, y, badgeWidth);
+        ctx.font = quantityFont;
       };
 
       let y = ladderTopY;
@@ -265,10 +335,10 @@ export function DomLadderPanel({
         ctx.fillRect(xAsk + 1, y + 1, barW, rowH - 2);
         ctx.textAlign = "left";
         ctx.fillStyle = light ? "#27272a" : "#e4e4e7";
-        ctx.fillText(formatDomQty(lvl.qtyE9), xAsk + 5, y + rowH / 2);
+        drawQuantity(lvl, xAsk + 5, y, askW);
 
         if (showPS) {
-          const delta = tracker.getPullStackDeltaE9("ask", lvl.priceE9, nowMs, cfg.pullStackWindowSec);
+          const delta = groupDeltas ? (groupDeltas.ask.get(lvl.priceE9) ?? 0n) : tracker.getPullStackDeltaE9("ask", lvl.priceE9, nowMs, cfg.pullStackWindowSec);
           const txt = formatSignedPullStack(delta);
           if (txt) {
             ctx.textAlign = "left";
@@ -310,7 +380,7 @@ export function DomLadderPanel({
         if (spreadE9 !== null) {
           ctx.textAlign = "center";
           ctx.fillStyle = light ? "#52525b" : "#9aa3b2";
-          ctx.fillText(`Δ ${formatFixedE9(spreadE9, 2)}`, w / 2, y + (spreadH - 3) / 2);
+          ctx.fillText(`Δ ${exactDomDecimal(spreadE9)}`, w / 2, y + (spreadH - 3) / 2);
         }
 
         ctx.textAlign = "right";
@@ -325,10 +395,10 @@ export function DomLadderPanel({
 
       // Bids (buy liquidity — best bid downward)
       for (const lvl of topBids) {
-        drawSessionVolCell(lvl.priceE9, y);
+        if (!askPrices.has(lvl.priceE9)) drawSessionVolCell(lvl.priceE9, y);
 
         if (showPS) {
-          const delta = tracker.getPullStackDeltaE9("bid", lvl.priceE9, nowMs, cfg.pullStackWindowSec);
+          const delta = groupDeltas ? (groupDeltas.bid.get(lvl.priceE9) ?? 0n) : tracker.getPullStackDeltaE9("bid", lvl.priceE9, nowMs, cfg.pullStackWindowSec);
           const txt = formatSignedPullStack(delta);
           if (txt) {
             ctx.textAlign = "right";
@@ -345,7 +415,7 @@ export function DomLadderPanel({
         ctx.fillRect(xBid + bidW - 1 - barW, y + 1, barW, rowH - 2);
         ctx.textAlign = "right";
         ctx.fillStyle = light ? "#27272a" : "#e4e4e7";
-        ctx.fillText(formatDomQty(lvl.qtyE9), xBid + bidW - 5, y + rowH / 2);
+        drawQuantity(lvl, xBid + bidW - 5, y, bidW);
 
         drawPriceCell(lvl.priceE9, y, light ? "#08705f" : "#34d399");
         y += rowH;
@@ -400,7 +470,7 @@ export function DomLadderPanel({
           const { levels } = decodeLiveL2BookBatch(buf);
           bids = levels.filter((l) => l.sideActionFlags === 0);
           asks = levels.filter((l) => l.sideActionFlags !== 0);
-          trackerRef.current.recordBookSnapshot(
+          tracker.recordBookSnapshot(
             bids,
             asks,
             Date.now(),
@@ -409,7 +479,7 @@ export function DomLadderPanel({
           schedulePaint();
         } else if (hdr.frameType === FrameType.LIVE_TRADE_BATCH) {
           const { trades } = decodeLiveTradeBatch(buf);
-          trackerRef.current.recordTrades(trades);
+          tracker.recordTrades(trades);
           for (const t of trades) {
             tape.unshift(t);
           }
@@ -433,7 +503,7 @@ export function DomLadderPanel({
       themeObserver.disconnect();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
-  }, [transport, symbol]);
+  }, [transport, symbol, tickSizeE9, tracker]);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--app-panel-bg,#12141a)]">
@@ -442,6 +512,22 @@ export function DomLadderPanel({
           DOM · {symbol}
         </span>
         <div className="flex items-center gap-1">
+          <UiSelect className="!h-5 !px-1 after:content-none!" aria-label="Group order book ticks"
+            value={group} onChange={event => {
+              const value = DOM_TICK_GROUPS.find(option => String(option) === event.target.value);
+              if (value === undefined) return;
+              setGroupSetting({ symbol, value });
+              saveDomTickGroup(symbol, value);
+            }}>
+            {DOM_TICK_GROUPS.map(option => <option key={option} value={option}>{`${option}×`}</option>)}
+          </UiSelect>
+          <UiButton variant="ghost" size="icon-sm" className="!size-5" aria-label="Open book as table"
+            title="Open book as table" onClick={() => setSnapshot(snapshotRef.current())}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M3 10h18M3 15h18M10 10v10" />
+            </svg>
+          </UiButton>
           <button
             type="button"
             title="Toggle Pulling & Stacking columns"
@@ -489,6 +575,11 @@ export function DomLadderPanel({
           </button>
         </div>
       </div>
+      {snapshot?.symbol === symbol && (
+        <Suspense>
+          <DomBookDialog snapshot={snapshot} close={() => setSnapshot(null)} />
+        </Suspense>
+      )}
       <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden">
         <canvas
           ref={canvasRef}
